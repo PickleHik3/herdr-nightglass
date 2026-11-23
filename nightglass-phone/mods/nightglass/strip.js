@@ -97,6 +97,8 @@ function tabRow(view, snap) {
       .when(on, el => el.shadow_md())
       .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised))
       .on_click(() => { if (board) showTerminals(); if (!t.active) run("tab.select", { id: t.id }); })
+      // Middle click closes the tab, as in a browser (on release, like the close button's click).
+      .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: t.id }); })
       .child(mark(t.status ? TAB_KIND[t.status] ?? "idle" : "idle"))
       .child(div().min_w(0).truncate().text_size(12).when(on, el => el.font_medium()).text_color(on ? C.fg : C.muted).child(tabLabel(t)))
       .when(t.panes > 1, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`×${t.panes}`)))
