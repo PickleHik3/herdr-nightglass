@@ -157,6 +157,16 @@ export function renderPane() {
       })
       .child(div().child(addr)).child(ico("copy", 11, C.ink)))
     .child(div().flex_1().min_w(0).h(1))
+    // Scrolled up into the history: a pill back to the latest output. It sits right after the spacer, so the
+    // machine, program and options buttons stay put when it comes and goes. `scroll` is from Herdr 0.1.16; older
+    // apps (the phone's) leave it unset and the pill never shows.
+    .when((p.scroll?.from_bottom ?? 0) > 0, el => el.child(h_flex().id(`tn-latest-${id}`).h(20).flex_none().pl(5).pr(8)
+      .gap(4).items_center().rounded(10).bg(alpha(mc, 0.16)).border(1).border_color(alpha(mc, 0.4))
+      .text_size(11).font_medium().text_color(C.fg).cursor_pointer().tooltip("Jump to the latest output")
+      .hover(s => s.bg(alpha(mc, 0.26)))
+      .on_mouse_down("left", stop)
+      .on_click(() => run("terminal.scroll", { to: "bottom", terminal: p.terminal }))
+      .child(ico("chevron-down", 12, mc)).child(div().child("Latest"))))
     .child(h_flex().flex_none().gap(5).items_center().text_size(11).text_color(C.muted)
       .child(ico(mk === LOCAL ? "monitor" : "server", 11, mc)).child(div().whitespace_nowrap().child(mname(mk))))
     .child(h_flex().flex_none().gap(6).items_center().text_size(11).text_color(C.muted)
