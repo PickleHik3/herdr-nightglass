@@ -23,6 +23,7 @@
   "ui_font": "Inter",
   "font": "JetBrains Mono",
   "font_size": 13,
+  "font_weight": 400,
   "children": [
     {
       "id": "sidebar",
