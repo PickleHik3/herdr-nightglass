@@ -2,10 +2,11 @@
 // and the empty view (a machine with no spaces).
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, spaces } from "herdr";
+import { run, openOverlay, panes, props, exec, shared, setShared, spaces, terminals } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, revealMotion, dur, ico, prog, mark, stop, nodePx, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, mkey } from "./data.js";
 import { boardPill, boardShown, hasBoard, showTerminals } from "./board.js";
+import { hdwColor } from "./hdw.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 // Fixed height: the tab row, then one bar for what needs you. The strip never grows or shrinks with the number of
@@ -121,16 +122,6 @@ function tabRow(view, snap) {
         .on_click(() => run("tab.new", {})).child(ico("plus", 13, C.muted))));
 }
 // ---- pane header ----
-// hdw worker panes (the orchestrator tool) carry an account colour: a `hdw_color` token (3 or 6 hex, with or without #),
-// else the `hdw_account` token, else a trailing "· <account>" in the title. The one account table lives here.
-const HDW_COLORS = { main: "#3b82f6", famn: "#8b5cf6", lib: "#f59e0b", syd: "#22c55e", nano: "#ec4899", codex: "#14b8a6" };
-export function hdwColor(p) {
-  const hex = String(p?.tokens?.hdw_color ?? "").trim().replace(/^#/, "");
-  if (/^[0-9a-f]{6}$/i.test(hex)) return `#${hex.toLowerCase()}`;
-  if (/^[0-9a-f]{3}$/i.test(hex)) return `#${[...hex.toLowerCase()].map(c => c + c).join("")}`;
-  const acct = p?.tokens?.hdw_account ?? /·\s*([\w-]+)\s*$/.exec(String(p?.title ?? ""))?.[1];
-  return HDW_COLORS[String(acct ?? "").toLowerCase()] ?? null;
-}
 export function renderPane() {
   const id = props()?.pane;
   const p = panes().find(x => x.pane === id);
@@ -144,7 +135,7 @@ export function renderPane() {
   // The pane's machine, through the snapshot row of its terminal (local when unknown).
   const mk = snapshot().rows.find(r => r.address === p.terminal)?.machine ?? LOCAL;
   const mc = machineColor(mk);
-  const hc = hdwColor(p); // account colour of an hdw worker: chip and header rule; null leaves the pane as it was
+  const hc = hdwColor(p, terminals()); // account colour of an hdw worker (hdw.js): chip and header rule; null leaves the pane as it was
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
   const tab = spaces().flatMap(sp => sp.tabs ?? []).find(t => t.id === p.tab);
   const shown = p.title || p.program?.name || addr;
