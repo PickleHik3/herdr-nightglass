@@ -7,13 +7,13 @@
 //   newmenu, agentmenu, spaces          popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, exec, run, shared, setShared, settings, panes, spaces, terminals, focused, machines } from "herdr";
+import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines } from "herdr";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { renderHeader, pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderStrip, renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
-import { placeTick } from "./hdw.js";
+import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { nodePx, machineScheme, ALL_THEME, pulsing, enter, startEnter } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -56,13 +56,14 @@ export default class Nightglass extends View {
     }
     if (role === "strip") cx.timer.every(30000, (cx) => cx.notify());
     // hdw workers without a pane get one in a "workers N" tab (hdw.js). The strip runs it: one per window, desktop only.
+    // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
+    // start (in memory only, so a restarted window never takes an earlier run's claim for its own).
     if (role === "strip") {
-      let placed = {};
-      try { placed = JSON.parse(localStorage.getItem("hdwPlaced") ?? "{}") ?? {}; } catch { placed = {}; }
-      const hdw = { placed, seen: {}, pending: null };
+      try { localStorage.removeItem("hdwPlaced"); } catch { /* the old per-device memory; the label replaces it */ }
+      const hdw = newPlaceState();
       const api = { run, terminals, panes, spaces, focused, machines,
-        save: (p) => { try { localStorage.setItem("hdwPlaced", JSON.stringify(p)); } catch { /* storage unavailable */ } } };
-      cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; } });
+        label: (addr, value) => hc(labelArgs(addr, value)).then((r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); }) };
+      cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; hdw.claim = null; } });
     }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
