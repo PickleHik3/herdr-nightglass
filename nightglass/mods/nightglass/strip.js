@@ -121,6 +121,16 @@ function tabRow(view, snap) {
         .on_click(() => run("tab.new", {})).child(ico("plus", 13, C.muted))));
 }
 // ---- pane header ----
+// hdw worker panes (the orchestrator tool) carry an account colour: a `hdw_color` token (3 or 6 hex, with or without #),
+// else the `hdw_account` token, else a trailing "· <account>" in the title. The one account table lives here.
+const HDW_COLORS = { main: "#3b82f6", famn: "#8b5cf6", lib: "#f59e0b", syd: "#22c55e", nano: "#ec4899", codex: "#14b8a6" };
+export function hdwColor(p) {
+  const hex = String(p?.tokens?.hdw_color ?? "").trim().replace(/^#/, "");
+  if (/^[0-9a-f]{6}$/i.test(hex)) return `#${hex.toLowerCase()}`;
+  if (/^[0-9a-f]{3}$/i.test(hex)) return `#${[...hex.toLowerCase()].map(c => c + c).join("")}`;
+  const acct = p?.tokens?.hdw_account ?? /·\s*([\w-]+)\s*$/.exec(String(p?.title ?? ""))?.[1];
+  return HDW_COLORS[String(acct ?? "").toLowerCase()] ?? null;
+}
 export function renderPane() {
   const id = props()?.pane;
   const p = panes().find(x => x.pane === id);
@@ -134,12 +144,14 @@ export function renderPane() {
   // The pane's machine, through the snapshot row of its terminal (local when unknown).
   const mk = snapshot().rows.find(r => r.address === p.terminal)?.machine ?? LOCAL;
   const mc = machineColor(mk);
+  const hc = hdwColor(p); // account colour of an hdw worker: chip and header rule; null leaves the pane as it was
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
   const tab = spaces().flatMap(sp => sp.tabs ?? []).find(t => t.id === p.tab);
   const shown = p.title || p.program?.name || addr;
   const echoed = !!tab && tabLabel(tab) === String(shown).replace(/^[^\p{L}\p{N}~/.]+/u, "").trim();
   const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
   return root
+    .when(!!hc, el => el.bg(mix(hc, C.glassSolid, 0.14)).border_b(2).border_color(hc))
     .child(mark(kind))
     // The title, unless the tab already shows it (an unnamed tab takes its focused pane's title): then where the
     // pane is instead, its folder and git branch, so the tab and the header never say the same thing twice.
@@ -148,9 +160,9 @@ export function renderPane() {
       .when(!!p.branch, el => el.child(h_flex().flex_none().gap(4).items_center().text_size(11).text_color(C.muted)
         .child(ico("branch", 11, C.muted)).child(div().whitespace_nowrap().child(p.branch)))))
     .child(h_flex().id(`tn-copy-${id}`).h(20).flex_none().pl(6).pr(5).gap(5).items_center().rounded(5)
-      .bg(mc).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).cursor_pointer()
+      .bg(hc ?? mc).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).cursor_pointer()
       .tooltip("Copy terminal number")
-      .hover(s => s.bg(mix("#ffffff", mc, 0.15)))
+      .hover(s => s.bg(mix("#ffffff", hc ?? mc, 0.15)))
       .on_mouse_down("left", stop)
       .on_click(() => {
         exec("sh", ["-c", 'printf %s "$1" | (wl-copy 2>/dev/null || xclip -selection clipboard 2>/dev/null || clip.exe)', "sh", addr]).catch(() => {});
