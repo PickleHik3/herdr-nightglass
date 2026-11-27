@@ -1,18 +1,19 @@
 // nightglass: one multi-role mod for the "nightglass" layout.
 //   sidebar  machines, folder capsules, system stats (and the 56 px rail below 160 px wide)
 //   header   search pill, Files / Changes, settings, window buttons
-//   strip    tab bar (with the Board pill) + the fixed-height "Needs you" bar
+//   strip    tab bar (with the Board pill) + the fixed-height "Needs you" bar; places hdw workers (hdw.js)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
 //   pane     the pane header
 //   newmenu, agentmenu, spaces          popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, exec, run, shared, setShared, settings } from "herdr";
+import { props, exec, run, shared, setShared, settings, panes, spaces, terminals, focused, machines } from "herdr";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { renderHeader, pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderStrip, renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
+import { placeTick } from "./hdw.js";
 import { nodePx, machineScheme, ALL_THEME, pulsing, enter, startEnter } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -54,6 +55,15 @@ export default class Nightglass extends View {
       cx.timer.every(2000, (cx) => pollChanges(this, cx));
     }
     if (role === "strip") cx.timer.every(30000, (cx) => cx.notify());
+    // hdw workers without a pane get one in a "workers N" tab (hdw.js). The strip runs it: one per window, desktop only.
+    if (role === "strip") {
+      let placed = {};
+      try { placed = JSON.parse(localStorage.getItem("hdwPlaced") ?? "{}") ?? {}; } catch { placed = {}; }
+      const hdw = { placed, seen: {}, pending: null };
+      const api = { run, terminals, panes, spaces, focused, machines,
+        save: (p) => { try { localStorage.setItem("hdwPlaced", JSON.stringify(p)); } catch { /* storage unavailable */ } } };
+      cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; } });
+    }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
     // re-renders every 30 s for the timers.
