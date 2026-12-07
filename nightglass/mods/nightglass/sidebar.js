@@ -1,19 +1,24 @@
 // nightglass: the sidebar (expanded and rail), its New popup and the rail's spaces popup.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, shared, setShared, knownAgents, window, settings } from "herdr";
-import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx,
+import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, shared, setShared, knownAgents, window, settings, layout, panes } from "herdr";
+import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx, findNode,
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
   PALETTES, PALETTE_KEY, pickedPalette, paletteHidden, paletteSwatches, pickOf } from "./lib.js";
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
-import { usageParts, syncPanels } from "./header.js";
+import { usageParts, syncPanels, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
-import { attention, summary } from "./strip.js";
+import { attention, summary, EMPTY_KEY } from "./strip.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 
 const MOD = "nightglass";
 
 // ---- acting on a row ----
+// The terminals back on screen: from the board or the empty view (a machine with no spaces).
+function showMain() {
+  if (shared(EMPTY_KEY) != null) setShared(EMPTY_KEY, null);
+  run("layout.select", { stack: "main-stack", child: "main" });
+}
 export function focusRow(r) {
   if (boardShown()) showTerminals(); // picking a terminal leaves the board for it
   if (r.agent) return run("agent.focus", { terminal: r.address });
@@ -188,13 +193,39 @@ function capsule(view, sp, m, compact, onPick) {
         .child(seenAt ? `last seen ${dur(Date.now() - seenAt)}` : "offline"))))
       // space.close asks first, so a stray click can't take a whole space.
       .when(!m.offline, el => el.child(plusSlot(`tn-sp-n-${sp.id}`, hover, "New terminal tab", () => {
-        if (boardShown()) showTerminals();
         if (!sp.active) run("space.select", { id: sp.id });
         run("tab.new", { space: sp.id });
+        showMain(); // from the board or the empty view too, whether or not the space was the active one
         onPick?.();
       })))
       .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 6, "Close space", () => run("space.close", { id: sp.id })))))
-    .children(sp.rows.map(r => rowEl(view, r, compact, onPick)));
+    .children(sp.rows.map(r => rowEl(view, r, compact, onPick)))
+    .children(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)));
+}
+
+// Tabs with no terminal (a mod's tab: Files, a browser, ...) get a row of their own: the tab's name.
+function modTabs(sp) {
+  const withTerm = new Set(panes().filter(p => p.terminal).map(p => p.tab));
+  const tabs = spaces().find(s => s.id === sp.id)?.tabs ?? [];
+  return tabs.filter(t => (!t.settled || t.active) && !withTerm.has(t.id));
+}
+function modTabRow(view, sp, t, onPick) {
+  const on = !!(t.active && sp.active);
+  return h_flex().id(`tn-tab-${t.id}`).w_full().min_w(0).h(30).flex_none().px(8).gap(8).items_center().rounded(6)
+    .bg(on ? C.raisedHi : CLEAR).cursor_pointer().text_size(12).text_color(on ? C.fg : C.muted)
+    .hover(s => s.bg(on ? C.raisedHi : C.raised))
+    .on_click((_e, cx) => {
+      cx.stop_propagation(); onPick?.();
+      if (!sp.active) run("space.select", { id: sp.id });
+      run("tab.select", { id: t.id });
+      showMain();
+    })
+    .on_mouse_down("right", (_e, cx) => {
+      cx.stop_propagation();
+      openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.id, space: sp.id } } });
+    })
+    .child(ico("panel", 12, on ? C.fg : C.muted))
+    .child(div().flex_1().min_w(0).truncate().when(on, el => el.font_medium()).child(String(t.name ?? "Tab")));
 }
 
 // What the stats line says about a machine: how it is reached and how long it has been up (or how stale it is).
@@ -372,14 +403,40 @@ function offlineNote(view, snap) {
 const toggleBtn = (isFull) => iconBtn("tn-toggle", "panel", 14, C.muted, CLEAR, isFull ? "Collapse sidebar" : "Expand sidebar", 28, 28,
   () => run("layout.resize", { id: "sidebar", px: isFull ? 56 : 264 }));
 const newBtn = (view, snap, w, h) => iconBtn("tn-new", "plus", 14, C.accent, C.raised, "New", w, h, () => openNewMenu(snap, view.lastSpaces()));
+// Files / Changes: the right column (layout node "panel"), kept per space by the sidebar role (header.js syncPanels). They sit
+// by Settings, so they are there whatever the main area shows (the board, the empty view, a mod's pane).
+function panelBtns(w, h, compact) {
+  const root = layout();
+  const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+  if (!panel || !body) return [];
+  const ck = changesKey(), c = shared(CHANGES_KEY);
+  const changes = ck && c?.key === ck.key ? Number(c.n) || 0 : 0;
+  const btn = (id, label, icon, extra) => {
+    const on = !panel.hidden && body.active === id;
+    return h_flex().id(`tn-panel-${id}`).h(h).min_w(w).px(extra && !compact ? 7 : 0).gap(5).flex_none().justify_center().items_center().rounded(9)
+      .bg(on ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(compact && extra ? `${label} ${extra}` : label)
+      .on_mouse_down("left", stop)
+      .on_click(() => {
+        if (on) run("layout.hide", { id: "panel" });
+        else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+      })
+      .child(ico(icon, 13, on ? C.fg : C.muted))
+      .when(!!extra && !compact, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.amber).child(extra)));
+  };
+  return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", changes > 0 ? `+${changes}` : "")];
+}
+// One row: Settings (its key hint goes first when the row is tight, then its word), then Files and Changes.
 const settingsRow = (view) => {
-  const key = (view.width ?? nodePx("sidebar") ?? 264) / zoom() >= 220 ? bindingOf("app.settings") : null;
-  return h_flex().id("tn-settings").w_full().h(28).flex_none().px(8).gap(8).items_center().rounded(9)
-    .text_size(12).text_color(C.muted).cursor_pointer().hover(s => s.bg(C.raised))
-    .on_mouse_down("left", stop).on_click(() => run("app.settings"))
-    .child(ico("settings", 14, C.muted))
-    .child(div().flex_1().min_w(0).truncate().child("Settings"))
-    .when(!!key, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key)));
+  const w = (view.width ?? nodePx("sidebar") ?? 264) / zoom();
+  const key = w >= 220 ? bindingOf("app.settings") : null;
+  return h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(2).items_center()
+    .child(h_flex().id("tn-settings").flex_1().min_w(0).h(28).px(8).gap(8).items_center().rounded(9).overflow_hidden()
+      .text_size(12).text_color(C.muted).cursor_pointer().hover(s => s.bg(C.raised)).tooltip("Settings")
+      .on_mouse_down("left", stop).on_click(() => run("app.settings"))
+      .child(ico("settings", 14, C.muted))
+      .when(w >= 200, el => el.child(div().flex_1().min_w(0).truncate().child("Settings")))
+      .when(!!key, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key))))
+    .children(panelBtns(28, 28));
 };
 // Window buttons (only where the app draws none: window().buttons).
 const windowButtons = (size, vertical) => [
@@ -489,22 +546,22 @@ function full(base, view, snap, open, w) {
   return base.gap(8)
     .child(floatBox(v_flex().w_full().flex_1().min_h(0).px(10).pt(10 + macInset()).pb(6).gap(12))
       .child(brand(view, snap))
-      .child(noDrag(v_flex().w_full().flex_1().min_h(0).gap(12))
+      // The whole body (search, attention, tiles, capsules) scrolls as one, so a short window never squeezes the
+      // capsule list to nothing and every machine, space and row stays reachable.
+      .child(noDrag(v_flex().id("tn-body").w_full().flex_1().min_h(0).gap(12).overflow_y_scrollbar())
       .child(v_flex().w_full().flex_none().gap(6).child(searchRow(view, snap)).child(attentionRow(view, snap)))
       .child(v_flex().w_full().flex_none().gap(4).children(tileRows))
       .when(snap.offline.length > 0 && shared(OFFLINE_KEY) !== offlineKey(snap), el => el.child(offlineNote(view, snap)))
-      .when(all, el => el.child(v_flex().id("tn-caps").w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
-        .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }))
-        .child(spacer)))
-      .when(!!m, el => el.child(v_flex().id("tn-caps").w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+      .when(all, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
+        .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }))))
+      .when(!!m, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
         .child(sectionTitle(view, m))
         // The machine card: its spaces and the New space row inside one tint of its colour, as the All view's cards.
         .child(v_flex().id(`tn-card-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
           .bg(alpha(machineColor(m.key), 0.09)).border(1).border_color(alpha(machineColor(m.key), 0.36))
           .children(m.spaces.map(sp => capsule(view, sp, m, false)))
-          .child(newSpaceRow("tn-newspace", m, 28, `New space on ${m.name}`)))
-        .child(spacer)))
-      .when(!m && !all, el => el.child(div().flex_1()))))
+          .child(newSpaceRow("tn-newspace", m, 28, `New space on ${m.name}`))))))
+    )
     .child(dock(view, usage, stats));
 }
 
@@ -520,7 +577,8 @@ function rail(base, view, snap) {
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
     // the toggle's row has the full sidebar's 10 px padding, so the button sits where it does there
     .child(h_flex().w_full().flex_none().pl(10).child(toggleBtn(false)))
-    .child(noDrag(v_flex().w_full().flex_1().min_h(0).items_center().gap(8))
+    // the middle scrolls (short windows); the toggle above and Files / Changes / Settings below stay
+    .child(noDrag(v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
       .when(win, el => el.child(v_flex().flex_none().gap(2).items_center().children(windowButtons(22))))
       .child(h_flex().size(28).flex_none().rounded(8).bg(C.accent).justify_center().items_center().child(ico("logo", 16, C.onAccent)))
       .child(newBtn(view, snap, 36, 32))
@@ -535,7 +593,7 @@ function rail(base, view, snap) {
       .child(btn("tn-chip", attentionTip(snap, att), () => { if (att[0]) goAgent(att[0]); },
         att.length ? (waiting ? mark("waiting") : ico("check", 14, C.green)) : ico("check-circle", 14, C.green)))
       .child(div().w(24).h(1).flex_none().my(2).bg(C.rim))
-      .child(v_flex().id("tn-rail-machines").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar()
+      .child(v_flex().id("tn-rail-machines").w_full().flex_none().items_center().gap(8)
         .child(h_flex().id("tn-rm-all").w(40).h(40).flex_none().relative().justify_center().items_center().rounded(10)
           .bg(C.raised).cursor_pointer().tooltip("All machines")
           .hover(s => s.bg(C.raisedHi))
@@ -551,12 +609,15 @@ function rail(base, view, snap) {
           .on_click(() => openSpaces(snap, m.key))
           .child(machineIcon(m, 16, machineColor(m.key)))
           .when(!!m.light, el => el.child(light(m, 4, 4))))))
+    )
+    .child(noDrag(v_flex().w_full().flex_none().items_center().gap(4))
+      .children(panelBtns(36, 32, true))
       .child(btn("tn-settings", "Settings", () => run("app.settings"), ico("settings", 15, C.muted))));
 }
 
 export function renderSidebar(view) {
   const snap = snapshot();
-  syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the pane headers hold its buttons)
+  syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the dock holds its buttons)
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
   const w = view.width ?? nodePx("sidebar") ?? 264;
   const base = v_flex().id("tn-sidebar").size_full().overflow_hidden()

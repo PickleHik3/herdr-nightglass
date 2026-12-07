@@ -1,12 +1,12 @@
-// nightglass: what the sidebar role polls and remembers for the rest of the window: the git change count (the pane
-// headers' Changes button reads it), the Files / Changes panel per space, and the Claude usage parts of the dock.
+// nightglass: what the sidebar role polls and remembers for the rest of the window: the git change count (the
+// dock's Changes button reads it), the Files / Changes panel per space, and the Claude usage parts of the dock.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
 import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode } from "./lib.js";
 import { USAGE_MACHINE, parseUsageJson } from "./data.js";
 
-export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, shared with the pane headers
+export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
 const USAGE_KEY = "nightglass.usage";
 const USAGE_W = 392;
 const ROW_H = 54;
@@ -17,23 +17,32 @@ const place = (s) => {
   const tabs = new Set((s.tabs ?? []).map(t => t.id));
   return panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 };
-export function pollChanges(view, cx) {
-  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
+// The key a change count belongs to: the focused space's machine and folder; null when there is none.
+export function changesKey() {
   const f = focused();
   const sp = f && spaces().find(s => s.id === f.space);
   const cwd = sp && (f.cwd || place(sp));
-  if (!sp || !cwd) { if (view.changes) { view.changes = 0; setShared(CHANGES_KEY, 0); cx.notify(); } return; }
-  const key = `${sp.machine}|${cwd}`, now = Date.now();
-  if (view.chBusy || (key === view.chKey && now - view.chAt < 10000)) return;
-  view.chKey = key; view.chAt = now; view.chBusy = true;
+  return sp && cwd ? { key: `${sp.machine}|${cwd}`, machine: sp.machine, cwd } : null;
+}
+// The shared value is { key, n }: readers show n only while its key is the focused space's current one.
+export function pollChanges(view, cx) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
+  const cur = changesKey();
+  view.chCur = cur?.key ?? null;
+  if (!cur) { if (shared(CHANGES_KEY)?.key != null) setShared(CHANGES_KEY, { key: null, n: 0 }); return; }
+  const now = Date.now();
+  if (view.chBusy || (cur.key === view.chKey && now - view.chAt < 10000)) return;
+  view.chKey = cur.key; view.chAt = now; view.chBusy = true;
   cx.spawn(async (cx) => {
     let n = 0;
     try {
-      const r = await exec("git", ["--no-optional-locks", "status", "--porcelain"], { cwd, on: sp.machine });
-      n = r.code === 0 ? r.stdout.split("\n").filter(Boolean).length : 0;
+      const r = await exec("git", ["--no-optional-locks", "status", "--porcelain"], { cwd: cur.cwd, on: cur.machine });
+      n = r.code === 0 ? r.stdout.split("\n").filter(Boolean).length : 0; // git failing counts as none
     } catch { n = 0; }
     view.chBusy = false;
-    if (n !== view.changes) { view.changes = n; setShared(CHANGES_KEY, n); cx.notify(); }
+    if (view.chCur !== cur.key) return; // the focus moved on while git ran: that answer is for another folder
+    setShared(CHANGES_KEY, { key: cur.key, n });
+    cx.notify();
   });
 }
 // Opt-in: the sidebar block's prop "usage" is a machine name, or true for USAGE_MACHINE; no prop, no polling and no usage UI.
