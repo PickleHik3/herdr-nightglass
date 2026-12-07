@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { SLOTS, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -131,12 +131,12 @@ export default class EmuDock extends View {
     if (this.leaseBusy) return;
     // No machine of that name (a gallery install without one): nothing to read, no exec.
     const ms = call("machines");
-    if (Array.isArray(ms) && !ms.some(m => m.name === LEASE_MACHINE)) return;
+    if (!useLeaseMachine(ms)) return;
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
       let list = null;
       try {
-        const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 });
+        const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
         if (r.code === 0) list = liveLeases(parseLeases(r.stdout), Math.floor(Date.now() / 1000));
       } catch { list = null; }
       this.leaseBusy = false;
