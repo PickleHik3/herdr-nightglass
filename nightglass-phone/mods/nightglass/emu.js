@@ -23,6 +23,7 @@ const CONFIRM_MS = 1500;
 const CLAIM_WAIT_MS = 3000;
 const STALE_MS = 20000;
 const RETRY_MS = 30000;
+const LIVE_STALE_MS = 30000; // no good lease read for this long: the shared list of live emulators is emptied
 
 export const newWindowId = () => Math.random().toString(36).slice(2, 10) || "w";
 export const emuLabelArgs = (address, value) => ["label", address, `${LABEL}=${value}`];
@@ -63,6 +64,7 @@ export function emuTick(state, api, now) {
     let p;
     try { p = Promise.resolve(api.readLeases()); } catch (e) { p = Promise.reject(e); }
     p.then((text) => {
+      state.okAt = now;
       state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000));
       const live = liveList(state.leases);
       if (live !== state.live) { state.live = live; api.share?.(live); }
@@ -70,6 +72,9 @@ export function emuTick(state, api, now) {
       () => { /* unreachable: keep what we had */ })
       .finally(() => { state.reading = false; });
   }
+  // The lease machine can't be read (down, no desktop window ran this): the sidebar's phone glyphs go.
+  state.startAt ??= now;
+  if (now - (state.okAt ?? state.startAt) > LIVE_STALE_MS && state.live !== "") { state.live = ""; api.share?.(""); }
   if (!state.leases) return false;
 
   const panes = api.panes() ?? [];
@@ -176,7 +181,12 @@ export function startEmuLauncher(cx, h) {
   const state = newEmuState();
   const ok = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
   const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused, machines: h.machines, busy: h.busy,
-    readLeases: () => h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok),
+    // No machine of that name (a gallery install without one): nothing to read, no exec.
+    readLeases: () => {
+      const ms = h.machines?.();
+      if (Array.isArray(ms) && !ms.some(m => m.name === LEASE_MACHINE)) return Promise.resolve("now=\n");
+      return h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok);
+    },
     label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
     share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
   cx.timer.every(1000, () => {

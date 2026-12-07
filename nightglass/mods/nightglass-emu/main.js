@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, targetWidth, resizeStep, toDevice, frameH, bezel, closeDue, rescaleTotal } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -63,7 +63,7 @@ export default class EmuDock extends View {
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
     this.mode = "watch";
     this.size = null;        // logical px
-    this.sizer = { total: null, ratio: 1, asked: 0, before: 0, tries: 0, sig: null, base: null, dirtyAt: 0 };
+    this.sizer = newSizer();
     this.started = Date.now();
     this.emptyReads = 0;
     this.hidden = this.load("hidden") === true;
@@ -85,20 +85,18 @@ export default class EmuDock extends View {
   idle() { return idle() || this.hidden || (fn("focused") !== null && !this.tabShown()); }
   // Once a second: stop the streams while idle, start them again when the dock shows; apply a settled resize.
   watch(cx) {
+    const now = Date.now();
     if (this.idle()) { for (const d of this.devs.values()) this.stopStream(d); }
-    else for (const d of this.devs.values()) if (d.booted && !d.streaming) this.startStream(d);
-    const sz = this.sizer;
-    if (sz.dirtyAt && !sz.asked && Date.now() - sz.dirtyAt > 600 && this.size && this.tabShown()) {
-      sz.dirtyAt = 0;
-      if (sz.total != null && sz.base) {
-        sz.total = rescaleTotal(sz.total, sz.base, this.size.w);
-        this.save("total", sz.total);
-      }
-      sz.base = this.size.w;
-      sz.sig = null;
-      this.refit(cx);
-      cx.notify();
+    else for (const d of this.devs.values()) {
+      if (d.streaming) {
+        // A stream that died (stream.sh exited, or the machine slept): no frame file for 10 s. Stop it for good (kills
+        // what is left) so the next tick starts a new one.
+        if (now - Math.max(d.startedAt, d.okAt) > 10000) this.stopStream(d);
+      } else if (d.booted && !d.stopping && (!d.err || now - d.errAt > 60000)) this.startStream(d);
     }
+    if (onPhone() || !this.size || !this.tabShown()) return;
+    if (sizerSettle(this.sizer, this.size.w, now)) { if (this.sizer.total != null) this.save("total", this.sizer.total); cx.notify(); }
+    this.fit(cx);
   }
 
   // ---- per props: localStorage is shared by copies with the same mod and props ----
@@ -116,6 +114,9 @@ export default class EmuDock extends View {
   // ---- leases ----
   pollLeases(cx) {
     if (this.leaseBusy) return;
+    // No machine of that name (a gallery install without one): nothing to read, no exec.
+    const ms = call("machines");
+    if (Array.isArray(ms) && !ms.some(m => m.name === LEASE_MACHINE)) return;
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
       let list = null;
@@ -134,11 +135,11 @@ export default class EmuDock extends View {
       this.emptyReads = want.length ? 0 : this.emptyReads + 1;
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
       if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
-      if (want.length) this.pollInfo(cx);
+      if (want.length && !this.idle()) this.pollInfo(cx);
       // The pane's header shows its name, else the mod's: name it once.
       const me = this.myPane();
       if (me && !me.name && !this.named) { this.named = true; call("run", "pane.rename", { pane: me.pane, name: "Emulators" }); }
-      this.refit(cx);
+      this.fit(cx);
       cx.notify();
     });
   }
@@ -147,7 +148,7 @@ export default class EmuDock extends View {
     const cfg = SLOTS[lease.slot];
     this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
-      streaming: false, frame: null, ticks: [], reading: false, infoBusy: false });
+      streaming: false, stopping: null, startedAt: 0, okAt: 0, err: null, errAt: 0, frame: null, ticks: [], reading: false, infoBusy: false });
     this.order.push(lease.slot);
   }
   dropDev(slot) {
@@ -188,7 +189,7 @@ export default class EmuDock extends View {
           d.booted = kv.boot === "1";
           d.state = d.booted ? "live" : "booting";
           // The stream's size is fixed when it starts: start it again the other way round.
-          if (turned && !this.turning) { await this.stopStream(d); if (!this.idle()) this.startStream(d); this.refit(); }
+          if (turned && !this.turning) { await this.stopStream(d); if (!this.idle()) this.startStream(d); this.fit(cx); }
         } else d.state = "starting";
         if (d.booted && !d.streaming && !this.idle()) this.startStream(d);
         cx.notify();
@@ -202,6 +203,7 @@ export default class EmuDock extends View {
   // ---- the stream ----
   dir(d) { return `${H.appHome()}/${M}/.frames/${d.key}`; }
   startStream(d) {
+    if (d.streaming || d.stopping) return; // one stream per device at a time
     const s = this.shown(d);
     const even = (n) => Math.max(2, Math.round(n / 4) * 2); // half size, even
     const local = !d.cfg.ssh;
@@ -210,15 +212,24 @@ export default class EmuDock extends View {
     d.key = `${d.slot}-${this.copy}-${++d.gen}`;
     d.streamRot = d.rot;
     d.streaming = true;
+    d.startedAt = Date.now();
+    d.okAt = 0;
+    d.err = null;
     d.frame = null;
     d.ticks = [];
     H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`], { timeout: 10000 })
       .catch(() => { d.streaming = false; });
   }
+  // Kills the stream's process group by its `pid` file. A stream started a moment ago may not have written it yet:
+  // wait for it (up to 3 s). Until it is done `stopping` blocks a new start, so there are never two per device.
   stopStream(d) {
-    if (!d.streaming) return Promise.resolve();
+    if (!d.streaming) return d.stopping ?? Promise.resolve();
     d.streaming = false;
-    return H.exec("sh", ["-c", `p=$(cat ${q(this.dir(d) + "/pid")} 2>/dev/null) && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 }).catch(() => {});
+    const pid = q(this.dir(d) + "/pid");
+    const wait = Date.now() - d.startedAt < 5000 ? `i=0; while [ ! -s ${pid} ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; ` : "";
+    d.stopping = H.exec("sh", ["-c", `${wait}p=$(cat ${pid} 2>/dev/null) && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 })
+      .catch(() => {}).finally(() => { d.stopping = null; });
+    return d.stopping;
   }
   touchAlive() {
     for (const d of this.devs.values()) if (d.streaming) writeFile(`${this.dir(d)}/alive`, String(Date.now())).catch(() => {});
@@ -229,8 +240,15 @@ export default class EmuDock extends View {
       d.reading = true;
       cx.spawn(async (cx) => {
         let n = null;
-        try { n = Number((await readFile(`${this.dir(d)}/latest`, "utf8")).trim()) || null; } catch { n = null; }
+        let err = null;
+        try { n = Number((await readFile(`${this.dir(d)}/latest`, "utf8")).trim()) || null; } catch {
+          n = null;
+          // stream.sh left a reason (no ffmpeg here, ffmpeg stopped): show it, and try again in a minute.
+          try { err = (await readFile(`${this.dir(d)}/error`, "utf8")).trim() || null; } catch { err = null; }
+        }
         d.reading = false;
+        if (n) d.okAt = Date.now();
+        if (err && d.streaming) { d.err = err; d.errAt = Date.now(); d.frame = null; d.streaming = false; cx.notify(); return; }
         if (n && n !== d.frame) {
           d.frame = n;
           const now = Date.now();
@@ -305,7 +323,7 @@ export default class EmuDock extends View {
     cx.spawn(async () => {
       let ok = false;
       try {
-        const r = await H.exec("sh", ["-c", `mkdir -p "$HOME/Pictures" && ${cap} > ${q(file)} && [ -s ${q(file)} ]`], { timeout: 30000 });
+        const r = await H.exec("sh", ["-c", `mkdir -p "$HOME/Pictures" && ${cap} > ${q(file)} && [ -s ${q(file)} ] || { rm -f ${q(file)}; false; }`], { timeout: 30000 });
         ok = r.code === 0;
       } catch { ok = false; }
       call("notify", ok ? { title: "Screenshot saved", body: file, level: "success" }
@@ -321,18 +339,10 @@ export default class EmuDock extends View {
     this.size = { w, h };
     const sz = this.sizer;
     sz.total ??= this.load("total");
+    if (onPhone()) { cx.notify(); return; } // the phone layout's copy does no sizing
     this.measureTotal();
-    if (sz.asked && was) {
-      const moved = w - sz.before;
-      if (Math.sign(moved) === Math.sign(sz.asked) && Math.abs(moved) > 1) sz.ratio = Math.abs(moved) / Math.abs(sz.asked);
-      sz.asked = 0;
-      sz.base = w;
-      this.fitStep();
-    } else {
-      // Not our doing: the window or the split changed. Measure again once it settles (watch).
-      if (was && sz.total != null && Math.abs(w - was.w) > 2 && this.tabShown()) { sz.dirtyAt = Date.now(); sz.base ??= was.w; }
-      this.refit(cx);
-    }
+    sizerSize(sz, w, was?.w ?? null, Date.now(), this.tabShown());
+    this.fit(cx);
     cx.notify();
   }
   // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
@@ -349,37 +359,20 @@ export default class EmuDock extends View {
   }
   n() { return Math.max(1, Math.min(3, this.devs.size)); }
   aspectAll() { const d = this.focusDev(); return d ? this.aspect(d) : 2.1; }
-  target() {
-    if (this.hidden) return RAIL;
-    const { w, h } = this.size;
-    return targetWidth(layoutFor(this.n(), w, h, this.aspectAll()).want, this.sizer.total ?? 0);
-  }
-  // Fit again when what the dock shows changes (devices, rotation, hidden).
-  refit() {
+  // Size the pane when the rules in fit.js (sizerStep) say so: it opens, what it shows changes, or it is over 40%.
+  fit() {
+    const me = this.myPane();
+    if (!me || !this.size || onPhone()) return;
     this.measureTotal();
-    if (!this.size || this.sizer.total == null && !this.hidden || !this.tabShown()) return;
-    const sig = `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`;
-    if (sig === this.sizer.sig) return;
-    this.sizer.sig = sig;
-    this.sizer.tries = 0;
-    this.fitStep();
-  }
-  fitStep() {
-    const sz = this.sizer, me = this.myPane();
-    if (!me || !this.size || sz.tries >= 3) return;
-    const step = resizeStep(this.size.w, this.target(), sz.ratio);
-    if (!step) return;
-    sz.tries++;
-    sz.moved = true;
-    sz.before = this.size.w;
-    sz.asked = step.direction === "left" ? step.px : -step.px;
-    call("run", "pane.resize", { pane: me.pane, direction: step.direction, px: step.px });
+    const { w, h } = this.size;
+    const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll()).want, hidden: this.hidden,
+      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now() });
+    if (step) call("run", "pane.resize", { pane: me.pane, direction: step.direction, px: step.px });
   }
   setHidden(v, cx) {
     this.hidden = v;
     this.save("hidden", v);
-    this.sizer.sig = null;
-    this.refit(cx);
+    this.fit();
     cx.notify();
   }
 
@@ -459,7 +452,7 @@ export default class EmuDock extends View {
     if (d.state !== "live" || !d.frame) {
       const pct = d.state === "booting" ? Math.min(0.95, (Date.now() / 1000 - (d.lease?.since || d.seenAt / 1000)) / BOOT_S) : 0.1;
       return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10)
-        .child(div().text_size(Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.state === "live" ? "Connecting" : "Booting"))
+        .child(div().text_size(Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.err ?? (d.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(Math.max(3, Math.round(w / 20 * 0.3))).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.tint))));
     }
