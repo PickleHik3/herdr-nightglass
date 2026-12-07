@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { serve, createHandler, METHODS, terminalOf } from "../tools/herdr-tb/herdr-tb.mjs";
+import { serve, createHandler, METHODS, terminalOf, terminalOfTty } from "../tools/herdr-tb/herdr-tb.mjs";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -44,7 +44,7 @@ const table = { 500: { ppid: 400, hcId: null }, 400: { ppid: 300, hcId: null }, 
 const fake = (pid) => table[pid] ?? null;
 
 const sock = path.join(dir, "s.sock");
-const server = await serve(sock, createHandler({ hc: fakeHc, read: fake }));
+const server = await serve(sock, createHandler({ hc: fakeHc, read: fake, sock, byTty: (tty) => ({ "/dev/pts/77": "t9" })[tty] ?? null }));
 let n = 0;
 const ask = (method, params = {}, caller = { pid: 500, cwd: "/work" }) => new Promise((resolve, reject) => {
   const id = `id${++n}`, c = net.connect(sock);
@@ -69,12 +69,31 @@ eq("getCurrentPane: an ancestor has it", (await ask("getCurrentPane", {}, { pid:
 eq("getCurrentPane: none up the chain", (await ask("getCurrentPane", {}, { pid: 500, cwd: "/" })).result, { pane: null });
 eq("getCurrentPane: gone process", (await ask("getCurrentPane", {}, { pid: 999999, cwd: "/" })).result, { pane: null });
 
+eq("getCurrentPane: by tty (a caller outside the pane, like the browser daemon)", (await ask("getCurrentPane", { tty: "/dev/pts/77", cwd: "/" }, { pid: 500, cwd: "/" })).result, { pane: { id: "t9", tab: "tb2" } });
+eq("getCurrentPane: unknown tty falls back to the caller's chain", (await ask("getCurrentPane", { tty: "/dev/pts/78", cwd: "/" }, { pid: 600, cwd: "/" })).result, { pane: { id: "t9", tab: "tb2" } });
+// terminalOfTty on the real /proc: a child on a pty of its own (script), with HC_TERMINAL_ID
+{
+  const sc = spawn("script", ["-q", "-c", "sleep 30", "/dev/null"], { env: { ...process.env, HC_TERMINAL_ID: "t55" }, stdio: ["pipe", "ignore", "ignore"] });
+  let tty = null;
+  for (let i = 0; i < 40 && !tty; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    for (const pid of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+      try {
+        if (fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").startsWith("sleep\x0030")) { const l = fs.readlinkSync(`/proc/${pid}/fd/0`); if (l.startsWith("/dev/pts/")) tty = l; }
+      } catch { /* gone */ }
+    }
+  }
+  eq("terminalOfTty: real /proc, a process on a pty", tty && terminalOfTty(tty), "t55");
+  eq("terminalOfTty: a tty nobody has", terminalOfTty("/dev/pts/99999"), null);
+  sc.kill();
+}
+
 // split: the hc arguments
 reset();
 eq("split result", (await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "right", command: ["terminal-browser", "run", "https://x.test/a b"], size: 0.4, tty: null })).result, {});
 eq("split: hc run arguments", calls().find(c => c[0] === "run"), ["run", "--bg", "--json", "--no-parent", "--no-notify", "--cwd", "/work",
   "--label", "herdr.space=sp1", "--label", "herdr.tab=tb1", "--label", "ng.place=right,t142,0.4",
-  "--", "env", "PIXEL_SKIP_GRAPHICS_CHECK=1", "terminal-browser", "run", "https://x.test/a b"]);
+  "--", "env", "PIXEL_SKIP_GRAPHICS_CHECK=1", `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, "terminal-browser", "run", "https://x.test/a b"]);
 reset();
 await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "up", command: ["b"], size: null, tty: null }, { pid: 1, cwd: "" });
 eq("split: no size; no caller cwd falls back to the agent's", calls().find(c => c[0] === "run").filter((x, i, a) => a[i - 1] === "--cwd" || a[i - 1] === "--label"),
