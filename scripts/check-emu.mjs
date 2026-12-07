@@ -4,12 +4,12 @@
 //    no pane, a dock the person closed, a new lease, a stale claim, a failed label write
 //    a busy window, a layout that is not ready, a pane that never appears, focus with no pane, a throwing split
 //  - fit.js: the dock's widths and the resize steps, when it closes itself, the 40% total after a resize
-import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf } from "node:fs";
+import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -379,12 +379,61 @@ for (const [name, cmd, args] of [["flush.py", "python3", ["-u", `${here}mods/nig
   eq(`${name}: bytes through, one delimiter after the pause`, [[...paused], [...steady]], [[1, 2, 3, ...AUDB, 4, 5], [1, 2, 3, 4, 5]]);
 }
 
-// ---- stream.sh without ffmpeg: it says so in `error` and stops (no ssh loop) ----
+// ---- the stream's life (fit.js streamDue) ----
 {
-  const bin = mkdtempSync(`${tmpdir()}/emu-bin-`), dir = mkdtempSync(`${tmpdir()}/emu-dir-`) + "/f";
-  for (const t of ["mkdir", "dirname"]) { const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim(); symlinkSync(w, `${bin}/${t}`); }
-  const r = spawnSync("/bin/sh", [`${here}mods/nightglass-emu/stream.sh`, dir, "emulator-1", "-", "/nonexistent/adb", "10x10"], { env: { PATH: bin }, timeout: 10000 });
-  eq("stream.sh: no ffmpeg: exits 3, writes the reason", [r.status, existsSync(`${dir}/error`) && rf(`${dir}/error`, "utf8").trim()], [3, "ffmpeg is not installed on this machine"]);
+  const d = (o) => ({ streaming: true, stopping: null, booted: true, startedAt: 1000, progressAt: 0, err: null, errAt: 0, ...o });
+  eq("stream: a frame exists but nothing moved for 10 s: stop", [streamDue(d({ progressAt: 5000 }), 15001), streamDue(d({ progressAt: 5000 }), 14999)], ["stop", null]);
+  eq("stream: progress (a frame or the heartbeat) keeps it, a still screen included", streamDue(d({ progressAt: 99000 }), 100000), null);
+  eq("stream: just started, no progress yet: not before 10 s", [streamDue(d(), 10999), streamDue(d(), 11001)], [null, "stop"]);
+  eq("stream: not streaming and booted: start; not booted or stopping: wait",
+    [streamDue(d({ streaming: false }), 5), streamDue(d({ streaming: false, booted: false }), 5), streamDue(d({ streaming: false, stopping: {} }), 5)], ["start", null, null]);
+  eq("stream: no restart within 60 s of an error", [streamDue(d({ streaming: false, err: "x", errAt: 1000 }), 60999), streamDue(d({ streaming: false, err: "x", errAt: 1000 }), 61001)], [null, "start"]);
+}
+
+// ---- stream.sh in a sandbox: a PATH of symlinks plus a fake ffmpeg and adb, run in its own process group ----
+const setsidBin = spawnSync("sh", ["-c", "command -v setsid"]).stdout.toString().trim();
+function sandbox(ffmpeg) {
+  const root = mkdtempSync(`${tmpdir()}/emu-sb-`), bin = `${root}/bin`;
+  mkdirSync(bin);
+  for (const t of ["mkdir", "dirname", "rm", "date", "stat", "sleep", "cat", "mv", "ls"]) {
+    const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim();
+    if (w) symlinkSync(w, `${bin}/${t}`);
+  }
+  if (ffmpeg != null) { writeFileSync(`${bin}/ffmpeg`, `#!/bin/sh\n${ffmpeg}\n`); chmodSync(`${bin}/ffmpeg`, 0o755); }
+  writeFileSync(`${bin}/adb`, "#!/bin/sh\nexec sleep 60\n"); chmodSync(`${bin}/adb`, 0o755);
+  mkdirSync(`${root}/frames`);
+  return { root, bin, frames: `${root}/frames`, dir: `${root}/frames/s-1` };
+}
+const runStream = (sb, ms) => new Promise((res) => {
+  const ch = spawn(setsidBin, ["-w", "/bin/sh", `${here}mods/nightglass-emu/stream.sh`, sb.dir, "emulator-1", "-", `${sb.bin}/adb`, "10x10"],
+    { env: { PATH: sb.bin, NG_FLUSH: "cat" }, stdio: "ignore" });
+  const timer = setTimeout(() => { try { process.kill(ch.pid, "SIGTERM"); } catch { /* gone */ } }, ms);
+  ch.on("close", (code) => { clearTimeout(timer); res(code); });
+});
+const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, t); };
+{ // no ffmpeg: exits 3 with the reason, and the old folders of ended streams are cleaned first
+  const sb = sandbox(null);
+  mkdirSync(`${sb.frames}/stale`); writeFileSync(`${sb.frames}/stale/alive`, "1"); old(`${sb.frames}/stale/alive`, 300);
+  mkdirSync(`${sb.frames}/fresh`); writeFileSync(`${sb.frames}/fresh/alive`, "1");
+  const code = await runStream(sb, 10000);
+  eq("stream.sh: no ffmpeg: exit 3, the reason in `error`", [code, existsSync(`${sb.dir}/error`) && rf(`${sb.dir}/error`, "utf8").trim()], [3, "ffmpeg is not installed on this machine"]);
+  eq("stream.sh: old folders cleaned (before the check), fresh ones kept", [existsSync(`${sb.frames}/stale`), existsSync(`${sb.frames}/fresh`)], [false, true]);
+}
+{ // ffmpeg exits with an error after writing a frame: the loop stops, `error` says so, frames, latest and pid go, the folder stays
+  const sb = sandbox("echo x > f-1.jpg; exit 1");
+  const code = await runStream(sb, 15000);
+  const left = existsSync(sb.dir) ? readdirSync(sb.dir).filter(f => /^(f-|latest|pid)/.test(f)) : null;
+  eq("stream.sh: ffmpeg exits 1: stream ends by itself, error kept, folder kept, frames/latest/pid gone",
+    [code, existsSync(`${sb.dir}/error`) && rf(`${sb.dir}/error`, "utf8").includes("ffmpeg stopped"), left], [0, true, []]);
+}
+{ // `alive` not touched for 15 s: it exits and removes its folder; the heartbeat file is written meanwhile
+  const sb = sandbox("exec sleep 60");
+  const run = runStream(sb, 20000);
+  await new Promise(r => setTimeout(r, 2500));
+  eq("stream.sh: heartbeat written while running", existsSync(`${sb.dir}/hb`), true);
+  old(`${sb.dir}/alive`, 60);
+  const code = await run;
+  eq("stream.sh: alive 15 s old: exits by itself, folder removed", [code, existsSync(sb.dir)], [0, false]);
 }
 
 // ---- geometry ----

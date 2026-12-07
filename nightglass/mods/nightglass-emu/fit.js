@@ -124,3 +124,14 @@ export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
   sz.askedAt = now;
   return step;
 }
+
+// ---- the stream's life: `d` = { streaming, stopping, booted, startedAt, progressAt, err, errAt } ----
+// Progress is a new frame or a new `hb` (stream.sh's heartbeat: a still screen sends no frames). "stop": streaming
+// but 10 s without progress (it died, the machine slept): kill what is left; the next tick starts a new one.
+// "start": not streaming, booted, and not within 60 s of an error stream.sh reported (no ffmpeg).
+export const STREAM_DEAD_MS = 10000, ERR_RETRY_MS = 60000;
+export function streamDue(d, now) {
+  if (d.streaming) return now - Math.max(d.startedAt, d.progressAt) > STREAM_DEAD_MS ? "stop" : null;
+  if (d.stopping || !d.booted) return null;
+  return !d.err || now - d.errAt > ERR_RETRY_MS ? "start" : null;
+}

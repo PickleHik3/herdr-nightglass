@@ -5,31 +5,42 @@
 # <dir>/alive has not been touched for 15 s (the dock went without stopping it).
 # adb screenrecord sends h264 (and stops after 3 minutes, so it runs in a loop); ffmpeg writes each frame as
 # <dir>/f-<n>.jpg, atomically; the loop below writes the newest <n> to <dir>/latest and keeps the last 5 frames.
+# Heartbeat: adb screenrecord sends a frame only when the screen changes (a quiet screen sends nothing), so a frame
+# counter can't tell a dead stream from a still screen. stream.sh writes the time to `hb` every second while it runs, but
+# not for 15 s after a screenrecord session ended with an error within 10 s of starting (`rec.fail`: ssh unreachable, no
+# device). The dock restarts a stream whose frames and `hb` have both been still for 10 s.
+# The remote adb's pid is kept in ~/.ng-emu-<folder name>.pid on the lease machine and killed (only that pid) on stop.
+# Linux only (setsid in the dock, GNU stat here).
 # The dock's folder is hidden (.frames): the app reloads a mod when a file in it is saved, but not a hidden one.
 dir=$1 serial=$2 via=$3 adb=$4 size=$5
 [ -n "$size" ] || exit 2
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir" && cd "$dir" || exit 1
-# ffmpeg runs on this machine (only adb runs on the lease machine). Without it: say so in `error` (the dock shows it) and
-# stop; the folder stays for the dock to read (a later stream clears it, as it does any left over).
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "ffmpeg is not installed on this machine" > error
-  exit 3
-fi
-rm -f error ffmpeg.done f-*.jpg f-*.jpg.tmp latest .latest
-echo $$ > pid
+tag=${dir##*/}
 : > alive
-# Folders of streams that ended without cleaning up (a crash): nothing has touched their `alive` for a minute.
+# Folders of streams that ended without cleaning up (a crash, or an `error` left for the dock): nothing has touched
+# their `alive` for a minute. First, so that tries without ffmpeg don't pile up folders.
 now=$(date +%s)
 for o in ../*/; do
   a=$(stat -c %Y "$o/alive" 2>/dev/null || stat -c %Y "$o" 2>/dev/null || echo "$now")
   [ $((now - a)) -gt 60 ] && rm -rf "$o"
 done
+# ffmpeg runs on this machine (only adb runs on the lease machine). Without it: say so in `error` (the dock shows it)
+# and stop; the folder stays for the dock to read.
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "ffmpeg is not installed on this machine" > error
+  exit 3
+fi
+rm -f error ffmpeg.done rec.fail hb f-*.jpg f-*.jpg.tmp latest .latest
+echo $$ > pid
 
 stop() {
   trap '' TERM
   trap - EXIT INT
   kill 0 2>/dev/null
+  if [ "$via" != - ]; then # the remote adb (and so the device's screenrecord) goes too: that pid only, never by name
+    ssh -o BatchMode=yes -o ConnectTimeout=3 "$via" "sh -c 'p=\$(cat ~/.ng-emu-$tag.pid 2>/dev/null) && kill \$p 2>/dev/null; rm -f ~/.ng-emu-$tag.pid'" </dev/null >/dev/null 2>&1 &
+  fi
   wait # ffmpeg may write one last frame as it goes
   if [ -e "$dir/error" ]; then rm -f "$dir"/f-*.jpg "$dir"/latest "$dir"/.latest "$dir"/pid # the dock reads `error`
   else cd / && rm -rf "$dir"; fi
@@ -41,7 +52,8 @@ rec() {
   if [ "$via" = - ]; then
     "$adb" -s "$serial" exec-out screenrecord --output-format=h264 --size "$size" --bit-rate 3000000 - </dev/null
   else
-    ssh -o BatchMode=yes -o ConnectTimeout=5 "$via" "$adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 -" </dev/null
+    ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$via" \
+      "sh -c 'echo \$\$ > ~/.ng-emu-$tag.pid; exec $adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 -'" </dev/null
   fi
 }
 # flush.py (or flush.pl) ends each frame as soon as it has arrived (see there); with neither python3 nor perl, the last
@@ -56,11 +68,11 @@ esac
 # Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
 # When ffmpeg ends (it died, or was killed), `ffmpeg.done` appears and the loop below stops everything: no ssh
 # session is opened again for a stream nothing reads.
-( while :; do rec; sleep 0.5; done ) 2>/dev/null | flush |
+( while :; do s=$(date +%s); rec; r=$?; [ "$r" -ne 0 ] && [ $(($(date +%s) - s)) -lt 10 ] && : > rec.fail; sleep 0.5; done ) 2>/dev/null | flush |
   { ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
     -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log; : > ffmpeg.done; } &
 
-n=0 gone=1 i=0
+n=0 gone=1 i=29
 while :; do
   m=$n
   while [ -e "f-$((m + 1)).jpg" ]; do m=$((m + 1)); done
@@ -71,6 +83,10 @@ while :; do
   fi
   i=$((i + 1))
   if [ -e ffmpeg.done ]; then echo "ffmpeg stopped (see ffmpeg.log)" > error; exit 0; fi
+  if [ $((i % 30)) = 0 ]; then
+    t=$(date +%s); f=$(stat -c %Y rec.fail 2>/dev/null || echo 0)
+    [ $((t - f)) -gt 15 ] && { echo "$t" > .hb && mv -f .hb hb; }
+  fi
   if [ $((i % 50)) = 0 ]; then
     a=$(stat -c %Y alive 2>/dev/null || echo 0)
     [ $(($(date +%s) - a)) -gt 15 ] && exit 0
