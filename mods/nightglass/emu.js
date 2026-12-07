@@ -46,15 +46,24 @@ export function wantedDocks(leases) {
   return [...by].map(([address, lease]) => ({ address, lease }));
 }
 
+// The agents with a live emulator, for the sidebar's phone glyph: a shared value (setShared), "addr,addr" sorted.
+export const EMU_LIVE_KEY = "nightglass.emu.live";
+export const emuLive = (value, address) => typeof value === "string" && value.split(",").includes(address);
+const liveList = (leases) => [...new Set(leases.map(leaseAddress))].sort().join(",");
+
 // One step. `state`: newEmuState(). `api`: { panes, terminals, focused, run, readLeases() -> Promise<string>,
-// label(address, value) -> Promise }. One claim or one split at a time per window. Returns true when it acted.
+// label(address, value) -> Promise, share?(text) }. One claim or one split at a time per window. Returns true when it acted.
 export function emuTick(state, api, now) {
   if (!state.reading && now - state.readAt >= LEASE_MS) {
     state.reading = true;
     state.readAt = now;
     let p;
     try { p = Promise.resolve(api.readLeases()); } catch (e) { p = Promise.reject(e); }
-    p.then((text) => { state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000)); },
+    p.then((text) => {
+      state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000));
+      const live = liveList(state.leases);
+      if (live !== state.live) { state.live = live; api.share?.(live); }
+    },
       () => { /* unreachable: keep what we had */ })
       .finally(() => { state.reading = false; });
   }
@@ -142,13 +151,14 @@ function restoreFocus(api, f, panes) {
 }
 
 // The title bar's hook (main.js): a 1 s timer, idle while the window is hidden. `h`: Herdr's { run, panes, terminals,
-// focused, exec, hc } and lib.js windowHidden as `hidden`.
+// focused, exec, hc, shared, setShared } and lib.js windowHidden as `hidden`.
 export function startEmuLauncher(cx, h) {
   const state = newEmuState();
   const ok = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
   const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused,
     readLeases: () => h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok),
-    label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok) };
+    label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
+    share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
   cx.timer.every(1000, () => {
     if (h.hidden?.()) return;
     try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }

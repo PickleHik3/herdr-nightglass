@@ -78,7 +78,7 @@ export default class Nightglass extends View {
         label: (addr, value) => hc(labelArgs(addr, value)).then((r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); }) };
       cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; hdw.claim = null; } });
     }
-    if (role === "header") startEmuLauncher(cx, { run, panes, terminals, focused, exec, hc, hidden: windowHidden }); // emulator docks (emu.js)
+    if (role === "header") startEmuLauncher(cx, { run, panes, terminals, focused, exec, hc, shared, setShared, hidden: windowHidden }); // emulator docks (emu.js)
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
     // re-renders every 30 s for the timers.
