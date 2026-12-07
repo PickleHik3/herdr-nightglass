@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+// herdr-tb: lets terminal-browser open itself beside an agent's pane in the Herdr desktop app.
+// terminal-browser speaks a small socket protocol to "the terminal" (README, "Implementing the API in your
+// terminal"); hc terminals have no such API, so this helper answers it on every machine where agents run:
+//   getCurrentPane   walks the caller's parent chain to the first process with HC_TERMINAL_ID: that is the pane
+//   split            starts the command as a new hc terminal in the caller's Herdr space and tab, with a request
+//                    label `ng.place=<direction>,<from>,<size>` that the Nightglass header (tbplace.js) acts on
+//   listPanes        live hc terminals that sit in a Herdr tab
+//   focusPane        sets `ng.focus=<ms>` on the terminal; the Nightglass header focuses its pane
+//   pasteKey         hc keys <t> ctrl+v
+// Left out on purpose (hello lists only what works): sendText (hc send always presses Enter) and neighbor (no
+// geometry outside the app).
+// Run: node herdr-tb.mjs   (socket: $XDG_RUNTIME_DIR/herdr-tb.sock, mode 0600; env HERDR_TB_SOCKET overrides)
+// Env: HC_BIN (the hc binary, default "hc"). No dependencies.
+import net from "node:net";
+import fs from "node:fs";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+export const NAME = "herdr-tb";
+export const METHODS = ["getCurrentPane", "split", "listPanes", "focusPane", "pasteKey"];
+const DIRECTIONS = ["right", "left", "down", "up"];
+const GRAPHICS_ENV = "PIXEL_SKIP_GRAPHICS_CHECK=1";
+
+const fail = (message) => Object.assign(new Error(message), { reply: true });
+
+// hc as a promise: stdout parsed as JSON when `json`.
+function hcCall(bin, args, json = true) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: 15000, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+      if (err) return reject(fail(`hc ${args[0]} failed: ${(stderr || stdout || err.message).trim().split("\n")[0]}`));
+      if (!json) return resolve(stdout);
+      try { resolve(JSON.parse(stdout)); } catch { reject(fail(`hc ${args[0]} did not print json`)); }
+    });
+  });
+}
+
+// One process from /proc: { ppid, hcId }. null when it is gone or unreadable.
+export function readProc(pid, root = "/proc") {
+  try {
+    const status = fs.readFileSync(path.join(root, String(pid), "status"), "utf8");
+    const ppid = Number(/^PPid:\s*(\d+)/m.exec(status)?.[1]);
+    let hcId = null;
+    try {
+      const env = fs.readFileSync(path.join(root, String(pid), "environ"), "latin1");
+      for (const kv of env.split("\0")) if (kv.startsWith("HC_TERMINAL_ID=")) { hcId = kv.slice(15) || null; break; }
+    } catch { /* another user's, or exited */ }
+    return { ppid: Number.isFinite(ppid) ? ppid : 0, hcId };
+  } catch { return null; }
+}
+
+// The hc terminal a process runs in: the first HC_TERMINAL_ID up its parent chain.
+export function terminalOf(pid, read = readProc) {
+  const seen = new Set();
+  for (let p = Number(pid); p > 1 && !seen.has(p) && seen.size < 64; ) {
+    seen.add(p);
+    const r = read(p);
+    if (!r) return null;
+    if (r.hcId) return r.hcId;
+    p = r.ppid;
+  }
+  return null;
+}
+
+const idOf = (pane) => (typeof pane === "string" ? pane : pane?.id);
+const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)?$/.test(id);
+
+export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc } = {}) {
+  const get = (id) => hcCall(hc, ["get", id, "--json"]);
+  const need = (id) => { if (!validId(id)) throw fail("no pane given"); return id; };
+
+  const methods = {
+    hello: async () => ({ name: NAME, methods: METHODS }),
+
+    async getCurrentPane(_p, caller) {
+      const id = caller?.pid ? terminalOf(caller.pid, read) : null;
+      if (!id) return { pane: null };
+      let t;
+      try { t = await get(id); } catch { return { pane: null }; }
+      const tab = t.labels?.["herdr.tab"];
+      return tab ? { pane: { id, tab } } : { pane: null }; // not in a Herdr tab: nowhere to open beside
+    },
+
+    async split(p, caller) {
+      const from = need(idOf(p.from));
+      if (!DIRECTIONS.includes(p.direction)) throw fail(`direction must be one of ${DIRECTIONS.join(", ")}`);
+      if (!Array.isArray(p.command) || !p.command.length || !p.command.every((a) => typeof a === "string")) throw fail("command must be a non-empty array of strings");
+      const size = p.size == null ? "" : Number(p.size);
+      if (size !== "" && !(size > 0 && size < 1)) throw fail("size must be between 0 and 1");
+      const t = await get(from);
+      const { "herdr.space": space, "herdr.tab": tab } = t.labels ?? {};
+      if (!space || !tab) throw fail(`${from} is not in a Herdr tab`);
+      const cwd = typeof caller?.cwd === "string" && caller.cwd ? caller.cwd : t.cwd;
+      // --no-parent: the browser outlives this helper and the calling agent (a parent's end would end it).
+      // --no-notify: nothing is typed into the agent's terminal about it.
+      const args = ["run", "--bg", "--json", "--no-parent", "--no-notify",
+        ...(cwd ? ["--cwd", cwd] : []),
+        "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`,
+        "--label", `ng.place=${p.direction},${from},${size}`,
+        "--", "env", GRAPHICS_ENV, ...p.command];
+      await hcCall(hc, args);
+      return {};
+    },
+
+    async listPanes() {
+      const ls = await hcCall(hc, ["ls", "--json"]);
+      const out = [];
+      for (const { address } of ls.terminals ?? []) {
+        let t;
+        try { t = await get(address); } catch { continue; }
+        const tab = t.labels?.["herdr.tab"];
+        if (!tab || t.state !== "live") continue;
+        const argv = t.foreground?.argv ?? t.argv;
+        out.push({ id: address, tab, tty: null, command: Array.isArray(argv) && argv.length ? argv.join(" ") : null });
+      }
+      return { panes: out };
+    },
+
+    async focusPane(p) {
+      await hcCall(hc, ["label", need(idOf(p.pane)), `ng.focus=${Date.now()}`], false);
+      return {};
+    },
+
+    async pasteKey(p) {
+      await hcCall(hc, ["keys", need(idOf(p.pane)), "ctrl+v"], false);
+      return {};
+    },
+  };
+
+  return async function handle(line) {
+    let req;
+    try { req = JSON.parse(line); } catch { return { id: "", error: { message: "request is not json" } }; }
+    const id = typeof req?.id === "string" ? req.id : "";
+    const fn = Object.hasOwn(methods, req?.method) ? methods[req.method] : null;
+    if (!fn) return { id, error: { message: `unknown method ${req?.method}` } };
+    try { return { id, result: await fn(req.params ?? {}, req.caller) }; }
+    catch (e) { return { id, error: { message: e.reply ? e.message : `internal error: ${e.message}` } }; }
+  };
+}
+
+export function socketPath(env = process.env) {
+  return env.HERDR_TB_SOCKET || path.join(env.XDG_RUNTIME_DIR || "/tmp", "herdr-tb.sock");
+}
+
+// Listens on `sock` (mode 0600), one request per connection. A stale socket file is removed; a live one is an error.
+export async function serve(sock, handler = createHandler()) {
+  await new Promise((resolve, reject) => {
+    if (!fs.existsSync(sock)) return resolve();
+    const c = net.connect(sock);
+    c.on("connect", () => { c.destroy(); reject(new Error(`already running at ${sock}`)); });
+    c.on("error", () => { try { fs.unlinkSync(sock); } catch { /* gone */ } resolve(); });
+  });
+  const server = net.createServer((conn) => {
+    let buf = "";
+    const timer = setTimeout(() => conn.destroy(), 10000);
+    conn.setEncoding("utf8");
+    conn.on("error", () => clearTimeout(timer));
+    conn.on("data", async (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf("\n");
+      if (nl < 0) return;
+      conn.removeAllListeners("data");
+      clearTimeout(timer);
+      const reply = await handler(buf.slice(0, nl));
+      conn.end(JSON.stringify(reply) + "\n");
+    });
+  });
+  const mask = process.umask(0o177); // created 0600
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(sock, resolve); });
+  process.umask(mask);
+  fs.chmodSync(sock, 0o600);
+  return server;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const sock = socketPath();
+  try {
+    const server = await serve(sock);
+    const stop = () => { server.close(); try { fs.unlinkSync(sock); } catch { /* gone */ } process.exit(0); };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    console.log(`${NAME} listening at ${sock}`);
+  } catch (e) { console.error(`${NAME}: ${e.message}`); process.exit(1); }
+}
