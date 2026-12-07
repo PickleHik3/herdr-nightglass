@@ -1,11 +1,10 @@
-// nightglass: the pane header (with the Files / Changes toggles of the focused pane), the empty view (a machine
+// nightglass: the pane header, the empty view (a machine
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals, layout } from "herdr";
-import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, findNode, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals } from "herdr";
+import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
-import { CHANGES_KEY } from "./header.js";
 import { hdwColor } from "./hdw.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
@@ -19,28 +18,6 @@ export function summary(snap) {
   const w = live.filter(r => r.kind === "working").length;
   const i = live.filter(r => r.kind === "idle").length;
   return `${w} working · ${i} idle`;
-}
-
-// The Files / Changes toggles of the focused pane's header. The panel is one per window (layout node "panel"); the
-// sidebar role keeps it per space (header.js syncPanels) and counts the git changes (CHANGES_KEY).
-function panelToggles() {
-  const root = layout();
-  const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-  if (!panel || !body) return [];
-  const changes = Number(shared(CHANGES_KEY)) || 0;
-  const btn = (id, label, icon, extra) => {
-    const on = !panel.hidden && body.active === id;
-    return h_flex().id(`tn-panel-${id}`).h(26).px(extra ? 7 : 0).min_w(26).gap(5).flex_none().justify_center().items_center().rounded(8)
-      .bg(on ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(label)
-      .on_mouse_down("left", stop)
-      .on_click(() => {
-        if (on) run("layout.hide", { id: "panel" });
-        else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-      })
-      .child(ico(icon, 13, on ? C.fg : C.muted))
-      .when(!!extra, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.amber).child(extra)));
-  };
-  return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", changes > 0 ? `+${changes}` : "")];
 }
 
 // ---- pane header ----
@@ -94,7 +71,6 @@ export function renderPane() {
     .child(div().w(1).h(14).flex_none().bg(C.rim))
     .child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(C.muted)
       .child(prog(p.program, 12, C.muted)).child(div().child(p.program?.name ?? "")))
-    .when(!!p.focused, el => el.child(h_flex().flex_none().gap(2).items_center().children(panelToggles())))
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); setPressed(anchorBelowRight(e, 220)); })

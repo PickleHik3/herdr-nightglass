@@ -5,7 +5,7 @@
 //            Files / Changes panel. There is no title bar; the sidebar block drags the window (layout window_drag).
 //   header   a title bar saved by an older version (hidden once; it draws nothing and starts nothing)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
-//   pane     the pane header (with the Files / Changes buttons of the focused pane)
+//   pane     the pane header
 //   newmenu, agentmenu, spaces          popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
@@ -60,7 +60,7 @@ export default class Nightglass extends View {
       cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
       cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
       cx.timer.every(500, (cx) => this.watchFocus(cx));
-      pollChanges(this, cx); // the focused space's git changes, shared with the pane headers' Changes button
+      pollChanges(this, cx); // the focused space's git changes, shared with the dock's Changes button
       cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
       this.usageM = usageMachine(); // opt-in: block prop "usage" (read here: timers run outside props())
       if (this.usageM) {
