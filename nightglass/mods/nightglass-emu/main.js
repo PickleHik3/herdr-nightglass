@@ -22,6 +22,10 @@ const BOOT_S = 60; // a typical cold boot, for the booting bar
 const fn = (name) => typeof H[name] === "function" ? H[name] : null;
 const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
 const hidden = () => call("window")?.visible === false;
+// The phone layout has no room for a dock. A dock pane belongs to its tab, so a copy started on the desktop layout
+// lives on after a switch to the phone one: it stops its streams there and starts them again on the way back.
+const onPhone = () => String(call("shared", "layout") ?? "").includes("phone");
+const idle = () => hidden() || onPhone();
 const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // The adb program for a shell on its machine: a leading ~/ is that machine's home.
@@ -63,12 +67,13 @@ export default class EmuDock extends View {
     this.emptyReads = 0;
     this.hidden = this.load("hidden") === true;
     if (call("checking")) return;
-    // The phone layout has no room for a dock: no streams there.
-    if (String(call("shared", "layout") ?? "").includes("phone")) { this.phone = true; return; }
-    this.pollLeases(cx);
-    cx.timer.every(LEASE_MS, (cx) => { if (!hidden()) this.pollLeases(cx); });
-    cx.timer.every(INFO_MS, (cx) => { if (!hidden()) this.pollInfo(cx); });
-    cx.timer.every(FRAME_MS, (cx) => { if (!hidden()) this.pollFrames(cx); });
+    if (!onPhone()) this.pollLeases(cx); // none there (see onPhone)
+    cx.timer.every(LEASE_MS, (cx) => {
+      if (onPhone()) { for (const d of this.devs.values()) this.stopStream(d); cx.notify(); }
+      else if (!hidden()) this.pollLeases(cx);
+    });
+    cx.timer.every(INFO_MS, (cx) => { if (!idle()) this.pollInfo(cx); });
+    cx.timer.every(FRAME_MS, (cx) => { if (!idle()) this.pollFrames(cx); });
     cx.timer.every(ALIVE_MS, () => this.touchAlive());
   }
 
@@ -358,7 +363,7 @@ export default class EmuDock extends View {
     const c = colors();
     const root = div().id("emu-root").size_full().flex().flex_col().overflow_hidden().bg(c.bg).text_color(c.fg).text_size(12)
       .on_size_change((s, cx) => this.onSize(s, cx));
-    if (this.phone) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
+    if (onPhone()) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
     if (this.hidden) return root.child(this.rail(c));
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return root
