@@ -15,6 +15,7 @@ import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher } from "./emu.js";
+import { startTb, tbBusy } from "./tbplace.js";
 import { nodePx, findNode, schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -74,9 +75,13 @@ export default class Nightglass extends View {
     if (role === "header") {
       try { localStorage.removeItem("hdwPlaced"); } catch { /* the old per-device memory; the label replaces it */ }
       const hdw = newPlaceState();
-      const api = { run, terminals, panes, spaces, focused, machines,
+      // The two placers (hdw workers, terminal-browser panes in tbplace.js) both focus an anchor and keep beside it:
+      // each waits while the other has a placement in flight (`busy`).
+      let tb = null;
+      const api = { run, terminals, panes, spaces, focused, machines, busy: () => tbBusy(tb),
         label: (addr, value) => hc(labelArgs(addr, value)).then((r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); }) };
       cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; hdw.claim = null; } });
+      tb = startTb(cx, { run, terminals, panes, focused, machines, hc, busy: () => !!hdw.pending });
     }
     if (role === "header") startEmuLauncher(cx, { run, panes, terminals, focused, exec, hc, shared, setShared, hidden: windowHidden }); // emulator docks (emu.js)
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
