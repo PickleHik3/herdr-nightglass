@@ -10,19 +10,21 @@
 // terminal.keep {place}. When no window runs this, the adopted pane stays where it is.
 //
 // The claim is the terminal's own `ng.placed` label, as hdw.js does for workers (every window on every device runs
-// this): `<window>:<ms>` a claim, `<window>:<ms>:done` placed or given up. A terminal with any value is never claimed
-// again.
+// this): `<window>:<ms>` a claim, `<window>:<ms>:done` placed or given up, `<window>:<ms>:2` a takeover of a stale claim (one this window
+// saw unchanged for STALE_MS). A terminal with a done or takeover value is never claimed again.
 
 const GROW = { right: "left", left: "right", down: "up", up: "down" }; // the border that grows the new pane
 const CONFIRM_MS = 1000;   // after its write, a window reads the label back no sooner than this ...
 const CLAIM_WAIT_MS = 3000; // ... and gives up when no value shows by this
 const WAIT_MS = 8000;      // park and keep finish in the background: wait this long for the pane to go / come
+const STALE_MS = 60000;    // a claim unchanged this long (on this window's clock) belongs to a window that is gone
+const FOCUS_WAIT_MS = 15000; // a focus request waits this long for its pane to show up here
 const RETRY_MS = 30000;    // a failed label write: try that terminal again after this
 const SIZE_STEPS = 6;      // resize steps toward the asked size
 const CELL_PX = { cols: 9, rows: 17 }; // first guess for the px of a cell, learned from the first step
 
 export const newWindowId = () => Math.random().toString(36).slice(2, 10) || "w";
-export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, handled: {}, retry: {}, booted: false });
+export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, handled: {}, focusSeen: {}, stale: {}, retry: {}, booted: false });
 
 const machineOf = (addr) => { const i = String(addr).indexOf("/"); return i < 0 ? null : addr.slice(0, i); };
 const qualify = (addr, id) => { const m = machineOf(addr); return m && !String(id).includes("/") ? `${m}/${id}` : id; };
@@ -53,23 +55,29 @@ export function tbTick(state, api, now) {
   };
   const done = (address) => write(address, `ng.placed=${state.id}:${now}:done`);
 
-  if (state.pending) return step(state, state.pending, api, panes, paneBy, now, done);
+  if (state.pending) return step(state, state.pending, api, terms, panes, paneBy, now, done);
 
-  // Focus requests. The first tick only notes what is already there (an old label from before this window started).
+  // Focus requests: a window acts once per value, when it has the pane. A request whose pane does not show up here
+  // within FOCUS_WAIT_MS is dropped (it is another window's, or the terminal is parked). A label already old when this
+  // window starts (its value is the ms it was set) is ignored.
   let acted = false;
   for (const t of terms) {
     const v = t.labels?.["ng.focus"];
-    if (!v) { delete state.handled[t.address]; continue; }
+    if (!v) { delete state.handled[t.address]; delete state.focusSeen[t.address]; continue; }
     if (state.handled[t.address] === v) continue;
-    state.handled[t.address] = v;
-    if (!state.booted) continue;
-    const p = paneBy.get(t.address);
-    if (!p) continue; // another window's terminal, or parked: leave the label to a window that has it
-    api.run("pane.focus", { terminal: t.address });
-    write(t.address, "ng.focus=");
-    acted = true;
+    const seen = state.focusSeen[t.address];
+    if (!seen || seen.value !== v) {
+      state.focusSeen[t.address] = { value: v, since: now };
+      if (!state.booted && now - Number(v) > FOCUS_WAIT_MS) { state.handled[t.address] = v; continue; }
+    }
+    if (paneBy.has(t.address)) {
+      state.handled[t.address] = v;
+      api.run("pane.focus", { terminal: t.address });
+      write(t.address, "ng.focus=");
+      acted = true;
+    } else if (now - state.focusSeen[t.address].since >= FOCUS_WAIT_MS) state.handled[t.address] = v;
   }
-  if (!state.booted) { state.booted = true; return false; }
+  state.booted = true;
 
   const cl = state.claim;
   if (cl) {
@@ -89,46 +97,80 @@ export function tbTick(state, api, now) {
     if (!req || !fromPane) { done(t.address); return true; }
     const foc = api.focused();
     const had = paneBy.get(t.address);
-    state.pending = { address: t.address, req, from: fromPane.terminal, fromPane: fromPane.pane, since: now, focus: foc ? { pane: foc.pane, terminal: foc.terminal } : null,
+    state.pending = { address: t.address, value: cl.value, req, from: fromPane.terminal, fromPane: fromPane.pane, since: now,
+      focus: foc ? { pane: foc.pane, terminal: foc.terminal } : null, moved: false,
       stage: had ? "park" : "keep", sent: false, steps: 0, probe: null, perCell: null, last: null };
     return true;
   }
 
+  // Watch claims for staleness (a window that closed or reloaded mid-placement): a claim this window has seen unchanged
+  // for STALE_MS is taken over once (`:2`); a takeover is never taken over.
+  for (const t of terms) {
+    const v = t.labels?.["ng.placed"];
+    const s = state.stale[t.address];
+    if (!v || !live(t)) delete state.stale[t.address];
+    else if (!s || s.value !== v) state.stale[t.address] = { value: v, since: now };
+  }
+  const claimable = (t) => {
+    const v = t.labels?.["ng.placed"];
+    if (!v) return "";
+    const [, , kind] = v.split(":"), s = state.stale[t.address];
+    return !kind && s && now - s.since >= STALE_MS ? ":2" : null;
+  };
   const ready = new Map((api.machines?.() ?? []).map(m => [m.name ?? null, m.layout]));
   for (const t of terms) {
-    if (!live(t) || !t.labels?.["ng.place"] || t.labels["ng.placed"]) continue;
+    if (!live(t) || !t.labels?.["ng.place"]) continue;
+    const kind = claimable(t);
+    if (kind === null) continue;
     if (now < (state.retry[t.address] ?? 0)) continue;
     if ((ready.get(machineOf(t.address)) ?? "ready") !== "ready") continue;
     const req = parsePlace(t.labels["ng.place"]);
     if (!req || !paneBy.has(qualify(t.address, req.from))) continue; // not this window's to place: no pane for `from`
-    state.claim = write(t.address, `ng.placed=${state.id}:${now}`);
-    state.claim.value = `${state.id}:${now}`;
+    const value = `${state.id}:${now}${kind}`;
+    state.claim = write(t.address, `ng.placed=${value}`);
+    state.claim.value = value;
     return true;
   }
   return acted;
 }
 
 // The pending placement, one stage per tick: park (an adopted pane goes), keep (the pane comes), swap and size.
-function step(state, pend, api, panes, paneBy, now, done) {
+// Before every tick's commands the claim is checked: if the terminal's label is no longer ours, another window took
+// over and this one stops.
+function step(state, pend, api, terms, panes, paneBy, now, done) {
   const { address, req } = pend;
+  const t = terms.find(x => x.address === address);
+  if (!t || !live(t) || t.labels?.["ng.placed"] !== pend.value) { state.pending = null; return false; }
   const finish = () => {
     done(address);
-    const f = pend.focus;
-    if (f?.pane && panes.some(p => p.pane === f.pane)) api.run("pane.focus", { pane: f.pane });
-    else if (f && !f.pane && f.terminal) api.run("pane.focus", { terminal: f.terminal });
+    // Focus goes back only if the person has not moved it since: it is still on a pane this placement put it on.
+    const f = pend.focus, now_ = api.focused()?.pane;
+    if (pend.moved && f && (now_ === pend.fromPane || now_ === paneBy.get(address)?.pane)) {
+      if (f.pane && panes.some(p => p.pane === f.pane)) api.run("pane.focus", { pane: f.pane });
+      else if (!f.pane && f.terminal) api.run("pane.focus", { terminal: f.terminal });
+    }
     state.pending = null;
     return true;
   };
   const p = paneBy.get(address);
   if (pend.stage === "park") {
     if (!pend.sent) { api.run("terminal.park", { terminal: address }); pend.sent = true; pend.at = now; return true; }
-    if (p && now - pend.at < WAIT_MS) return false;
-    pend.stage = "keep"; pend.sent = false; // gone (or never went: keep then fails harmlessly and the fallback below runs)
+    if (p) {
+      if (now - pend.at < WAIT_MS) return false;
+      return finish(); // the park did not take: the adopted pane stays where the app put it, nothing else is touched
+    }
+    pend.stage = "keep"; pend.sent = false;
   }
   if (pend.stage === "keep") {
     if (!pend.sent) {
-      if (!panes.some(x => x.pane === pend.fromPane)) return finish();
-      if (api.focused()?.pane !== pend.fromPane) api.run("pane.focus", { pane: pend.fromPane });
+      if (!panes.some(x => x.pane === pend.fromPane)) {
+        // The agent's pane is gone. Parked and not placed: a tab of its own is the visible fallback; with a pane: leave it.
+        if (p) return finish();
+        api.run("terminal.keep", { terminal: address, place: "tab" });
+        pend.fallback = true; pend.sent = true; pend.at = now;
+        return true;
+      }
+      if (api.focused()?.pane !== pend.fromPane) { api.run("pane.focus", { pane: pend.fromPane }); pend.moved = true; }
       api.run("terminal.keep", { terminal: address, place: req.direction === "left" ? "right" : req.direction === "up" ? "down" : req.direction });
       pend.sent = true; pend.at = now;
       return true;

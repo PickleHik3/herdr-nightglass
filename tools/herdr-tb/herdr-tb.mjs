@@ -168,7 +168,9 @@ export function socketPath(env = process.env) {
 // Listens on `sock` (mode 0600), one request per connection. A stale socket file is removed; a live one is an error.
 export async function serve(sock, handler = createHandler({ sock })) {
   await new Promise((resolve, reject) => {
-    if (!fs.existsSync(sock)) return resolve();
+    let st = null;
+    try { st = fs.lstatSync(sock); } catch { return resolve(); }
+    if (!st.isSocket()) return reject(new Error(`${sock} exists and is not a socket`));
     const c = net.connect(sock);
     c.on("connect", () => { c.destroy(); reject(new Error(`already running at ${sock}`)); });
     c.on("error", () => { try { fs.unlinkSync(sock); } catch { /* gone */ } resolve(); });

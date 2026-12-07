@@ -72,6 +72,13 @@ eq("getCurrentPane: gone process", (await ask("getCurrentPane", {}, { pid: 99999
 eq("getCurrentPane: by tty (a caller outside the pane, like the browser daemon)", (await ask("getCurrentPane", { tty: "/dev/pts/77", cwd: "/" }, { pid: 500, cwd: "/" })).result, { pane: { id: "t9", tab: "tb2" } });
 eq("getCurrentPane: unknown tty falls back to the caller's chain", (await ask("getCurrentPane", { tty: "/dev/pts/78", cwd: "/" }, { pid: 600, cwd: "/" })).result, { pane: { id: "t9", tab: "tb2" } });
 // terminalOfTty on the real /proc: a child on a pty of its own (script), with HC_TERMINAL_ID
+const descends = (pid, root) => {
+  for (let p = Number(pid), i = 0; p > 1 && i < 32; i++) {
+    if (p === root) return true;
+    try { p = Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${p}/status`, "utf8"))[1]); } catch { return false; }
+  }
+  return false;
+};
 {
   const sc = spawn("script", ["-q", "-c", "sleep 30", "/dev/null"], { env: { ...process.env, HC_TERMINAL_ID: "t55" }, stdio: ["pipe", "ignore", "ignore"] });
   let tty = null;
@@ -79,6 +86,7 @@ eq("getCurrentPane: unknown tty falls back to the caller's chain", (await ask("g
     await new Promise((r) => setTimeout(r, 100));
     for (const pid of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
       try {
+        if (!descends(pid, sc.pid)) continue;
         if (fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").startsWith("sleep\x0030")) { const l = fs.readlinkSync(`/proc/${pid}/fd/0`); if (l.startsWith("/dev/pts/")) tty = l; }
       } catch { /* gone */ }
     }
@@ -128,9 +136,20 @@ eq("not json", bad.error?.message, "request is not json");
 
 // a stale socket file is replaced; a live one is refused
 server.close();
-fs.writeFileSync(path.join(dir, "stale.sock"), "");
+fs.writeFileSync(path.join(dir, "file.sock"), "keep me");
+await serve(path.join(dir, "file.sock")).then(() => eq("regular file at socket path", "started", "refused"), (e) => eq("regular file at socket path: refused", /not a socket/.test(e.message), true));
+eq("regular file at socket path: preserved", fs.readFileSync(path.join(dir, "file.sock"), "utf8"), "keep me");
+// a real stale socket: a process listens, is killed, and leaves its socket file behind
+{
+  const lis = spawn(process.execPath, ["-e", `require("net").createServer().listen(${JSON.stringify(path.join(dir, "stale.sock"))}, () => console.log("up"))`], { stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((r) => lis.stdout.once("data", r));
+  lis.kill("SIGKILL");
+  await new Promise((r) => lis.once("exit", r));
+}
+const staleIno = fs.statSync(path.join(dir, "stale.sock")).ino;
+eq("stale socket left by a killed process", fs.statSync(path.join(dir, "stale.sock")).isSocket(), true);
 const again = await serve(path.join(dir, "stale.sock"), createHandler({ hc: fakeHc }));
-eq("stale socket file removed at start", fs.statSync(path.join(dir, "stale.sock")).isSocket(), true);
+eq("stale socket replaced at start", [fs.statSync(path.join(dir, "stale.sock")).isSocket(), fs.statSync(path.join(dir, "stale.sock")).ino !== staleIno], [true, true]);
 await serve(path.join(dir, "stale.sock")).then(() => eq("live socket refused", "started", "refused"), (e) => eq("live socket refused", /already running/.test(e.message), true));
 again.close();
 child.kill();
