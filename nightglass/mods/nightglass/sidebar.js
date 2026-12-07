@@ -125,7 +125,7 @@ function rowEl(view, r, compact, onPick) {
   // changes a row's height, so the rows below never move under the pointer.
   const showNow = !compact && !!r.now && (r.focused || waiting);
   const closable = !compact && r.kind !== "offline";
-  const h = showNow ? 42 : 30;
+  const h = showNow ? 44 : 30; // design: 44 with the "now" line, 30 without
   return h_flex().id(`tn-row-${r.address}`).w_full().min_w(0).h(h).flex_none().relative().items_stretch().rounded(6).overflow_hidden()
     .bg(r.focused ? mc : waiting ? alpha(C.red, 0.2) : CLEAR).cursor_pointer().text_size(12).text_color(r.focused ? t1 : C.muted)
     // its folder as the tooltip, except over its close button (that one says "Close terminal")
@@ -141,17 +141,17 @@ function rowEl(view, r, compact, onPick) {
     .child(v_flex().flex_1().min_w(0).pl(8).pr(5).py(3).gap(1).justify_center()
     .child(h_flex().w_full().h(20).gap(8).items_center()
       .child(mark(r.kind))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).when(r.focused, el => el.font_semibold()).child(r.title))
-      .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : C.dim).child(r.kind === "offline" ? "" : dur(r.ms)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
+      .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : C.muted).child(r.kind === "offline" ? "" : dur(r.ms)))
       .child(fadeUnder(h_flex().id(`tn-row-c-${r.address}`).flex_none().h(18).px(6).rounded(5).items_center().font_family(MONO).text_size(10.5)
-        .bg(r.focused ? t1 : C.raised).text_color(r.focused ? lightOf(mc) : C.dim).child(r.short), closable && hover)))
+        .bg(r.focused ? t1 : C.raised).text_color(r.focused ? lightOf(mc) : C.muted).child(r.short), closable && hover)))
     .when(showNow, el => el.child(div().pl(18).w_full().min_w(0).h(16).overflow_hidden()
       .child(div().w_full().truncate().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : waiting ? C.red : C.dim).child(r.now)))))
     .when(closable, el => el.child(closeSlot(`tn-row-x-${r.address}`, hover, 6, "Close terminal",
       () => r.pane ? run("pane.close", { pane: r.pane }) : run("terminal.kill", { terminal: r.address }), view)));
 }
 
-const STAT_TEXT_W = 76; // fits "20.3/63 GB", "881 GB free", "58% · 12c" in 11 px mono
+const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
 
 function capsule(view, sp, m, compact, onPick) {
   const initial = ([...(sp.name || "?")][0] ?? "?").toUpperCase();
@@ -167,7 +167,7 @@ function capsule(view, sp, m, compact, onPick) {
       .child(h_flex().flex_1().min_w(0).gap(8).pl(4).pr(8).items_center()
       .child(h_flex().size(20).flex_none().rounded(6).justify_center().items_center().bg(C.raised)
         .text_color(C.fg).text_size(11).font_semibold().child(initial))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(sp.name))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(C.fg).child(sp.name))
       .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_none().max_w(96).gap(4).items_center()
         .child(ico("branch", 11, C.muted))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(sp.branch)), hover)))
@@ -178,11 +178,24 @@ function capsule(view, sp, m, compact, onPick) {
     .children(sp.rows.map(r => rowEl(view, r, compact, onPick)));
 }
 
-function sectionTitle(m) {
-  const wait = m.count.waiting > 0;
-  return h_flex().w_full().h(20).flex_none().gap(8).px(6).items_center()
-    .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(m.name))
-    .child(div().flex_none().text_size(11).text_color(wait ? C.red : C.muted).child(m.summary));
+// What the stats line says about a machine: how it is reached and how long it has been up (or how stale it is).
+function metaText(view, m) {
+  const st = view.stats?.[m.key];
+  return m.offline ? `stale · ${dur(Date.now() - (st?.at ?? lastSeen(m.key) ?? Date.now()))}`
+    : [m.key === LOCAL ? "" : "ssh", upText(st?.data?.up)].filter(Boolean).join(" · ");
+}
+// The selected machine's heading under the tiles: name, connection · uptime, and the counts at the right.
+function sectionTitle(view, m) {
+  const mono = (s, c) => div().flex_none().font_family(MONO).text_size(11).text_color(c ?? C.muted).child(s);
+  const n = m.count;
+  return h_flex().w_full().h(20).flex_none().gap(8).px(4).items_center()
+    .child(div().flex_none().max_w(120).truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(metaText(view, m)))
+    .when(m.offline, el => el.child(mono("offline", C.amber)))
+    .when(!m.offline && !m.total, el => el.child(mono("no terminals")))
+    .when(!m.offline && m.total > 0, el => el.child(h_flex().flex_none().gap(4).items_center()
+      .when(n.waiting > 0, e => e.child(mono(`${n.waiting} waiting`, C.red)).child(mono("·")))
+      .child(mono(String(n.working), C.green)).child(mono("working ·")).child(mono(String(n.idle))).child(mono("idle"))));
 }
 
 const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none().px(12).gap(8).items_center().rounded(9)
@@ -225,26 +238,26 @@ function allGroups(view, snap, compact, onHead, onPick) {
 }
 
 // ---- stats (inside the dock) ----
-function statsBlock(view, m) {
+// Labelled bars with right-aligned mono values. The machine's name and meta are the sidebar heading's; the All
+// view has no heading, so its stats keep a small one (head).
+function statsBlock(view, m, head) {
   const st = view.stats?.[m.key];
   const data = st?.data;
-  const meta = m.offline ? `stale · ${dur(Date.now() - (st?.at ?? lastSeen(m.key) ?? Date.now()))}`
-    : [m.key === LOCAL ? "" : "ssh", upText(data?.up)].filter(Boolean).join(" · ");
-  const bar = (label, pct, text) => h_flex().w_full().h(16).flex_none().gap(8).items_center().font_family(MONO).text_size(10.5)
-    .child(h_flex().w(14).flex_none().items_center().tooltip(label).child(ico(label, 13, C.muted)))
+  const bar = (label, pct, text) => h_flex().w_full().h(16).flex_none().gap(10).items_center()
+    .child(div().w(38).flex_none().text_size(11).text_color(C.muted).child(label))
     .child(div().flex_1().min_w(0).h(4).rounded(2).bg(C.well).overflow_hidden()
       .child(div().h(4).rounded(2).w(`${Math.max(2, Math.min(100, pct))}%`).bg(level(pct, C.fg))))
     // A fixed text column, so every bar gets exactly the same length.
-    .child(div().w(STAT_TEXT_W).flex_none().text_right().whitespace_nowrap().truncate().text_color(C.muted).child(text));
-  return v_flex().id("tn-stats").w_full().flex_none().gap(5).opacity(m.offline ? 0.6 : 1)
-    .child(h_flex().w_full().h(14).gap(6).items_center()
+    .child(div().w(STAT_TEXT_W).flex_none().text_right().whitespace_nowrap().truncate().font_family(MONO).text_size(10.5).text_color(C.fg).child(text));
+  return v_flex().id("tn-stats").w_full().flex_none().gap(10).opacity(m.offline ? 0.6 : 1)
+    .when(head, el => el.child(h_flex().w_full().h(14).gap(6).items_center()
       .child(machineIcon(m, 12, C.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(m.name))
-      .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(m.offline ? C.amber : C.muted).child(meta)))
+      .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(m.offline ? C.amber : C.muted).child(metaText(view, m)))))
     .when(!!data, el => el
-      .child(bar("cpu", data.cpu ?? 0, `${data.cpu == null ? "–" : `${data.cpu}%`} · ${data.cores}c`)) // cpu null: /proc/stat unreadable (Android)
-      .child(bar("ram", data.memPct, data.memText))
-      .child(bar("disk", diskUsed(data), diskFreeText(data))))
+      .child(bar("CPU", data.cpu ?? 0, `${data.cpu == null ? "–" : `${data.cpu}%`} · ${data.cores}c`)) // cpu null: /proc/stat unreadable (Android)
+      .child(bar("Memory", data.memPct, data.memText))
+      .child(bar("Disk", diskUsed(data), diskFreeText(data))))
     .when(!data, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.muted)
       .child(st?.fail ? "stats unavailable" : "reading…")));
 }
@@ -260,10 +273,9 @@ const hairline = () => div().w_full().h(1).flex_none().bg(C.rim);
 // shrinks and scrolls, so the two never touch.
 const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
 function dock(view, usage, stats) {
-  return floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(8))
+  return floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10))
     .when(!!usage?.panel, el => el.child(usage.panel).child(hairline()))
     .when(!!usage, el => el.child(usage.head))
-    .when(!!usage && !!stats, el => el.child(hairline()))
     .when(!!stats, el => el.child(stats));
 }
 
@@ -284,8 +296,8 @@ function tile(view, m, open) {
     .hover(s => s.bg(C.raisedHi))
     .on_click((_e, cx) => { view.goMachine(m.key); view.pollStats(cx, true); cx.notify(); })
     .on_mouse_down("right", pickColor(m))
-    .child(machineGlyph(m.key, 24))
-    .child(div().max_w_full().truncate().text_size(11).font_medium().text_color(sel ? C.fg : C.muted).child(m.name))
+    .child(machineGlyph(m.key, 26))
+    .child(div().max_w_full().truncate().text_size(11).when(sel, el => el.font_semibold()).text_color(sel ? C.fg : C.muted).child(m.name))
     .when(!!m.light, el => el.child(light(m, 6, 6)));
 }
 // The All tile: no machine, so no color to pick; clicking it only changes what the sidebar lists.
@@ -301,8 +313,8 @@ function allTile(view, snap, open) {
     .cursor_pointer().tooltip("All machines")
     .hover(s => s.bg(C.raisedHi))
     .on_click((_e, cx) => { view.setOpen(ALL); view.pollStats(cx, true); cx.notify(); })
-    .child(sheep(24))
-    .child(div().max_w_full().truncate().text_size(11).font_medium().text_color(sel ? C.fg : C.muted).child("All"))
+    .child(sheep(26))
+    .child(div().max_w_full().truncate().text_size(11).when(sel, el => el.font_semibold()).text_color(sel ? C.fg : C.muted).child("All"))
     .when(!!l, el => el.child(light({ light: l }, 6, 6)));
 }
 
@@ -346,22 +358,25 @@ function full(base, view, snap, open, w) {
   const tiles = [allTile(view, snap, open), ...snap.machines.map(mm => tile(view, mm, open))];
   const cols = Math.ceil(tiles.length / Math.ceil(tiles.length / 3));
   const tileRows = [];
-  for (let i = 0; i < tiles.length; i += cols) tileRows.push(h_flex().w_full().flex_none().gap(6).children(tiles.slice(i, i + cols)));
+  for (let i = 0; i < tiles.length; i += cols) tileRows.push(h_flex().w_full().flex_none().gap(4).children(tiles.slice(i, i + cols)));
   const usage = usageParts(view);
-  const stats = sm ? statsBlock(view, sm) : null;
+  const stats = sm ? statsBlock(view, sm, all) : null;
   const spacer = div().w_full().h(4).flex_none();
   return base.gap(8)
-    .child(floatBox(v_flex().w_full().flex_1().min_h(0).px(10).pt(10).pb(6).gap(10))
+    .child(floatBox(v_flex().w_full().flex_1().min_h(0).px(10).pt(10).pb(6).gap(12))
       .child(brand(view, snap))
-      .child(v_flex().w_full().flex_none().gap(6).children(tileRows))
+      .child(v_flex().w_full().flex_none().gap(4).children(tileRows))
       .when(snap.offline.length > 0 && shared(OFFLINE_KEY) !== offlineKey(snap), el => el.child(offlineNote(view, snap)))
       .when(all, el => el.child(v_flex().id("tn-caps").w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }))
         .child(spacer)))
       .when(!!m, el => el.child(v_flex().id("tn-caps").w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
-        .child(sectionTitle(m))
-        .children(m.spaces.map(sp => capsule(view, sp, m, false)))
-        .child(newSpaceRow("tn-newspace", m, 28, `New space on ${m.name}`))
+        .child(sectionTitle(view, m))
+        // The machine card: its spaces and the New space row inside one tint of its colour, as the All view's cards.
+        .child(v_flex().id(`tn-card-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
+          .bg(alpha(machineColor(m.key), 0.09)).border(1).border_color(alpha(machineColor(m.key), 0.36))
+          .children(m.spaces.map(sp => capsule(view, sp, m, false)))
+          .child(newSpaceRow("tn-newspace", m, 28, `New space on ${m.name}`)))
         .child(spacer)))
       .when(!m && !all, el => el.child(div().flex_1())))
     .when(!!usage || !!stats, el => el.child(dock(view, usage, stats)));
@@ -389,13 +404,13 @@ function rail(base, view, snap) {
       .child(machineIcon(m, 16, machineColor(m.key)))
       .when(!!m.light, el => el.child(light(m, 4, 4)))))
     .child(div().flex_1())
-    .child(iconBtn("tn-expand", "panel", 15, C.muted, CLEAR, "Expand sidebar", 36, 32, () => run("layout.resize", { id: "sidebar", px: 268 })));
+    .child(iconBtn("tn-expand", "panel", 15, C.muted, CLEAR, "Expand sidebar", 36, 32, () => run("layout.resize", { id: "sidebar", px: 264 })));
 }
 
 export function renderSidebar(view) {
   const snap = snapshot();
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
-  const w = view.width ?? nodePx("sidebar") ?? 268;
+  const w = view.width ?? nodePx("sidebar") ?? 264;
   const base = v_flex().id("tn-sidebar").size_full().overflow_hidden()
     .on_size_change((size, cx) => {
       if (Math.abs((view.width ?? 0) - size.width) >= 1 || Math.abs((view.height ?? 0) - size.height) >= 1) { view.width = size.width; view.height = size.height; cx.notify(); }

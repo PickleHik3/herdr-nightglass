@@ -1,20 +1,20 @@
 // nightglass: one multi-role mod for the "nightglass" layout.
 //   sidebar  machines, folder capsules, system stats (and the 56 px rail below 160 px wide)
-//   header   search pill, Files / Changes, settings, window buttons
-//   strip    tab bar (with the Board pill) + the fixed-height "Needs you" bar; places hdw workers (hdw.js)
+//   header   the one title bar: tabs (with the Board pill), search pill, attention chip, Files / Changes, settings,
+//            window buttons; places hdw workers (hdw.js)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
 //   pane     the pane header
 //   newmenu, agentmenu, spaces          popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines } from "herdr";
+import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { renderHeader, pollChanges, pollUsage, usageMachine } from "./header.js";
-import { renderStrip, renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
+import { renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
-import { nodePx, machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
+import { nodePx, findNode, machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["newmenu", "agentmenu", "spaces", "colors"];
@@ -65,12 +65,12 @@ export default class Nightglass extends View {
     if (role === "header") {
       pollChanges(this, cx);
       cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
+      cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times in the attention chip
     }
-    if (role === "strip") cx.timer.every(30000, live((cx) => cx.notify()));
-    // hdw workers without a pane get one in a "workers N" tab (hdw.js). The strip runs it: one per window, desktop only.
+    // hdw workers without a pane get one in a "workers N" tab (hdw.js). The title bar runs it: one per window, desktop only.
     // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
     // start (in memory only, so a restarted window never takes an earlier run's claim for its own).
-    if (role === "strip") {
+    if (role === "header") {
       try { localStorage.removeItem("hdwPlaced"); } catch { /* the old per-device memory; the label replaces it */ }
       const hdw = newPlaceState();
       const api = { run, terminals, panes, spaces, focused, machines,
@@ -86,11 +86,13 @@ export default class Nightglass extends View {
       cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
       cx.timer.every(30000, live((cx) => cx.notify()));
     }
-    if (["sidebar", "strip", "pane", "spaces", "board"].includes(role)) {
+    if (["sidebar", "header", "pane", "spaces", "board"].includes(role)) {
       cx.timer.every(1000, (cx) => {
-        const on = pulsing(), b = boardShown(); // the strip also follows the board opening or closing
+        const on = pulsing(), b = boardShown(); // the title bar also follows the board opening or closing
         // The layout option "board" went off while the board shows: back to the terminals.
-        if (role === "strip" && b && layoutOption("board") === false) showTerminals();
+        if (role === "header" && b && layoutOption("board") === false) showTerminals();
+        // A layout saved before the strip went away still has its block: hide it (an empty 82 px bar otherwise).
+        if (role === "header") { const st = findNode(layout(), "strip"); if (st && !st.hidden) run("layout.hide", { id: "strip" }); }
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
@@ -177,7 +179,7 @@ export default class Nightglass extends View {
   // ---- machine stats: one exec every 15 s, only while expanded, only for the open machine ----
   pollStats(cx, force) {
     if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
-    if ((this.width ?? nodePx("sidebar") ?? 268) < 160) return;
+    if ((this.width ?? nodePx("sidebar") ?? 264) < 160) return;
     const snap = snapshot();
     const open = this.openKey(snap);
     const m = open !== null && statsMachine(snap, open);
@@ -214,7 +216,7 @@ export default class Nightglass extends View {
     switch (props()?.role) {
       case "sidebar": return renderSidebar(this);
       case "header": return renderHeader(this);
-      case "strip": return renderStrip(this);
+      case "strip": return div(); // gone from the layout; a copy saved by an older version may still show it (hidden by the header)
       case "board": return renderBoard(this);
       case "pane": return renderPane();
       case "empty": return renderEmpty();

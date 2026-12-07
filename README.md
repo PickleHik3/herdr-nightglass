@@ -4,7 +4,7 @@ Two dark glass layouts for [Herdr](https://herdr.dev): one for the desk, one for
 
 ![Nightglass: the desktop board and the phone inbox](docs/infographic.png)
 
-- **Desktop:** every machine and agent in the sidebar, one fixed bar under the tabs for what needs you, and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
+- **Desktop:** every machine and agent in the sidebar, one title bar holding the tabs, search and a chip for what needs you, and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
 - **Phone:** an inbox of the agents that need you; answer a permission prompt with one tap or open the terminal at full height.
 - **One colour per machine:** a machine's glyph and colour mark it on tiles, rows, cards and the window tint.
 
