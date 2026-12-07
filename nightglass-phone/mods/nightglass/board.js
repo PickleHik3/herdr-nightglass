@@ -46,7 +46,7 @@ const when = (r, k) => k === "waiting" ? `waiting ${dur(r.ms)}` : k === "working
 const button = (id, label, primary, tint, onPress) => h_flex().id(id).h(26).flex_none().px(10).items_center().rounded(7)
   .text_size(12).font_medium().cursor_pointer()
   .bg(primary ? tint : C.raised).text_color(primary ? C.ink : C.fg)
-  .hover(s => s.bg(primary ? mix(tint, "#ffffff", 0.85) : C.raisedHi))
+  .hover(s => s.bg(primary ? mix(tint, C.hi, 0.85) : C.raisedHi))
   .on_click((_e, cx) => { cx.stop_propagation(); onPress(); cx.notify(); })
   .child(label);
 

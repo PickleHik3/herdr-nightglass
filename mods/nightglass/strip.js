@@ -125,7 +125,7 @@ export function renderPane() {
     .child(h_flex().id(`tn-copy-${id}`).h(20).flex_none().pl(6).pr(5).gap(5).items_center().rounded(5)
       .bg(hc ?? mc).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).cursor_pointer()
       .tooltip("Copy terminal number")
-      .hover(s => s.bg(mix("#ffffff", hc ?? mc, 0.15)))
+      .hover(s => s.bg(mix(C.hi, hc ?? mc, 0.15)))
       .on_mouse_down("left", stop)
       .on_click(() => {
         exec("sh", ["-c", 'printf %s "$1" | (wl-copy 2>/dev/null || xclip -selection clipboard 2>/dev/null || clip.exe)', "sh", addr]).catch(() => {});

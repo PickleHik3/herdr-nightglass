@@ -185,7 +185,8 @@ function metaText(view, m) {
   return m.offline ? `stale · ${dur(Date.now() - (st?.at ?? lastSeen(m.key) ?? Date.now()))}`
     : [m.key === LOCAL ? "" : "ssh", upText(st?.data?.up)].filter(Boolean).join(" · ");
 }
-// The selected machine's heading under the tiles: name, connection · uptime, and the counts at the right.
+// The selected machine's heading under the tiles: name, connection · uptime, and the counts at the right
+// (waiting red and done teal only when there are any).
 function sectionTitle(view, m) {
   const mono = (s, c) => div().flex_none().font_family(MONO).text_size(11).text_color(c ?? C.muted).child(s);
   const n = m.count;
@@ -196,8 +197,10 @@ function sectionTitle(view, m) {
     .when(!m.offline && !m.total, el => el.child(mono("no terminals")))
     .when(!m.offline && m.total > 0, el => el.child(h_flex().flex_none().gap(4).items_center()
       .when(n.waiting > 0, e => e.child(mono(String(n.waiting), C.red)).child(mono("·")))
-      .child(mono(String(n.working), C.green)).child(mono("·")).child(mono(String(n.idle)))
-      .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.idle} idle`)));
+      .child(mono(String(n.working), C.green)).child(mono("·"))
+      .when(n.done > 0, e => e.child(mono(String(n.done), C.teal ?? C.green)).child(mono("·")))
+      .child(mono(String(n.idle)))
+      .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.done ? `${n.done} done · ` : ""}${n.idle} idle`)));
 }
 
 const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none().px(12).gap(8).items_center().rounded(9)

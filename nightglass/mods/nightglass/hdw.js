@@ -129,7 +129,7 @@ const bare = (id) => { const s = String(id); const i = s.indexOf("/"); return i 
 const qualify = (addr, id) => { const m = machineOf(addr); return m ? `${m}/${id}` : id; };
 const claimOf = (t) => t?.labels?.["hdw.placed"] || null;
 
-// One step, every second from the strip. `state`: newPlaceState(). `api`: { run, terminals, panes, spaces, focused,
+// One step, every second from the title bar (the header role's timer in main.js). `state`: newPlaceState(). `api`: { run, terminals, panes, spaces, focused,
 // machines, label(address, value) -> Promise }. One claim or one placement at a time per window.
 export const newPlaceState = (id = newWindowId()) => ({ id, seen: {}, stale: {}, marked: {}, claim: null, pending: null });
 
