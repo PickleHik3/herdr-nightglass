@@ -139,7 +139,7 @@ export function renderPane() {
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
   const tab = spaces().flatMap(sp => sp.tabs ?? []).find(t => t.id === p.tab);
   const shown = p.title || p.program?.name || addr;
-  // A name given with pane.rename (herdr-app 0.1.19; null or absent otherwise) is the title, whatever the tab says.
+  // A name given with pane.rename (herdr-app 0.1.17; null or absent otherwise) is the title, whatever the tab says.
   const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
   const echoed = !named && !!tab && tabLabel(tab) === String(shown).replace(/^[^\p{L}\p{N}~/.]+/u, "").trim();
   const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";

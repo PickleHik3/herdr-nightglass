@@ -2,7 +2,7 @@
 import { svg, image, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, keys, window, layout, shared, machines } from "herdr";
-// layoutOptions arrived in herdr-app 0.1.18; a named import of it would stop the whole mod loading on an older app.
+// layoutOptions arrived in herdr-app 0.1.19; a named import of it would stop the whole mod loading on an older app.
 // Through the namespace a missing export is just undefined.
 import * as herdr from "herdr";
 

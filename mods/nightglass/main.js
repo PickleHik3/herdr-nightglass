@@ -32,11 +32,12 @@ function restoreZoom() {
 
 // A timer tick that does nothing while the window is hidden (windows keep their timers running; lib.js windowHidden).
 // The first tick after it shows again gets `back` = true, so a poll can skip its own spacing and refresh at once.
-function live(view, fn) {
+function live(fn) {
+  let slept = false; // per timer: each poll gets its own first tick back
   return (cx) => {
-    if (windowHidden()) { view.slept = true; return; }
-    const back = view.slept === true;
-    view.slept = false;
+    if (windowHidden()) { slept = true; return; }
+    const back = slept;
+    slept = false;
     fn(cx, back);
   };
 }
@@ -52,20 +53,20 @@ export default class Nightglass extends View {
     if (role === "sidebar") {
       restoreZoom();
       this.pollStats(cx, true);
-      cx.timer.every(3000, live(this, (cx, back) => this.pollStats(cx, back)));
-      cx.timer.every(30000, live(this, (cx) => cx.notify())); // elapsed times
+      cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
+      cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
       cx.timer.every(500, (cx) => this.watchFocus(cx));
       this.usageM = usageMachine(); // opt-in: block prop "usage" (read here: timers run outside props())
       if (this.usageM) {
         pollUsage(this, cx);
-        cx.timer.every(5000, live(this, (cx) => pollUsage(this, cx)));
+        cx.timer.every(5000, live((cx) => pollUsage(this, cx)));
       }
     }
     if (role === "header") {
       pollChanges(this, cx);
-      cx.timer.every(2000, live(this, (cx) => pollChanges(this, cx)));
+      cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
     }
-    if (role === "strip") cx.timer.every(30000, live(this, (cx) => cx.notify()));
+    if (role === "strip") cx.timer.every(30000, live((cx) => cx.notify()));
     // hdw workers without a pane get one in a "workers N" tab (hdw.js). The strip runs it: one per window, desktop only.
     // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
     // start (in memory only, so a restarted window never takes an earlier run's claim for its own).
@@ -81,8 +82,8 @@ export default class Nightglass extends View {
     // re-renders every 30 s for the timers.
     if (role === "board") {
       pollQuestions(cx, snapshot().rows);
-      cx.timer.every(5000, live(this, (cx) => pollQuestions(cx, snapshot().rows)));
-      cx.timer.every(30000, live(this, (cx) => cx.notify()));
+      cx.timer.every(5000, live((cx) => pollQuestions(cx, snapshot().rows)));
+      cx.timer.every(30000, live((cx) => cx.notify()));
     }
     if (["sidebar", "strip", "pane", "spaces", "board"].includes(role)) {
       cx.timer.every(1000, (cx) => {
@@ -174,6 +175,7 @@ export default class Nightglass extends View {
 
   // ---- machine stats: one exec every 15 s, only while expanded, only for the open machine ----
   pollStats(cx, force) {
+    if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
     if ((this.width ?? nodePx("sidebar") ?? 268) < 160) return;
     const snap = snapshot();
     const open = this.openKey(snap);
