@@ -39,6 +39,19 @@ Before the first start, open Settings > Linux apps > Graphics acceleration and r
 
 The store's build of Herdr also puts notifications at the top of the terminal and keeps popups inside the narrow window. Other builds show notifications in the bottom right, and popups can run past the edge.
 
+## Browser panes for agents (terminal-browser)
+
+With [terminal-browser](https://terminal-browser.sh), an agent in a Herdr terminal can run `terminal-browser open --split right <url>` and the browser opens as a pane beside the agent's. Two parts do this:
+- `tools/herdr-tb/herdr-tb.mjs`, a small Node helper (no dependencies) that answers terminal-browser's terminal API for hc terminals. Start it where `hc` is on PATH: `node tools/herdr-tb/herdr-tb.mjs`. It listens on `$XDG_RUNTIME_DIR/herdr-tb.sock` (`HERDR_TB_SOCKET` overrides) and holds the lock `<socket>.lock` while it runs.
+- The Nightglass title bar (`mods/nightglass/tbplace.js`) gives the browser its pane. Without Nightglass the browser still runs and agents still drive it with `terminal-browser action --browser <key>`. It just has no pane.
+
+Every terminal where agents run terminal-browser needs two variables:
+```
+TERMINAL_BROWSER_TERMINAL_SOCKET=$XDG_RUNTIME_DIR/herdr-tb.sock
+PIXEL_SKIP_GRAPHICS_CHECK=1
+```
+Tests: `node scripts/check-herdr-tb.mjs` (the helper) and `node scripts/check-tbplace.mjs` (the placement).
+
 ## Development
 
 The root `layouts/`, `mods/` and `themes/` folders are the source. `nightglass/` and `nightglass-phone/` are the copies the gallery installs from, each with a `RECIPE.md` that describes the layout in full. To keep them in step:
