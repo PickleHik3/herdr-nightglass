@@ -465,6 +465,18 @@ else {
   const sess = await runAnnexb([head, pk(CONFIG, 0, sps), idrpk, p1pk.subarray(0, cut)], { open: true, env: { NG_SESSION_S: "0.8" } });
   eq("annexb.py: session time up on a still screen (a frame cut mid-way): exit 0, the cut frame not written",
     [sess.code, sess.ms < 3000, sess.out.equals(Buffer.concat([sps, idr, AUDB]))], [0, true, true]);
+  // stdout open but not read (a stalled ssh channel): a 4 MB frame blocks the write; the deadline still ends it.
+  const blocked = await new Promise((res) => {
+    const t0 = Date.now();
+    const ch = spawn("python3", ["-u", `${here}mods/nightglass-emu/annexb.py`, "-"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, NG_SESSION_S: "1" } });
+    ch.stdout.pause();
+    ch.stdin.on("error", () => {});
+    const guard = setTimeout(() => ch.kill("SIGKILL"), 6000);
+    ch.on("exit", (code) => { clearTimeout(guard); res({ code, ms: Date.now() - t0 }); });
+    ch.stdin.write(Buffer.concat([head, pk(CONFIG, 0, sps), pk(KEY, 1000, nal(0x65, 4 << 20, 7))]));
+  });
+  eq("annexb.py: stdout not drained: the session deadline ends it anyway (not killed by the 6 s guard)",
+    [blocked.code !== null, blocked.ms < 3000], [true, true]);
 }
 
 // ---- the frame stack (fit.js pushFrame): the last 6 paths, oldest first, the newest drawn on top ----
@@ -548,20 +560,87 @@ const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, 
   const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
   eq("stream.sh: no scrcpy where adb runs: screenrecord, as it comes", [log.includes("exec-out screenrecord"), log.includes("app_process")], [true, false]);
 }
-// scrcpy before 4.0 speaks another protocol (no session header): screenrecord, before anything is pushed or read.
-// 5.0.1: the scrcpy path starts (the fake adb's push is logged, then hangs).
-for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) {
+// ---- the scrcpy path in a sandbox: fake scrcpy (a version), jar, python3 (stands in for annexb.py) and adb ----
+// The fake adb logs each call; `forward tcp:0` prints its own pid as the port; the server's shell prints its pid and
+// waits. hang=true: the cleanup calls (shell kill, shell rm, forward --remove) hang.
+function scrcpySandbox({ ver = "5.0.1", python = "exec sleep 60", hang = false } = {}) {
   const sb = sandbox("exec sleep 60");
-  for (const t of ["sh", "base64", "sed", "python3", "od", "tr"]) {
+  for (const t of ["sh", "base64", "sed", "od", "tr", "timeout", "grep", "tail"]) {
     const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim();
     if (w && !existsSync(`${sb.bin}/${t}`)) symlinkSync(w, `${sb.bin}/${t}`);
   }
-  writeFileSync(`${sb.bin}/scrcpy`, `#!/bin/sh\necho "scrcpy ${ver} <https://example.invalid>"\n`); chmodSync(`${sb.bin}/scrcpy`, 0o755);
+  const exe = (name, body) => { writeFileSync(`${sb.bin}/${name}`, `#!/bin/sh\n${body}\n`); chmodSync(`${sb.bin}/${name}`, 0o755); };
+  exe("scrcpy", `echo "scrcpy ${ver} <https://example.invalid>"`);
+  if (python != null) exe("python3", python);
+  exe("adb", `echo "$*" >> ${sb.root}/adb.log
+case "$*" in
+  *app_process*) echo $$; exec sleep 60 ;;
+  *"forward tcp:0"*) echo $$ ;;
+  *"forward --remove"*|*"rm -f"*|*"shell kill"*) ${hang ? "exec sleep 60" : "true"} ;;
+esac`);
   writeFileSync(`${sb.root}/scrcpy-server`, "jar");
-  await runStream(sb, 3000, { SCRCPY_SERVER_PATH: `${sb.root}/scrcpy-server`, HOME: sb.root });
-  const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
+  sb.env = { SCRCPY_SERVER_PATH: `${sb.root}/scrcpy-server`, HOME: sb.root };
+  sb.log = () => existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
+  return sb;
+}
+// scrcpy before 4.0 speaks another protocol (no session header): screenrecord, before anything is pushed or read.
+// 5.0.1: the scrcpy path starts (the jar is pushed). python3 is a stub here, so the host needs none.
+for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) {
+  const sb = scrcpySandbox({ ver });
+  await runStream(sb, 3000, sb.env);
   eq(ver === "3.3.4" ? "legacy scrcpy version selects screenrecord" : "scrcpy 5.0.1 selects the scrcpy path",
-    [log.includes("exec-out screenrecord"), log.includes(" push ")], want);
+    [sb.log().includes("exec-out screenrecord"), sb.log().includes(" push ")], want);
+}
+{ // no python3 on the lease machine (scrcpy there): screenrecord, no jar pushed
+  const sb = scrcpySandbox({ python: null });
+  await runStream(sb, 3000, sb.env);
+  eq("stream.sh: no python3 where adb runs: screenrecord, no jar pushed", [sb.log().includes("exec-out screenrecord"), sb.log().includes(" push ")], [true, false]);
+}
+{ // a server that never sends a first frame: annexb.py exits 3 every time. Counted by the exit code, not the time
+  // (NG_QUICK_S=0: no attempt counts as quick), so the third writes `error` and the stream stops by itself.
+  const sb = scrcpySandbox({ python: "sleep 0.3; exit 3" });
+  const t0 = Date.now();
+  const code = await runStream(sb, 15000, { ...sb.env, NG_QUICK_S: "0" });
+  const err = existsSync(`${sb.dir}/error`) ? rf(`${sb.dir}/error`, "utf8").trim() : null;
+  eq("stream.sh: scrcpy fails before its first frame 3 times (slow or quick): `error` written, stream ends by itself",
+    [code, Date.now() - t0 < 14000, err?.startsWith("Screen recording failed")], [0, true, true]);
+}
+// scrcpy.sh run directly, as stream.sh's ssh runs it on the lease machine.
+const scrcpySh = rf(`${here}mods/nightglass-emu/scrcpy.sh`, "utf8");
+const startAttempt = (sb) => spawn(`${sb.bin}/sh`, ["-c", scrcpySh, "ng", "s-1", `${sb.bin}/adb`, "emulator-1", "1200", "x"],
+  { env: { PATH: sb.bin, ...sb.env }, stdio: "ignore" });
+const exited = (ch) => new Promise((res) => { if (ch.exitCode != null || ch.signalCode != null) res(); else ch.on("exit", () => res()); });
+const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+{ // two overlapping attempts for one dock (the first one's ssh dropped): ending the older touches only its own state
+  const sb = scrcpySandbox();
+  const a1 = startAttempt(sb);
+  await sleepMs(800);
+  const a2 = startAttempt(sb);
+  await sleepMs(800);
+  const files = () => readdirSync(sb.root).filter(f => f.startsWith(".ng-emu-")).sort();
+  const both = files();
+  a1.kill("SIGTERM");
+  await exited(a1);
+  const log = sb.log(), removals = log.split("\n").filter(l => /forward --remove|rm -f|shell kill/.test(l));
+  eq("scrcpy.sh: two attempts have their own pid file, output file and device jar",
+    [both, log.includes(`ng-scrcpy-s-1-${a1.pid}.jar`), log.includes(`ng-scrcpy-s-1-${a2.pid}.jar`)],
+    [[`.ng-emu-s-1-${a1.pid}.out`, `.ng-emu-s-1-${a1.pid}.pid`, `.ng-emu-s-1-${a2.pid}.out`, `.ng-emu-s-1-${a2.pid}.pid`].sort(), true, true]);
+  eq("scrcpy.sh: the older attempt's cleanup leaves the newer's files, jar and forward alone",
+    [files(), a2.exitCode, removals.length, removals.every(l => !l.includes(`-${a2.pid}.jar`)), removals.filter(l => l.includes("forward --remove")).length],
+    [[`.ng-emu-s-1-${a2.pid}.out`, `.ng-emu-s-1-${a2.pid}.pid`], null, 3, true, 1]);
+  a2.kill("SIGTERM");
+  await exited(a2);
+}
+{ // adb hangs in cleanup: the bounded calls (3 s, side by side) still let the attempt end within a few seconds
+  const sb = scrcpySandbox({ hang: true });
+  const a1 = startAttempt(sb);
+  await sleepMs(800);
+  const t0 = Date.now();
+  a1.kill("SIGTERM");
+  await exited(a1);
+  const log = sb.log();
+  eq("scrcpy.sh: adb hung in cleanup: ends within 5 s, every release still tried",
+    [Date.now() - t0 < 5000, ["forward --remove", "rm -f", "shell kill"].map(k => log.includes(k))], [true, [true, true, true]]);
 }
 
 // ---- geometry ----

@@ -19,9 +19,10 @@
 #     scrcpy.sh removes the server and the forward; stream.sh starts the next session. This bound is what ends a
 #     session whose ssh link dropped while the screen was still: nothing is written then, so nothing notices.
 # Exit: 0 when the stream ends (or the session time is up) after a whole frame went out; 3 when it ended, stalled or
-# failed before that (stream.sh counts quick failures); 2 for another codec.
+# failed before that (stream.sh counts every such exit as a failure, however long it took); 2 for another codec.
 import os
 import select
+import signal
 import socket
 import sys
 import time
@@ -42,6 +43,16 @@ def end():
 
 def deadline():
     return SESSION_END if began else min(HANDSHAKE_END, SESSION_END)
+
+
+# The deadline holds while writing too: a reader that stops draining stdout without closing it (a stalled ssh
+# channel) would block a write past it. SIGALRM at the deadline ends the process at once, wherever it is.
+def arm():
+    signal.setitimer(signal.ITIMER_REAL, max(0.01, deadline() - time.monotonic()))
+
+
+signal.signal(signal.SIGALRM, lambda *_: os._exit(0 if began else 3))
+arm()
 
 
 def connect(port):
@@ -100,8 +111,10 @@ def main():
         out.write(data)
         if not config:
             out.write(AUD)
-            began = True
         out.flush()
+        if not config and not began:
+            began = True
+            arm()  # from the handshake's deadline to the session's
 
 
 try:
