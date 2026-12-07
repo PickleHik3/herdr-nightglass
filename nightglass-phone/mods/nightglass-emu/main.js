@@ -35,6 +35,12 @@ const boardOn = () => {
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // The adb program for a shell on its machine: a leading ~/ is that machine's home.
 const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
+// One adb command for a slot, as a shell line to run with exec's `on: cfg.on`. A slot with `ssh` but no Herdr machine
+// (`on` null, the office laptop) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
+const adbLine = (cfg, serial, args) => {
+  const cmd = `${adbSh(cfg.adb)} -s ${q(serial)} ${args}`;
+  return cfg.on == null && cfg.ssh ? `ssh -o BatchMode=yes -o ConnectTimeout=5 ${q(cfg.ssh)} ${q(`sh -c ${q(cmd)}`)}` : cmd;
+};
 const alpha = (hex, a) => /^#[0-9a-f]{6}/i.test(hex ?? "") ? hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0") : hex;
 
 // Colours from the theme, so the dock follows every palette (dark and light).
@@ -180,7 +186,7 @@ export default class EmuDock extends View {
 
   // ---- device facts: model, API level, booted, screen size and rotation ----
   adb(d, args, timeout = 10000) {
-    return H.exec("sh", ["-c", `${adbSh(d.cfg.adb)} -s ${q(d.serial)} ${args}`], { on: d.cfg.on, timeout });
+    return H.exec("sh", ["-c", adbLine(d.cfg, d.serial, args)], { on: d.cfg.on, timeout });
   }
   pollInfo(cx) {
     for (const d of this.devs.values()) {
@@ -337,8 +343,8 @@ export default class EmuDock extends View {
     const t = new Date(), two = (n) => String(n).padStart(2, "0");
     const stamp = `${t.getFullYear()}${two(t.getMonth() + 1)}${two(t.getDate())}-${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}`;
     const file = `${H.home()}/Pictures/emulator-${d.slot}-${stamp}.png`;
-    const cap = d.cfg.ssh ? `ssh -o BatchMode=yes ${q(d.cfg.ssh)} ${q(`${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`)}`
-      : `${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`;
+    // Run on the app's machine (the file lands there): over ssh for any slot whose adb is elsewhere.
+    const cap = adbLine({ ...d.cfg, on: d.cfg.ssh ? null : d.cfg.on }, d.serial, "exec-out screencap -p");
     cx.spawn(async () => {
       let ok = false;
       try {
