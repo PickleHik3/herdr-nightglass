@@ -2,7 +2,8 @@
 // herdr-tb: lets terminal-browser open itself beside an agent's pane in the Herdr desktop app.
 // terminal-browser speaks a small socket protocol to "the terminal" (README, "Implementing the API in your
 // terminal"); hc terminals have no such API, so this helper answers it on every machine where agents run:
-//   getCurrentPane   walks the caller's parent chain to the first process with HC_TERMINAL_ID: that is the pane
+//   getCurrentPane   the pane is the hc terminal (HC_TERMINAL_ID) of a process on the asked tty, else of the first
+//                    process up the caller's parent chain that has it
 //   split            starts the command as a new hc terminal in the caller's Herdr space and tab, with a request
 //                    label `ng.place=<direction>,<from>,<size>` that the Nightglass header (tbplace.js) acts on
 //   listPanes        live hc terminals that sit in a Herdr tab
@@ -11,7 +12,8 @@
 // Left out on purpose (hello lists only what works): sendText (hc send always presses Enter) and neighbor (no
 // geometry outside the app).
 // Run: node herdr-tb.mjs   (socket: $XDG_RUNTIME_DIR/herdr-tb.sock, mode 0600; env HERDR_TB_SOCKET overrides)
-// Env: HC_BIN (the hc binary, default "hc"). No dependencies.
+// Env: HC_BIN (the hc binary, default "hc"), HERDR_TB_DEBUG=1 (every request and reply to stderr). The terminals started by split get PIXEL_SKIP_GRAPHICS_CHECK=1 and
+// TERMINAL_BROWSER_TERMINAL_SOCKET=<this socket>. No dependencies.
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,18 +65,36 @@ export function terminalOf(pid, read = readProc) {
   return null;
 }
 
+// The hc terminal that owns a pty: the first process with that tty on its stdin, stdout or stderr that has
+// HC_TERMINAL_ID. (terminal-browser's browser runs in a shared daemon, so its question comes from a process outside
+// the pane and only the tty tells which pane it asks about.)
+export function terminalOfTty(tty, root = "/proc", read = readProc) {
+  if (typeof tty !== "string" || !tty.startsWith("/dev/")) return null;
+  let pids = [];
+  try { pids = fs.readdirSync(root).filter((d) => /^\d+$/.test(d)); } catch { return null; }
+  for (const pid of pids) {
+    let on = false;
+    for (const fd of [0, 1, 2]) {
+      try { if (fs.readlinkSync(path.join(root, pid, "fd", String(fd))) === tty) { on = true; break; } } catch { /* not ours, or gone */ }
+    }
+    const id = on && read(pid, root)?.hcId;
+    if (id) return id;
+  }
+  return null;
+}
+
 const idOf = (pane) => (typeof pane === "string" ? pane : pane?.id);
 const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)?$/.test(id);
 
-export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc } = {}) {
+export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc, byTty = terminalOfTty, sock = socketPath() } = {}) {
   const get = (id) => hcCall(hc, ["get", id, "--json"]);
   const need = (id) => { if (!validId(id)) throw fail("no pane given"); return id; };
 
   const methods = {
     hello: async () => ({ name: NAME, methods: METHODS }),
 
-    async getCurrentPane(_p, caller) {
-      const id = caller?.pid ? terminalOf(caller.pid, read) : null;
+    async getCurrentPane(p, caller) {
+      const id = byTty(p?.tty) ?? (caller?.pid ? terminalOf(caller.pid, read) : null);
       if (!id) return { pane: null };
       let t;
       try { t = await get(id); } catch { return { pane: null }; }
@@ -94,11 +114,13 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
       const cwd = typeof caller?.cwd === "string" && caller.cwd ? caller.cwd : t.cwd;
       // --no-parent: the browser outlives this helper and the calling agent (a parent's end would end it).
       // --no-notify: nothing is typed into the agent's terminal about it.
+      // The env: the browser asks this same helper for its own pane (that is how `ls` shows it with one), so the new
+      // terminal needs the socket too; and it skips the graphics probe that hc terminals fail.
       const args = ["run", "--bg", "--json", "--no-parent", "--no-notify",
         ...(cwd ? ["--cwd", cwd] : []),
         "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`,
         "--label", `ng.place=${p.direction},${from},${size}`,
-        "--", "env", GRAPHICS_ENV, ...p.command];
+        "--", "env", GRAPHICS_ENV, `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, ...p.command];
       await hcCall(hc, args);
       return {};
     },
@@ -144,7 +166,7 @@ export function socketPath(env = process.env) {
 }
 
 // Listens on `sock` (mode 0600), one request per connection. A stale socket file is removed; a live one is an error.
-export async function serve(sock, handler = createHandler()) {
+export async function serve(sock, handler = createHandler({ sock })) {
   await new Promise((resolve, reject) => {
     if (!fs.existsSync(sock)) return resolve();
     const c = net.connect(sock);
@@ -163,6 +185,7 @@ export async function serve(sock, handler = createHandler()) {
       conn.removeAllListeners("data");
       clearTimeout(timer);
       const reply = await handler(buf.slice(0, nl));
+      if (process.env.HERDR_TB_DEBUG) console.error(new Date().toISOString(), buf.slice(0, nl), "->", JSON.stringify(reply));
       conn.end(JSON.stringify(reply) + "\n");
     });
   });
