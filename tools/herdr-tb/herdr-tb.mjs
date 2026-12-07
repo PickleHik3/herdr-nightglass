@@ -11,9 +11,18 @@
 //   pasteKey         hc keys <t> ctrl+v
 // Left out on purpose (hello lists only what works): sendText (hc send always presses Enter) and neighbor (no
 // geometry outside the app).
-// Run: node herdr-tb.mjs   (socket: $XDG_RUNTIME_DIR/herdr-tb.sock, mode 0600; env HERDR_TB_SOCKET overrides)
-// Env: HC_BIN (the hc binary, default "hc"), HERDR_TB_DEBUG=1 (every request and reply to stderr). The terminals started by split get PIXEL_SKIP_GRAPHICS_CHECK=1 and
-// TERMINAL_BROWSER_TERMINAL_SOCKET=<this socket>. No dependencies.
+//
+// Setup (two halves):
+//  1. Start the helper where `hc` is on PATH:  node herdr-tb.mjs
+//     (socket $XDG_RUNTIME_DIR/herdr-tb.sock, mode 0600; HERDR_TB_SOCKET overrides; a live one makes it exit 1).
+//     Env: HC_BIN (the hc binary, default "hc"), HERDR_TB_DEBUG=1 (every request and reply to stderr).
+//  2. The CALLER, the process that runs `terminal-browser open ...` (an agent's hc terminal), needs in its env:
+//       TERMINAL_BROWSER_TERMINAL_SOCKET=<the socket path>   how terminal-browser finds this helper (it ignores the
+//                                                            variable under tmux or when HERDR_PANE_ID is set)
+//       PIXEL_SKIP_GRAPHICS_CHECK=1                          without it terminal-browser checks graphics before it
+//                                                            ever sends `split` and refuses in an hc terminal
+//     The terminals started by split get both variables too (the browser asks this helper for its own pane).
+// No dependencies.
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,14 +32,15 @@ import { fileURLToPath } from "node:url";
 export const NAME = "herdr-tb";
 export const METHODS = ["getCurrentPane", "split", "listPanes", "focusPane", "pasteKey"];
 const DIRECTIONS = ["right", "left", "down", "up"];
+const LOOKUP_MS = 3000;
 const GRAPHICS_ENV = "PIXEL_SKIP_GRAPHICS_CHECK=1";
 
 const fail = (message) => Object.assign(new Error(message), { reply: true });
 
 // hc as a promise: stdout parsed as JSON when `json`.
-function hcCall(bin, args, json = true) {
+function hcCall(bin, args, json = true, timeout = 15000) {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout: 15000, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+    execFile(bin, args, { timeout, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
       if (err) return reject(fail(`hc ${args[0]} failed: ${(stderr || stdout || err.message).trim().split("\n")[0]}`));
       if (!json) return resolve(stdout);
       try { resolve(JSON.parse(stdout)); } catch { reject(fail(`hc ${args[0]} did not print json`)); }
@@ -126,11 +136,16 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
     },
 
     async listPanes() {
-      const ls = await hcCall(hc, ["ls", "--json"]);
+      // terminal-browser gives a request 8 s: one list call and the lookups in parallel, each with its own 3 s limit,
+      // so one stuck terminal costs its own entry only.
+      const ls = await hcCall(hc, ["ls", "--json"], true, LOOKUP_MS);
+      const all = await Promise.all((ls.terminals ?? []).map(async ({ address }) => {
+        try { return [address, await hcCall(hc, ["get", address, "--json"], true, LOOKUP_MS)]; } catch { return null; }
+      }));
       const out = [];
-      for (const { address } of ls.terminals ?? []) {
-        let t;
-        try { t = await get(address); } catch { continue; }
+      for (const e of all) {
+        if (!e) continue;
+        const [address, t] = e;
         const tab = t.labels?.["herdr.tab"];
         if (!tab || t.state !== "live") continue;
         const argv = t.foreground?.argv ?? t.argv;
@@ -154,10 +169,12 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
     let req;
     try { req = JSON.parse(line); } catch { return { id: "", error: { message: "request is not json" } }; }
     const id = typeof req?.id === "string" ? req.id : "";
-    const fn = Object.hasOwn(methods, req?.method) ? methods[req.method] : null;
-    if (!fn) return { id, error: { message: `unknown method ${req?.method}` } };
-    try { return { id, result: await fn(req.params ?? {}, req.caller) }; }
-    catch (e) { return { id, error: { message: e.reply ? e.message : `internal error: ${e.message}` } }; }
+    try {
+      const m = req?.method;
+      const fn = typeof m === "string" && Object.hasOwn(methods, m) ? methods[m] : null;
+      if (!fn) return { id, error: { message: `unknown method ${typeof m === "string" ? m : JSON.stringify(m)}` } };
+      return { id, result: await fn(req.params ?? {}, req.caller) };
+    } catch (e) { return { id, error: { message: e.reply ? e.message : `internal error: ${e?.message}` } }; }
   };
 }
 
@@ -186,7 +203,8 @@ export async function serve(sock, handler = createHandler({ sock })) {
       if (nl < 0) return;
       conn.removeAllListeners("data");
       clearTimeout(timer);
-      const reply = await handler(buf.slice(0, nl));
+      let reply;
+      try { reply = await handler(buf.slice(0, nl)); } catch (e) { reply = { id: "", error: { message: `internal error: ${e?.message}` } }; }
       if (process.env.HERDR_TB_DEBUG) console.error(new Date().toISOString(), buf.slice(0, nl), "->", JSON.stringify(reply));
       conn.end(JSON.stringify(reply) + "\n");
     });

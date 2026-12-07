@@ -27,7 +27,7 @@ function app() {
     terms: [{ address: "box/t1", state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } }],
     panes: [{ pane: "box/p1", terminal: "box/t1", tab: "box/tb1" }, { pane: "box/p9", terminal: "box/t99", tab: "box/tb2" }],
     cells: { "box/t1": { cols: 120, rows: 40 } }, order: ["box/t1"], // left to right
-    log: [], labels: [], writes: [], later: [], n: 0, failLabels: false,
+    log: [], labels: [], doneSeen: [], keepFails: false, writes: [], later: [], n: 0, failLabels: false,
   };
   const paneOf = (id) => A.panes.find(p => p.pane === id);
   A.request = (addr, place) => {
@@ -42,6 +42,7 @@ function app() {
       terminals: () => A.terms, panes: () => A.panes, machines: () => [{ name: "box", layout: "ready" }], focused: () => W.focus,
       label: (address, kv) => new Promise((res, rej) => {
         A.labels.push(`${name} ${address} ${kv}`);
+        if (kv.endsWith(":done")) A.doneSeen.push(A.panes.some(p => p.terminal === address)); // was a pane there when done was written
         if (A.failLabels) A.writes.push({ fail: rej }); else A.writes.push({ address, kv, res });
       }),
       get: async (address) => ({ address, ...A.cells[address] }),
@@ -58,7 +59,7 @@ function app() {
           delete t.labels["herdr.space"]; delete t.labels["herdr.tab"];
           A.order = A.order.filter(a => a !== args.terminal);
         }
-        if (cmd === "terminal.keep") {
+        if (cmd === "terminal.keep" && !A.keepFails) {
           const at = W.focus.terminal, t = A.terms.find(x => x.address === args.terminal);
           A.later.push(() => {
             t.labels["herdr.space"] = "sp1"; t.labels["herdr.tab"] = "tb1";
@@ -227,7 +228,7 @@ const T = (l) => l.replace(/:\d+/, ":T");
   const t = await settle(A, [W1], 1e12 + 20000, { until: () => A.log.some(l => l.includes("terminal.park")) });
   eq("owner restarts: parked by the first window", A.log.length, 1);
   await settle(A, [W2], t + 1000, { min: 90000 });
-  eq("owner restarts: new window took over once and placed it", [A.labels.filter(l => /ng\.placed=b:\d+:2$/.test(l)).length, A.panes.some(p => p.terminal === "box/t2"), A.log.filter(l => l.startsWith("b terminal.keep")).length], [1, true, 1]);
+  eq("owner restarts: new window took over once and placed it", [A.labels.filter(l => /ng\.placed=b:\d+$/.test(l)).length, A.panes.some(p => p.terminal === "box/t2"), A.log.filter(l => l.startsWith("b terminal.keep")).length], [1, true, 1]);
   eq("owner restarts: ends done", A.claim("box/t2").endsWith(":done"), true);
 }
 
@@ -281,6 +282,57 @@ const T = (l) => l.replace(/:\d+/, ":T");
   A.request("box/t2", "right,t1,0.25");
   await settle(A, [W], 1e12 + 20000);
   eq("user switches panes during resize: focus left alone", [W.focus.pane, A.log.filter(l => l.includes("pane.focus")).length], ["box/p5", 1]);
+}
+
+// ---- the invariant: a live ng.place terminal ends up with a pane; done only after a pane was seen ----
+{ // stale park with a closed anchor: the owner window is gone, the agent's pane closes, a new window opens a tab
+  const A = app(), W1 = A.window("a"), W2 = A.window("b");
+  await settle(A, [W1], 1e12);
+  A.request("box/t2", "right,t1,");
+  const t = await settle(A, [W1], 1e12 + 20000, { until: () => A.log.some(l => l.includes("terminal.park")) });
+  A.panes = A.panes.filter(p => p.pane !== "box/p1");
+  await settle(A, [W2], t + 1000, { min: 90000 });
+  eq("stale park with closed anchor: b opens a tab", A.log.filter(l => l.startsWith("b terminal.keep")), ['b terminal.keep {"terminal":"box/t2","place":"tab"}']);
+  eq("stale park with closed anchor: pane, then done", [A.panes.some(p => p.terminal === "box/t2"), A.claim("box/t2").endsWith(":done"), A.doneSeen], [true, true, [true]]);
+}
+{ // both keeps fail (layout outage), then the layout recovers: still eligible, ends with a pane
+  const A = app(), W = A.window("a");
+  await settle(A, [W], 1e12);
+  A.keepFails = true;
+  A.request("box/t2", "right,t1,");
+  let t = await settle(A, [W], 1e12 + 20000, { min: 40000 });
+  eq("both keeps fail: no done while the browser has no pane", [A.panes.some(p => p.terminal === "box/t2"), A.labels.some(l => l.endsWith(":done"))], [false, false]);
+  A.keepFails = false;
+  await settle(A, [W], t + 1000, { min: 120000 });
+  eq("layout recovers: pane, then done", [A.panes.some(p => p.terminal === "box/t2"), A.claim("box/t2").endsWith(":done"), A.doneSeen], [true, true, [true]]);
+}
+{ // a live ng.place terminal whose anchor is gone and nobody owns: a tab, in any window
+  const A = app(), W = A.window("a");
+  await settle(A, [W], 1e12);
+  A.request("box/t2", "right,t77,");
+  A.panes = A.panes.filter(p => p.terminal !== "box/t2");
+  A.terms.find(x => x.address === "box/t2").labels["ng.placed"] = "gone:1";
+  await settle(A, [W], 1e12 + 1000, { min: 90000 });
+  eq("no anchor, no owner: a tab", [A.log.filter(l => l.includes("terminal.keep")), A.panes.some(p => p.terminal === "box/t2"), A.doneSeen], [["a terminal.keep {\"terminal\":\"box/t2\",\"place\":\"tab\"}"], true, [true]]);
+}
+{ // the person selects another pane while the park is pending: placement ends on their selection
+  const A = app(), W = A.window("");
+  await settle(A, [W], 1e12);
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  A.hook = (cmd, args, w) => { if (cmd === "terminal.park") w.focus = { ...w.focus, pane: "box/p5", terminal: "box/t5" }; };
+  A.request("box/t2", "right,t1,");
+  await settle(A, [W], 1e12 + 20000);
+  eq("user switches while park is pending: ends on their pane", W.focus.pane, "box/p5");
+}
+{ // an empty first snapshot (the core is still connecting) must not make an old focus label count as fresh
+  const A = app(), W = A.window("");
+  const real = A.terms;
+  A.terms = [];
+  tbTick(W.st, W.api, 1e12);
+  A.terms = [...real, { address: "box/t5", state: "live", labels: { "ng.focus": "111" } }];
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  await settle(A, [W], 1e12 + 1000);
+  eq("stale focus after an empty startup snapshot: ignored", A.log, []);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }

@@ -30,6 +30,7 @@ const T = {
   t9: { labels: { "herdr.space": "sp1", "herdr.tab": "tb2" }, state: "live", argv: ["fish"] },
   t10: { labels: { "herdr.space": "sp1", "herdr.tab": "tb2" }, state: "done", argv: ["x"] },
 };
+if (a[0] === "get" && process.env.HC_SLOW === a[1]) await new Promise((r) => setTimeout(r, 30000));
 if (a[0] === "get") { const t = T[a[1]]; if (!t) { console.error("no such terminal"); process.exit(1); } console.log(JSON.stringify({ address: a[1], ...t })); }
 else if (a[0] === "ls") console.log(JSON.stringify({ terminals: Object.keys(T).map(address => ({ address })) }));
 else if (a[0] === "run") { if (a.includes("boom")) { console.error("spawn_failed"); process.exit(1); } console.log(JSON.stringify({ address: "t200" })); }
@@ -129,6 +130,47 @@ eq("focusPane: ng.focus=<ms> on that terminal", [lab[0], lab[1], /^ng\.focus=\d{
 reset();
 await ask("pasteKey", { pane: "t9" });
 eq("pasteKey: hc keys ctrl+v", calls(), [["keys", "t9", "ctrl+v"]]);
+
+// one slow terminal must not hide the healthy panes: the reply comes well inside terminal-browser's 8 s
+process.env.HC_SLOW = "t142";
+{
+  const t0 = Date.now();
+  const r = (await ask("listPanes", { tty: null })).result;
+  eq("listPanes: slow terminal skipped, healthy panes returned", r?.panes?.map((p) => p.id), ["t9"]);
+  eq("listPanes: within the client's 8 s (and inside 5 s)", Date.now() - t0 < 5000, true);
+}
+delete process.env.HC_SLOW;
+
+// a method that is not a string: an error reply, and the same server still answers
+{
+  const raw = (line) => new Promise((resolve) => { const c = net.connect(sock); let b = ""; c.on("data", d => { b += d; }); c.on("end", () => resolve(b.trim() ? JSON.parse(b) : null)); c.on("connect", () => c.write(line + "\n")); });
+  const r1 = await raw('{"id":"x1","method":{"toString":1},"params":{}}');
+  eq("invalid method type: error reply", [r1?.id, typeof r1?.error?.message], ["x1", "string"]);
+  eq("invalid method type: array and number", [(await raw('{"id":"x2","method":[1]}'))?.error?.message, (await raw('{"id":"x3","method":7}'))?.error?.message], ["unknown method [1]", "unknown method 7"]);
+  eq("invalid method type, then hello on the same server", (await ask("hello", { protocol: 1 })).result?.name, "herdr-tb");
+}
+
+// a fresh caller reaches split: the real `terminal-browser open --split` (discovery by the socket variable, the
+// graphics preflight skipped, getCurrentPane by the caller's pid and tty) against a helper on the real /proc. The CLI
+// goes on waiting for the new pane once split is answered, so the case ends when the hc run call is seen. Skipped
+// without terminal-browser on PATH.
+{
+  const has = (await new Promise((r) => { const c = spawn("terminal-browser", ["--help"], { stdio: "ignore" }); c.on("error", () => r(false)); c.on("exit", () => r(true)); }));
+  if (!has) console.log("skip fresh caller reaches split: no terminal-browser on PATH");
+  else {
+    const fsock = path.join(dir, "fresh.sock");
+    const fserver = await serve(fsock, createHandler({ hc: fakeHc, sock: fsock }));
+    reset();
+    const env = { ...process.env, TERMINAL_BROWSER_TERMINAL_SOCKET: fsock, PIXEL_SKIP_GRAPHICS_CHECK: "1", HC_TERMINAL_ID: "t142" };
+    delete env.TMUX; delete env.HERDR_PANE_ID;
+    const cli = spawn("terminal-browser", ["open", "--split", "right", "--size", "0.4", "https://example.test/"], { env, stdio: "ignore" });
+    let run = null;
+    for (let i = 0; i < 80 && !run; i++) { await new Promise((r) => setTimeout(r, 100)); run = calls().find((c) => c[0] === "run"); }
+    cli.kill();
+    eq("fresh caller reaches split: hc run with the request label", run && [run.includes("herdr.tab=tb1"), run.includes("ng.place=right,t142,0.4"), run.includes("env"), run.includes("PIXEL_SKIP_GRAPHICS_CHECK=1"), run.includes(`TERMINAL_BROWSER_TERMINAL_SOCKET=${fsock}`)], [true, true, true, true, true]);
+    fserver.close();
+  }
+}
 
 // a malformed request
 const bad = await new Promise((resolve) => { const c = net.connect(sock); let b = ""; c.on("data", d => { b += d; }); c.on("end", () => resolve(JSON.parse(b))); c.on("connect", () => c.write("not json\n")); });
