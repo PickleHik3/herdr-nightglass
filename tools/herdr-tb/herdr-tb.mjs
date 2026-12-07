@@ -39,6 +39,15 @@ export const NAME = "herdr-tb";
 export const METHODS = ["getCurrentPane", "split", "listPanes", "focusPane", "pasteKey"];
 const DIRECTIONS = ["right", "left", "down", "up"];
 const LOOKUP_MS = 3000;
+const RUN_REPLY_MS = 3000;   // split's reply waits this long for hc run ...
+const RUN_MS = 15000;        // ... which itself may take this long (a run that outlives the reply is remembered)
+const SLOW_KEEP_MS = 20000;  // how long a slow run is remembered for a repeated split
+// The promise's value, or null when it takes longer than ms.
+const within = (promise, ms) => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(null), ms);
+  timer.unref?.();
+  promise.then((v) => { clearTimeout(timer); resolve(v); });
+});
 const GRAPHICS_ENV = "PIXEL_SKIP_GRAPHICS_CHECK=1";
 
 const fail = (message) => Object.assign(new Error(message), { reply: true });
@@ -106,6 +115,7 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
   const get = (id, ms = LOOKUP_MS) => hcCall(hc, ["get", id, "--json"], true, ms);
   const need = (id) => { if (!validId(id)) throw fail("no pane given"); return id; };
   let lastFocus = 0;
+  const slow = new Map(); // split key -> { at, run: Promise<started?> } for runs still going when split replied
 
   const methods = {
     hello: async () => ({ name: NAME, methods: METHODS }),
@@ -125,8 +135,19 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
       if (!Array.isArray(p.command) || !p.command.length || !p.command.every((a) => typeof a === "string")) throw fail("command must be a non-empty array of strings");
       const size = p.size == null ? "" : Number(p.size);
       if (size !== "" && !(size > 0 && size < 1)) throw fail("size must be between 0 and 1");
-      // terminal-browser gives `split` 8 s and treats a later answer as a failure (then retries): the lookup gets 2 s and
-      // the launch 3 s, and a lookup that ate its share means no launch at all.
+      // The same split again while an earlier one's hc run was still going at its reply: wait for that run (up to
+      // RUN_REPLY_MS); if it started the browser, that is the answer.
+      const key = JSON.stringify([from, p.direction, size, p.command]);
+      for (const [k, s] of slow) if (Date.now() - s.at > SLOW_KEEP_MS) slow.delete(k);
+      const earlier = slow.get(key);
+      if (earlier) {
+        const ok = await within(earlier.run, RUN_REPLY_MS);
+        if (ok === null) throw fail("hc run is still starting the browser");
+        slow.delete(key);
+        if (ok) return {};
+      }
+      // terminal-browser gives `split` 8 s and treats a later answer as a failure: the lookup gets 2 s and the reply
+      // waits 3 s for the launch, and a lookup that ate its share means no launch at all.
       const t0 = Date.now();
       const t = await get(from, 2000);
       if (Date.now() - t0 > 2500) throw fail("looking up the terminal took too long");
@@ -143,7 +164,16 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
         ...(cwd ? ["--cwd", cwd] : []),
         "--label", `ng.place=${p.direction},${from},${size}`,
         "--", "env", GRAPHICS_ENV, `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, ...p.command];
-      await hcCall(hc, args, true, 3000);
+      // The reply waits RUN_REPLY_MS for hc run; hc run itself gets RUN_MS. A run still going at the reply is recorded:
+      // the same split asked again (the agent retrying after the error) waits for that run instead of starting a
+      // second browser.
+      const run = hcCall(hc, args, true, RUN_MS);
+      const ok = await within(run.then(() => true, () => false), RUN_REPLY_MS);
+      if (ok === null) {
+        slow.set(key, { at: Date.now(), run: run.then(() => true, () => false) });
+        throw fail("hc run is slow: the browser may still start (asking again waits for it)");
+      }
+      await run; // its own error, if it failed
       return {};
     },
 
