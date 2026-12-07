@@ -8,7 +8,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
 import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
@@ -36,6 +36,10 @@ eq("core: default, or absent (a lease from before it was written), is ours; anot
 eq("core: parsed", parseLeases(coreText("sandbox")).leases[0].core, "sandbox");
 eq("address", [leaseAddress({ terminal: "t142" }), leaseAddress({ terminal: "box/t1" })], ["server/t142", "box/t1"]);
 eq("empty output", parseLeases(""), { now: null, leases: [] });
+eq("slotFor: the office emulator over ssh from other machines, its adb directly on its own machine (LTP-922)",
+  [slotFor("office", "Omencachy").ssh, slotFor("office", null).ssh, slotFor("office", "LTP-922").ssh, slotFor("office", "LTP-922").on,
+    slotFor("emu", "LTP-922") === SLOTS.emu, slotFor("nope", "x")],
+  ["office-win", "office-win", null, null, true, undefined]);
 // The lease machine is whichever known name the app has ("server" on one desktop, "amal-build" on another).
 {
   const got = [useLeaseMachine(undefined), useLeaseMachine([{ name: null }, { name: "macmini" }])];

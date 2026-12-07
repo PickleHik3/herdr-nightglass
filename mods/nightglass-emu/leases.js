@@ -29,11 +29,19 @@ const SDK_ADB = "~/Android/Sdk/platform-tools/adb";
 export const SLOTS = {
   emu: { serial: "emulator-5554", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
   emu2: { serial: "emulator-5556", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
-  // The office laptop's Windows-side emulator, through its CachyOS WSL (no Herdr machine there): every adb command and
-  // the stream go over ssh from the app's machine, so that needs an `office-win` ssh alias. scrcpy and python3 there
-  // give the exact-frame stream (stream.sh).
-  office: { serial: "127.0.0.1:5555", on: null, ssh: "office-win", adb: "~/.local/bin/adb" },
+  // The office laptop's Windows-side emulator, through its CachyOS WSL (no Herdr machine there): from any other app
+  // machine every adb command and the stream go over ssh, so that machine needs an `office-win` ssh alias. An app
+  // running in that WSL itself (`local`: its `uname -n`) uses its adb directly. scrcpy and python3 there give the
+  // exact-frame stream (stream.sh).
+  office: { serial: "127.0.0.1:5555", on: null, ssh: "office-win", adb: "~/.local/bin/adb", local: "LTP-922" },
 };
+
+// A slot's settings as seen from the app's machine (`host`: its `uname -n`): a slot whose emulator is on that very
+// machine runs its adb there directly, not over ssh to itself.
+export function slotFor(slot, host) {
+  const s = SLOTS[slot];
+  return s && s.local && host && s.local === host ? { ...s, ssh: null } : s;
+}
 
 // Prints the machine's clock (so expiry is judged on its own clock) and every lease file. Hidden files are skipped.
 export const LEASE_SCRIPT = 'echo "now=$(date +%s)"; for f in "$HOME/.local/state/ad/leases"/*; do [ -f "$f" ] || continue; echo "@lease ${f##*/}"; cat "$f"; echo; done';

@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { SLOTS, slotFor, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -140,6 +140,11 @@ export default class EmuDock extends View {
     if (!useLeaseMachine(ms)) return;
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
+      // This machine's name, once: a slot whose emulator is here uses its adb directly (leases.js slotFor).
+      if (this.host === undefined) {
+        try { const h = await H.exec("uname", ["-n"], { timeout: 5000 }); this.host = h?.code === 0 ? h.stdout.trim() : null; }
+        catch { this.host = null; }
+      }
       let list = null;
       try {
         const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
@@ -166,7 +171,7 @@ export default class EmuDock extends View {
   }
 
   addDev(lease) {
-    const cfg = SLOTS[lease.slot];
+    const cfg = slotFor(lease.slot, this.host);
     this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
       streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
