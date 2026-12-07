@@ -118,7 +118,7 @@ function chips(view, snap) {
       .when(rows.some(r => r.kind === "waiting"), el => el.child(div().size(6).flex_none().rounded(3).bg(C.red)));
   };
   return h_flex().id("tn-bchips").w_full().h(30).flex_none().gap(6).items_center().overflow_x_scroll()
-    .child(chip(ALL, "All", "#ffffff"))
+    .child(chip(ALL, "All", C.hi))
     .children(snap.machines.filter(m => agents(m.key).length).map(m => chip(m.key, m.name, machineColor(m.key))));
 }
 
