@@ -32,12 +32,15 @@ function reportText(term) {
   }
   return null;
 }
-function since(addr, status, term, tab, now) {
+// `own` is the agent's own `since` (herdr-app 0.1.19+, epoch ms; null or absent on older apps and cores): the first
+// source when sane, with term.status_ms, tab.changed_at and first sight as the fallback.
+function since(addr, status, term, tab, now, own) {
   const prev = seen.get(addr);
   if (!prev || prev.status !== status) {
     let at = now;
     const ms = term?.status_ms;
-    if (typeof ms === "number" && ms > 1.5e12 && ms <= now) at = ms;
+    if (typeof own === "number" && own > 1.5e12 && own <= now) at = own;
+    else if (typeof ms === "number" && ms > 1.5e12 && ms <= now) at = ms;
     else if (typeof tab?.changed_at === "number" && tab.changed_at > 1.5e12 && tab.changed_at <= now) at = tab.changed_at;
     seen.set(addr, { status, at });
   }
@@ -83,7 +86,7 @@ export function snapshot() {
           title: (agent && a?.title) || p.title || prog?.name || addr,
           cwd, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
           pinned: !!a?.pinned, seq: a?.seq ?? 0,
-          ms: since(p.terminal, raw, term, tab, now),
+          ms: since(p.terminal, raw, term, tab, now, a?.since),
           report,
           now: report ?? (agent ? cwd : [prog?.name, cwd].filter(Boolean).join(" · ")),
         };

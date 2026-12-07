@@ -18,10 +18,10 @@ import { spawnSync } from "node:child_process";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PHONE = join(ROOT, "mods/nightglass-phone");
 const DESK = join(ROOT, "mods/nightglass");
-// The repo's gpui-kit.d.ts comes from a newer app (0.1.15) than the store ships (0.1.13); GPUI_KIT_DTS may point at a
+// The repo's gpui-kit.d.ts comes from a newer app (0.1.20) than the store ships (0.1.13); GPUI_KIT_DTS may point at a
 // 0.1.13 one (`herdr-app types <mod>` on the phone writes it).
 const kit = readFileSync(process.env.GPUI_KIT_DTS ?? join(DESK, "gpui-kit.d.ts"), "utf8");
-// Declared by the 0.1.15 typings, missing from 0.1.13 (diff of both d.ts files).
+// Declared by the 0.1.20 typings (ScrollHandle, scroll_to_item since 0.1.15), missing from 0.1.13 (diff of both d.ts files).
 const ABSENT_013 = new Set(["ScrollHandle", "scroll_to_item"]);
 // Used by the phone mod, not by the desktop mod, and built without error by `herdr-app check` on 0.1.13
 // (14 staged role checks, scripts/stage-role-checks.mjs: they run init() and render() with fixtures).
@@ -68,7 +68,7 @@ for (const [f, src] of Object.entries(mods)) {
 console.log(`imports checked: ${nImports}${skipped ? ` (${skipped} from "herdr" skipped: set HERDR_DTS)` : ""}`);
 
 const JS = new Set(["map", "filter", "find", "findIndex", "some", "every", "slice", "join", "split", "push", "pop", "sort", "reduce", "test", "trim", "toString", "toFixed", "replace", "padStart", "startsWith", "includes", "get", "set", "has", "then", "catch", "now", "abs", "min", "max", "round", "floor", "sin", "cos", "keys", "entries", "parse", "stringify", "toUpperCase", "forEach", "indexOf", "getItem", "setItem", "from", "sort", "localeCompare", "charCodeAt", "slice", "matchAll", "all", "add", "delete", "ceil", "exec", "pop"]);
-const local = new Set(["openKey", "setOpen", "lastSpaces", "watchFocus", "applyScheme", "previewTick", "fitZoom", "renderRole", "init", "close", "render"]);
+const local = new Set(["openKey", "setOpen", "lastSpaces", "watchFocus", "applyScheme", "previewTick", "fitZoom", "fitWanted", "syncFit", "renderRole", "init", "close", "render"]);
 const text = kit + (herdr ?? "");
 const used = new Map();
 const exportsAll = new Set(Object.values(mods).flatMap((src) => [...exportsOf(src)]));

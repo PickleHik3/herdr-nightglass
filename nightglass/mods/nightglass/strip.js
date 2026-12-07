@@ -5,7 +5,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, panes, props, exec, shared, setShared, spaces, terminals } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, revealMotion, dur, ico, prog, mark, stop, nodePx, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, mkey } from "./data.js";
-import { boardPill, boardShown, hasBoard, showTerminals } from "./board.js";
+import { boardPill, boardShown, boardEnabled, showTerminals } from "./board.js";
 import { hdwColor } from "./hdw.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
@@ -115,7 +115,7 @@ function tabRow(view, snap) {
   const tabs = (sp?.tabs ?? []).filter(t => !t.settled || t.active);
   return h_flex().w_full().h(TABS).flex_none().gap(10).items_center()
     .child(h_flex().id("tn-tabs").flex_1().min_w(0).h(30).p(2).gap(2).items_center().rounded(10).bg(C.well).overflow_x_scroll()
-      .when(hasBoard(), el => el.child(boardPill(snap)).child(div().w(1).h(16).flex_none().mx(3).bg(C.rim)))
+      .when(boardEnabled(), el => el.child(boardPill(snap)).child(div().w(1).h(16).flex_none().mx(3).bg(C.rim)))
       .children(tabs.map(tab))
       .child(h_flex().id("tn-tab-new").size(26).flex_none().justify_center().items_center().rounded(8)
         .cursor_pointer().hover(s => s.bg(C.raised)).tooltip("New tab")
@@ -139,14 +139,17 @@ export function renderPane() {
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
   const tab = spaces().flatMap(sp => sp.tabs ?? []).find(t => t.id === p.tab);
   const shown = p.title || p.program?.name || addr;
-  const echoed = !!tab && tabLabel(tab) === String(shown).replace(/^[^\p{L}\p{N}~/.]+/u, "").trim();
+  // A name given with pane.rename (herdr-app 0.1.19; null or absent otherwise) is the title, whatever the tab says.
+  const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
+  const echoed = !named && !!tab && tabLabel(tab) === String(shown).replace(/^[^\p{L}\p{N}~/.]+/u, "").trim();
   const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
   return root
     .when(!!hc, el => el.bg(mix(hc, C.glassSolid, 0.14)).border_b(2).border_color(hc))
     .child(mark(kind))
-    // The title, unless the tab already shows it (an unnamed tab takes its focused pane's title): then where the
+    // The pane's own name, else the title, unless the tab already shows it (an unnamed tab takes its focused pane's title): then where the
     // pane is instead, its folder and git branch, so the tab and the header never say the same thing twice.
-    .when(!echoed, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(p.title || p.program?.name || addr)))
+    .when(!!named, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(named)))
+    .when(!named && !echoed, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(p.title || p.program?.name || addr)))
     .when(echoed, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(folder || addr))
       .when(!!p.branch, el => el.child(h_flex().flex_none().gap(4).items_center().text_size(11).text_color(C.muted)
         .child(ico("branch", 11, C.muted)).child(div().whitespace_nowrap().child(p.branch)))))

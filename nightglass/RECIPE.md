@@ -50,6 +50,16 @@ Clicks and hovers:
 - Stats: for the open machine only, while the sidebar is 160 px or wider; every 15 s (a first read within 3 s; 60 s retry after a failure); until the first answer the dock says "reading..." and after a failure "stats unavailable".
 - Usage (off unless enabled, see Watch out): one 34 px well per tool with 22 px double rings (outer = weekly, accent colour; inner = 5-hour, teal `#4fd1b8`; amber from 60%, red from 85%); click expands a list of accounts (62 px rows, 30 px rings, reset times) above the wells.
 
+Settings > Look options (the layout's card; herdr-app 0.1.19 or newer):
+- Fade other panes: Off, Light (default) or Strong. It sets the `veil` of the main block's pane style to 0, 0.25 or 0.45, so panes other than the selected one dim by that much. The layout itself carries `veil: 0.25`.
+- Board: on by default. Off removes the Board pill from the strip (the strip keeps its height), and if the board is showing the view goes back to the terminals.
+
+Other 0.1.19 behaviour:
+- The Files and Changes panels are `bare` (no border or background of their own); the right column draws the glass surface once (12 px radius, 1 px border).
+- A pane with a name (`pane.rename`) shows that name as its header title, in place of the title or folder text.
+- A row's time in its state comes from the agent's own `since` when the app reports it, else as before.
+- While the window is hidden or minimised, the polls (stats, usage, changes, board questions) and the 30 s redraws skip their tick; they run again when it shows.
+
 ## Built from
 
 `layouts/nightglass.json`: a root row with keys `toast: "nightglass-toast"`, `theme: "nightglass"`, `background`, `padding: 8`, `gap: 8`, `terminal_padding: [14, 22]`, `terminal_opacity: 0.82`, `traffic_lights: [20, 22]`, `preview: "layouts/nightglass.svg"`, `ui_font`, `font`, `font_size`. Children: block `sidebar` (268 px, min 56, max 480, mod `nightglass`, `props.role: "sidebar"`) and a column `work` (not resizable) of: block `header` (38 px, `window_drag`, role `header`), block `strip` (82 px, role `strip`), and a row `work-body` with a stack `main-stack` (active `main`; block `main` shows `tab: active` with pane options gap 8, radius 12, background `surface`, `lone`, 1 px `border`, focus 1 px `#ffffff40`, pane header from role `pane`, 34 px, `reveal: always`; block `empty`, role `empty`; block `board`, role `board`) and a hidden column `panel` (368 px) holding stack `panel-body` (active `files`) with blocks `files` and `changes`.
@@ -68,7 +78,7 @@ Programs it runs (`exec`): `git --no-optional-locks status --porcelain` in the f
 
 ## Watch out
 
-- Needs herdr-app 0.1.16 or newer (root keys `toast` and `preview`). `layout-cycle` is not part of this folder.
+- Loads on herdr-app 0.1.16 or newer (root keys `toast` and `preview`). Bare side panels, the pane fade, the Settings > Look options, pane names and the palette entry need 0.1.19 or newer (0.1.18 for the fade alone); on an older app they are left out and the rest looks and works as before. The mod reads `layoutOptions` through a namespace import, so an app without it still loads the mod; the options then stay at their defaults. `layout-cycle` is not part of this folder.
 - Run `herdr-app check` on `nightglass` and `nightglass-toast`, then `layout.switch {name: "nightglass"}`.
 - Tell the person before installing: the mod runs programs (`exec`: git, sh, wl-copy / xclip / clip.exe, and with usage `ai-usage-tui`; and `hc`, Herdr's own CLI, to read waiting agents' screens for the board) on this computer and on every connected machine. It does not use the network itself.
 - It reads outside its own folder: Herdr's live state (spaces, terminals, machines), the person's key bindings (`keys()`) for the palette hint, the app settings (`settings()`, for the zoom), the text on screen of each waiting agent's terminal (`hc read`), the files of the folders it runs git in, `/proc` on machines, and, with usage on, `icons/claude.svg` and `icons/codex.svg` in the Herdr home (not part of this folder; without them the usage tool icons draw blank). It stores `open`, `visited`, `panels`, `usageOpen` in localStorage and `nightglass.colors`, `nightglass.empty`, `nightglass.usage`, `nightglass.dismissed`, `nightglass.offlineDismissed`, `nightglass.questions`, `new-menu.agents` as shared state, and it reads and clears `nightglass-phone.zoomBefore`. It can change the person's zoom setting (see the Zoom note above).

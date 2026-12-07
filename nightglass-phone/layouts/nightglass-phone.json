@@ -1,5 +1,14 @@
 {
   "id": "root",
+  "title": "Nightglass Phone",
+  "options": {
+    "fit_zoom": {
+      "kind": "switch",
+      "label": "Fit zoom to the window",
+      "description": "Scale the whole layout to the window width.",
+      "default": true
+    }
+  },
   "toast": "nightglass-toast",
   "type": "row",
   "titlebar": "none",
@@ -81,8 +90,8 @@
                   "background": "surface",
                   "border": { "width": 1, "color": "border" },
                   "children": [
-                    { "id": "files", "type": "block", "content": { "mod": "files" } },
-                    { "id": "changes", "type": "block", "content": { "mod": "changes" } }
+                    { "id": "files", "type": "block", "content": { "mod": "files", "props": { "bare": true } } },
+                    { "id": "changes", "type": "block", "content": { "mod": "changes", "props": { "bare": true } } }
                   ]
                 }
               ]
