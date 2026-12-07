@@ -92,7 +92,11 @@ export default class Nightglass extends View {
         // The layout option "board" went off while the board shows: back to the terminals.
         if (role === "header" && b && layoutOption("board") === false) showTerminals();
         // A layout saved before the strip went away still has its block: hide it (an empty 82 px bar otherwise).
-        if (role === "header") { const st = findNode(layout(), "strip"); if (st && !st.hidden) run("layout.hide", { id: "strip" }); }
+        // Once per window, so an app that refuses the command is not asked every second.
+        if (role === "header" && !this.stripHideTried) {
+          const st = findNode(layout(), "strip");
+          if (st && !st.hidden) { this.stripHideTried = true; run("layout.hide", { id: "strip" }); }
+        }
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
