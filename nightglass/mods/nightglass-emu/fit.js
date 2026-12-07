@@ -64,3 +64,63 @@ export const closeDue = (empty, openedAt, now) => empty >= CLOSE_READS && now - 
 // The pane or window was resized by something other than the dock's own steps: the dock went from `base` to `w`, so
 // the dock and agent pane together (`total`) changed by the same ratio (Herdr keeps split ratios on a window resize).
 export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ? Math.round(total * w / base) : total;
+
+// ---- the sizer: when the dock moves the shared split ----
+// The split's ratio is shared by every window showing the tab, so a dock must not chase what others do. It resizes
+// only (1) for its own reasons: when it opens, when its devices, rotation or rail state change (`sig`), and the
+// steps it takes to get there; and (2) when its width is over 40% of its own measured total. Anything else (the
+// person dragging the border, another window, the window being resized) is accepted: the total is scaled with it
+// and nothing is asked back. `tries` (at most 3 per reason of its own) is reset only by (1). The copy on the phone
+// layout never calls these. All times are ms.
+export const ASK_MS = 1500, SETTLE_MS = 600, MAX_TRIES = 3;
+export const newSizer = () => ({ total: null, ratio: 1, asked: 0, askedAt: 0, before: 0, tries: 0, sig: null, base: null,
+  dirtyAt: 0, moved: false, converging: false, goal: 0 });
+
+// A new measured width `w` (`was`: the one before, null at first). `shown`: this window shows the dock's tab (else
+// the size is not the dock's own).
+export function sizerSize(sz, w, was, now, shown) {
+  if (sz.asked) { // the result of our own step
+    const moved = w - sz.before;
+    if (Math.sign(moved) === Math.sign(sz.asked) && Math.abs(moved) > 1) sz.ratio = Math.abs(moved) / Math.abs(sz.asked);
+    // Keep correcting (the app's px are not ours: zoom) only while the result is near the goal. Far off means something
+    // else moved the split too (another copy, the person): accept it.
+    sz.converging = sz.converging && Math.abs(sz.goal - w) <= 0.3 * Math.abs(sz.asked) + 8;
+    sz.asked = 0;
+    sz.base = w;
+    return;
+  }
+  if (shown && was != null && sz.total != null && Math.abs(w - was) > 2) { sz.dirtyAt = now; sz.base ??= was; }
+}
+
+// Once an outside change has been still for SETTLE_MS: scale the total with it. True when that happened.
+export function sizerSettle(sz, w, now) {
+  if (!sz.dirtyAt || sz.asked || now - sz.dirtyAt <= SETTLE_MS) return false;
+  sz.dirtyAt = 0;
+  if (sz.total != null && sz.base) sz.total = rescaleTotal(sz.total, sz.base, w);
+  sz.base = w;
+  return true;
+}
+
+// The pane.resize to ask for now, or null. `want`: the phones' width (layoutFor), `sig`: what the dock shows.
+export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
+  if (!shown || !(w > 0)) return null;
+  if (sz.asked && now - sz.askedAt > ASK_MS) sz.asked = 0; // the app clamped it: no size came back
+  if (sz.asked) return null;
+  if (sz.total == null && !hidden) return null;
+  let own = sz.converging;
+  if (sig !== sz.sig) { sz.sig = sig; sz.tries = 0; own = true; }
+  const over = !sz.dirtyAt && !hidden && sz.total > 0 && w > sz.total * CAP + 2;
+  if (!own && !over) return null;
+  if (sz.tries >= MAX_TRIES) { sz.converging = false; return null; }
+  const goal = hidden ? RAIL : targetWidth(want, sz.total ?? 0);
+  const step = resizeStep(w, goal, sz.ratio);
+  if (!step) { sz.converging = false; return null; }
+  sz.tries++;
+  sz.moved = true;
+  sz.converging = own;
+  sz.goal = goal;
+  sz.before = w;
+  sz.asked = step.direction === "left" ? step.px : -step.px;
+  sz.askedAt = now;
+  return step;
+}

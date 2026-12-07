@@ -10,7 +10,13 @@ dir=$1 serial=$2 via=$3 adb=$4 size=$5
 [ -n "$size" ] || exit 2
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir" && cd "$dir" || exit 1
-rm -f f-*.jpg f-*.jpg.tmp latest .latest
+# ffmpeg runs on this machine (only adb runs on the lease machine). Without it: say so in `error` (the dock shows it) and
+# stop; the folder stays for the dock to read (a later stream clears it, as it does any left over).
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "ffmpeg is not installed on this machine" > error
+  exit 3
+fi
+rm -f error ffmpeg.done f-*.jpg f-*.jpg.tmp latest .latest
 echo $$ > pid
 : > alive
 # Folders of streams that ended without cleaning up (a crash): nothing has touched their `alive` for a minute.
@@ -25,7 +31,8 @@ stop() {
   trap - EXIT INT
   kill 0 2>/dev/null
   wait # ffmpeg may write one last frame as it goes
-  cd / && rm -rf "$dir"
+  if [ -e "$dir/error" ]; then rm -f "$dir"/f-*.jpg "$dir"/latest "$dir"/.latest "$dir"/pid # the dock reads `error`
+  else cd / && rm -rf "$dir"; fi
   exit 0
 }
 trap stop EXIT INT TERM HUP
@@ -47,9 +54,11 @@ case $fl in
   *) flush() { cat; } ;;
 esac
 # Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
+# When ffmpeg ends (it died, or was killed), `ffmpeg.done` appears and the loop below stops everything: no ssh
+# session is opened again for a stream nothing reads.
 ( while :; do rec; sleep 0.5; done ) 2>/dev/null | flush |
-  ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
-    -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log &
+  { ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
+    -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log; : > ffmpeg.done; } &
 
 n=0 gone=1 i=0
 while :; do
@@ -61,6 +70,7 @@ while :; do
     n=$m
   fi
   i=$((i + 1))
+  if [ -e ffmpeg.done ]; then echo "ffmpeg stopped (see ffmpeg.log)" > error; exit 0; fi
   if [ $((i % 50)) = 0 ]; then
     a=$(stat -c %Y alive 2>/dev/null || echo 0)
     [ $(($(date +%s) - a)) -gt 15 ] && exit 0

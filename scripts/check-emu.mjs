@@ -4,10 +4,12 @@
 //    no pane, a dock the person closed, a new lease, a stale claim, a failed label write
 //    a busy window, a layout that is not ready, a pane that never appears, focus with no pane, a throwing split
 //  - fit.js: the dock's widths and the resize steps, when it closes itself, the 40% total after a resize
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf } from "node:fs";
+import { spawnSync, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, rescaleTotal } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -53,7 +55,7 @@ function app() {
     const W = { focus: { pane: "server/pF", terminal: "server/t1" } };
     W.api = {
       panes: () => A.panes, terminals: () => A.terms, focused: () => W.focus,
-      busy: () => A.busy, machines: () => A.machines,
+      busy: () => W.busy ?? A.busy, machines: () => A.machines,
       readLeases: () => A.failRead ? Promise.reject(new Error("down")) : Promise.resolve(A.leases),
       label: (address, value) => new Promise((res, rej) => {
         if (A.failLabels) A.writes.push({ fail: rej }); else A.writes.push({ address, value, res });
@@ -256,6 +258,39 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   eq("focus restore: terminal block", [A.log.some(l => l.endsWith('pane.focus {"terminal":"server/t1"}')), W.focus], [true, { pane: null, terminal: "server/t1" }]);
 }
 
+{ // busy for longer than a claim stays fresh (20 s), two windows: the other window takes it over; one split
+  const A = app(), W1 = A.window("w1"), W2 = A.window("w2");
+  A.leases = lease([["office", "t142", 900]]);
+  W1.busy = true;
+  let t = await steps(A, [W1], 1e12, 8000);
+  eq("busy window holds the claim", [parseEmuClaim(A.claim("server/t142"))?.win, splits(A).length], ["w1", 0]);
+  await steps(A, [W1, W2], t, 45000);
+  eq("busy 25 s+: the other window takes over once, one split, done", [splits(A).length, splits(A)[0].startsWith("w2"), parseEmuClaim(A.claim("server/t142")).done], [1, true, true]);
+}
+
+{ // layout not ready on the lease's own machine (a lease for box/t1): no claim until box is ready
+  const A = app(), W = A.window("w1");
+  A.terms.push({ address: "box/t1", labels: {} });
+  A.panes.push({ pane: "box/pX", terminal: "box/t1", tab: "box/tb9" });
+  A.leases = lease([["office", "box/t1", 900]]);
+  A.machines = [{ name: "box", layout: "loading" }, { name: "server", layout: "ready" }];
+  let t = await steps(A, [W], 1e12, 30000);
+  eq("box not ready (server ready): no claim", [A.claim("box/t1"), splits(A).length], [null, 0]);
+  A.machines = [{ name: "box", layout: "ready" }, { name: "server", layout: "loading" }];
+  await steps(A, [W], t, 12000);
+  eq("box ready (server not): split beside box/t1", [splits(A).length, parseEmuClaim(A.claim("box/t1")).done], [1, true]);
+}
+
+{ // the lease machine can't be read for 30 s: the shared list of live emulators is emptied
+  const A = app(), W = A.window("w1"), seen = [];
+  W.api.share = (text) => seen.push(text);
+  A.leases = lease([["office", "t142", 900]]);
+  let t = await steps(A, [W], 1e12, 10000);
+  A.failRead = true;
+  await steps(A, [W], t, 40000);
+  eq("read failing 30 s: live list emptied", seen, ["server/t142", ""]);
+}
+
 { // the sidebar's list of agents with a live emulator: shared once per change
   const A = app(), W = A.window("w1"), seen = [];
   W.api.share = (text) => seen.push(text);
@@ -265,6 +300,91 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   await settle(A, [W], t);
   eq("live list: shared on change only", seen, ["server/t142,server/t9", ""]);
   eq("live list: a row's address in it", [emuLive("server/t142,server/t9", "server/t9"), emuLive("server/t142", "server/t1"), emuLive(null, "x")], [true, false, false]);
+}
+
+// ---- the sizer (fit.js): which moves of the shared split a dock makes ----
+// A fake split of `w` px that every copy sees; `resize` applies a step exactly (or not, for a clamp).
+function sizerRig(copies, w0, clamp = false) {
+  const R = { w: w0, asks: 0, now: 0, copies };
+  R.round = () => {
+    R.now += 1000;
+    for (const c of copies) {
+      if (c.seen !== R.w) { sizerSize(c.sz, R.w, c.seen, R.now, true); c.seen = R.w; }
+      sizerSettle(c.sz, R.w, R.now);
+      const step = sizerStep(c.sz, { w: R.w, want: c.want, hidden: false, sig: c.sig ?? "a", shown: true, now: R.now });
+      if (step) { R.asks++; if (!clamp) R.w += step.direction === "left" ? step.px : -step.px; }
+    }
+  };
+  return R;
+}
+const copy = (want, total) => ({ want, sz: Object.assign(newSizer(), { total, base: null }), seen: null });
+{ // two copies with different wants (a laptop and a desktop): they settle, no back and forth
+  const R = sizerRig([copy(700, 2000), copy(500, 1500)], 1000);
+  for (let i = 0; i < 4; i++) R.round();
+  const asks = R.asks;
+  for (let i = 0; i < 30; i++) R.round();
+  eq("two copies: no moves after they settled", [R.asks - asks, R.asks <= 3], [0, true]);
+  const R2 = sizerRig([copy(700, 2000), copy(500, 1500)], 1000);
+  for (let i = 0; i < 60; i++) R2.round();
+  eq("two copies: total moves stay few", R2.asks <= 4, true);
+}
+{ // a resize the app clamps (no size comes back): asked does not stay stuck, and the tries end
+  const R = sizerRig([copy(500, 2000)], 900, true);
+  R.round();
+  eq("clamped: asked while waiting", R.copies[0].sz.asked !== 0, true);
+  for (let i = 0; i < 20; i++) R.round();
+  eq("clamped: the tries end at 3 asks", R.asks, 3);
+  const C = sizerRig([copy(500, 2000)], 900, true);
+  C.round(); const a1 = C.asks; C.round(); const a2 = C.asks; C.round();
+  eq("clamped: waits for the answer, then asks again (not stuck)", [a1, a2, C.asks], [1, 1, 2]);
+}
+{ // an outside window resize keeping the ratio: total rescaled, no refit; a dock over its cap: one refit
+  const c = copy(700, 2000);
+  const R = sizerRig([c], 800);
+  for (let i = 0; i < 4; i++) R.round();   // opens: 800 fits within 40% of 2000 and want 700: one step to 700
+  const asks = R.asks, wBefore = R.w;
+  R.w = Math.round(wBefore * 1.25);          // the window grows
+  for (let i = 0; i < 4; i++) R.round();
+  eq("outside resize: total scaled with the dock, no ask", [c.sz.total, R.asks - asks], [Math.round(2000 * 1.25), 0]);
+  // the person drags the border so the dock is over 40%: it is accepted too (the total follows), nothing asked
+  R.w = 1200;
+  for (let i = 0; i < 4; i++) R.round();
+  eq("outside drag: accepted, no ask", R.asks - asks, 0);
+  // a dock over its cap by its own measure (a fresh split halves the pair): one step down to the cap
+  const d = copy(700, 2 * 900 + 8), S = sizerRig([d], 900);
+  S.round();
+  eq("over the cap: one refit down to min(want, 40%)", [S.asks, S.w], [1, 700]);
+}
+{ // a lone phone-layout copy never sizes: callers skip it; and a copy not showing its tab does not either
+  const c = copy(500, 2000);
+  eq("tab not shown: no step", sizerStep(c.sz, { w: 900, want: 500, hidden: false, sig: "a", shown: false, now: 1 }), null);
+  eq("cap", CAP, 0.4);
+}
+
+// ---- flush.py and flush.pl (stream.sh's NG_FLUSH picks one): bytes pass through, one delimiter after a pause ----
+const AUDB = Buffer.from([0, 0, 0, 1, 9, 0xf0]);
+function runFlush(cmd, args, pause) {
+  return new Promise((res) => {
+    const ch = spawn(cmd, args, { stdio: ["pipe", "pipe", "ignore"] });
+    const out = [];
+    ch.stdout.on("data", (b) => out.push(b));
+    ch.on("close", () => res(Buffer.concat(out)));
+    ch.stdin.write(Buffer.from([1, 2, 3]));
+    setTimeout(() => { ch.stdin.end(Buffer.from([4, 5])); }, pause);
+  });
+}
+for (const [name, cmd, args] of [["flush.py", "python3", ["-u", `${here}mods/nightglass-emu/flush.py`]], ["flush.pl", "perl", [`${here}mods/nightglass-emu/flush.pl`]]]) {
+  if (spawnSync(cmd, ["--version"]).error) { console.log("skip", name, "(no", cmd + ")"); continue; }
+  const paused = await runFlush(cmd, args, 250), steady = await runFlush(cmd, args, 0);
+  eq(`${name}: bytes through, one delimiter after the pause`, [[...paused], [...steady]], [[1, 2, 3, ...AUDB, 4, 5], [1, 2, 3, 4, 5]]);
+}
+
+// ---- stream.sh without ffmpeg: it says so in `error` and stops (no ssh loop) ----
+{
+  const bin = mkdtempSync(`${tmpdir()}/emu-bin-`), dir = mkdtempSync(`${tmpdir()}/emu-dir-`) + "/f";
+  for (const t of ["mkdir", "dirname"]) { const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim(); symlinkSync(w, `${bin}/${t}`); }
+  const r = spawnSync("/bin/sh", [`${here}mods/nightglass-emu/stream.sh`, dir, "emulator-1", "-", "/nonexistent/adb", "10x10"], { env: { PATH: bin }, timeout: 10000 });
+  eq("stream.sh: no ffmpeg: exits 3, writes the reason", [r.status, existsSync(`${dir}/error`) && rf(`${dir}/error`, "utf8").trim()], [3, "ffmpeg is not installed on this machine"]);
 }
 
 // ---- geometry ----
