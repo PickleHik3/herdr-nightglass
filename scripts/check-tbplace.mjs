@@ -1,7 +1,8 @@
 // Tests for mods/nightglass/tbplace.js (no Herdr needed): node scripts/check-tbplace.mjs
 //  - parsePlace
-//  - tbTick against a small fake app that adopts labelled terminals like the real one: park, keep, swap for left/up,
-//    the size steps, focus restored, the claim between two windows, a request nobody can place, ng.focus requests
+//  - tbTick against a small fake app: the claim between windows (and a stale one taken over once), keep beside the
+//    anchor, the swap for left/up, sizing on the shared border with a third pane present, focus restored only when
+//    unmoved, a Send back after done respected, an anchor that is gone, ng.focus requests
 import { tbTick, newTbState, parsePlace } from "../mods/nightglass/tbplace.js";
 
 let fails = 0;
@@ -18,80 +19,76 @@ eq("parsePlace no from", parsePlace("right"), null);
 eq("parsePlace size out of range", parsePlace("left,t7,1.5"), { direction: "left", from: "t7", size: null });
 
 // ---- a fake app ----
-// box/t1 is the agent, in pane box/p1 of tab box/tb1 (120 cols x 40 rows). A request terminal comes with the herdr
-// labels and is adopted at once (pane box/adopt:p:<t>, to the right of the focused pane), as the app does. terminal.park
-// drops the pane and the herdr labels; terminal.keep {place} adds a pane beside the focused one a second later, with
-// the labels. Cells: a new pane takes half; pane.resize moves the border 10 px per cell.
-function app() {
+// Tab box/tb1 is one row (axis "cols") or column (axis "rows") of panes, `order` first to last with `size` cells
+// each; box/t1 is the agent in pane box/p1. The person's focus starts in box/p9 (tab box/tb2). A request terminal has
+// only its ng.place label and no pane (nothing adopts it). terminal.keep {place} adds a pane after the focused one a
+// tick later (or `keepDelay` ticks), taking half its cells. pane.resize, as Herdr does: the pane's border on the asked
+// side if it has one (else the other), moved that way by px / 10 cells. pane.swap trades places (sizes stay put).
+function app({ axis = "cols", row = ["box/t1"] } = {}) {
   const A = {
-    terms: [{ address: "box/t1", state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } }],
-    panes: [{ pane: "box/p1", terminal: "box/t1", tab: "box/tb1" }, { pane: "box/p9", terminal: "box/t99", tab: "box/tb2" }],
-    cells: { "box/t1": { cols: 120, rows: 40 } }, order: ["box/t1"], // left to right
-    log: [], labels: [], doneSeen: [], parkLate: 0, keepFails: false, writes: [], later: [], n: 0, failLabels: false,
+    terms: row.map(a => ({ address: a, state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } })),
+    panes: [...row.map(a => ({ pane: a.replace("/t", "/p"), terminal: a, tab: "box/tb1" })), { pane: "box/p9", terminal: "box/t99", tab: "box/tb2" }, { pane: "box/p8", terminal: "box/t98", tab: "box/tb2" }],
+    order: [...row], size: Object.fromEntries(row.map(a => [a, 120 / row.length])),
+    log: [], labels: [], doneSeen: [], keepFails: false, keepDelay: 1, focusOnKeep: false, failLabels: false, hold: null, held: [], writes: [], later: [], n: 0,
   };
   const paneOf = (id) => A.panes.find(p => p.pane === id);
-  A.request = (addr, place) => {
-    A.terms.push({ address: addr, state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1", "ng.place": place } });
-    A.panes.push({ pane: `box/adopt:p:${addr.slice(4)}`, terminal: addr, tab: "box/tb1" });
-    A.cells["box/t1"].cols = 60; A.cells[addr] = { cols: 60, rows: 40 };
-    A.order.push(addr);
-  };
+  A.request = (addr, place, labels = {}) => A.terms.push({ address: addr, state: "live", labels: { "ng.place": place, ...labels } });
+  A.park = (addr) => { A.panes = A.panes.filter(p => p.terminal !== addr); A.order = A.order.filter(a => a !== addr); };
+  A.paneFor = (addr) => A.panes.find(p => p.terminal === addr)?.pane ?? null;
   A.window = (name) => {
     const W = { focus: { space: "box/sp2", tab: "box/tb2", pane: "box/p9", terminal: "box/t99" } };
     W.api = {
       terminals: () => A.terms, panes: () => A.panes, machines: () => [{ name: "box", layout: "ready" }], focused: () => W.focus,
       label: (address, kv) => new Promise((res, rej) => {
         A.labels.push(`${name} ${address} ${kv}`);
-        if (kv.endsWith(":done")) A.doneSeen.push(A.panes.some(p => p.terminal === address)); // was a pane there when done was written
-        if (A.failLabels) A.writes.push({ fail: rej }); else A.writes.push({ address, kv, res });
+        if (kv.endsWith(":done")) A.doneSeen.push(A.panes.some(p => p.terminal === address)); // a pane was there when done was written
+        if (A.failLabels) A.writes.push({ fail: rej });
+        else (A.hold === name ? A.held : A.writes).push({ address, kv, res });
       }),
-      get: async (address) => ({ address, ...A.cells[address] }),
+      get: async (address) => ({ address, cols: axis === "cols" ? A.size[address] : 80, rows: axis === "rows" ? A.size[address] : 40 }),
       run: (cmd, args) => {
-        A.log.push(`${name ? name + " " : ""}${cmd} ${JSON.stringify(args)}`);
+        A.log.push(`${name} ${cmd} ${JSON.stringify(args)}`);
         A.hook?.(cmd, args, W);
         if (cmd === "pane.focus") {
           const p = args.pane ? paneOf(args.pane) : A.panes.find(x => x.terminal === args.terminal);
           W.focus = { ...W.focus, pane: p.pane, terminal: p.terminal, tab: p.tab };
         }
-        if (cmd === "terminal.park" && !A.parkFails) {
-          const doPark = () => {
-            A.panes = A.panes.filter(p => p.terminal !== args.terminal);
-            const t = A.terms.find(x => x.address === args.terminal);
-            delete t.labels["herdr.space"]; delete t.labels["herdr.tab"];
-            A.order = A.order.filter(a => a !== args.terminal);
-          };
-          if (A.parkLate) { let n = A.parkLate; const wait = () => (--n > 0 ? A.later.push(wait) : doPark()); A.later.push(wait); } // the pane goes this many ticks later
-          else doPark();
-        }
         if (cmd === "terminal.keep" && !A.keepFails) {
-          const at = W.focus.terminal, t = A.terms.find(x => x.address === args.terminal);
-          A.later.push(() => {
-            t.labels["herdr.space"] = "sp1"; t.labels["herdr.tab"] = "tb1";
-            A.panes.push({ pane: `box/pk${A.n++}`, terminal: args.terminal, tab: "box/tb1" });
-            const i = A.order.indexOf(at);
-            A.order.splice(args.place === "right" || args.place === "down" ? i + 1 : i, 0, args.terminal);
-            A.cells[at] = { ...A.cells[at], cols: 60 }; A.cells[args.terminal] = { cols: 60, rows: 40 };
-          });
+          const at = W.focus.terminal;
+          let n = A.keepDelay;
+          const land = () => {
+            if (--n > 0) return A.later.push(land);
+            const pane = `box/pk${A.n++}`;
+            A.panes.push({ pane, terminal: args.terminal, tab: "box/tb1" });
+            A.order.splice(A.order.indexOf(at) + 1, 0, args.terminal);
+            const half = Math.floor(A.size[at] / 2);
+            A.size[args.terminal] = A.size[at] - half; A.size[at] = half;
+            if (A.focusOnKeep) W.focus = { ...W.focus, pane, terminal: args.terminal, tab: "box/tb1" };
+          };
+          A.later.push(land);
         }
         if (cmd === "pane.swap") {
           const a = A.order.indexOf(paneOf(args.pane).terminal), b = A.order.indexOf(paneOf(args.target).terminal);
           [A.order[a], A.order[b]] = [A.order[b], A.order[a]];
+          [A.size[A.order[a]], A.size[A.order[b]]] = [A.size[A.order[b]], A.size[A.order[a]]];
         }
-        if (cmd === "pane.resize") { // moves the pane's border: 10 px per cell, 120 cols in all
-          const t = paneOf(args.pane).terminal, other = A.order.find(a => a !== t);
-          const d = Math.round(args.px / 10) * (args.direction === "left" || args.direction === "up" ? 1 : -1);
-          const next = A.cells[t].cols + (A.order.indexOf(t) > A.order.indexOf(other) ? d : -d);
-          A.cells[t].cols = next; A.cells[other].cols = 120 - next;
+        if (cmd === "pane.resize") {
+          const i = A.order.indexOf(paneOf(args.pane).terminal), n = A.order.length;
+          const fwd = args.direction === "right" || args.direction === "down";
+          const b = fwd ? (i < n - 1 ? i : i - 1) : (i > 0 ? i - 1 : i); // the border between order[b] and order[b + 1]
+          const d = Math.round(args.px / 10) * (fwd ? 1 : -1);
+          A.size[A.order[b]] += d; A.size[A.order[b + 1]] -= d;
         }
       },
     };
-    W.st = newTbState(name || "win1");
+    W.st = newTbState(name);
     return W;
   };
   A.claim = (addr) => A.terms.find(t => t.address === addr)?.labels?.["ng.placed"] ?? null;
+  A.release = () => { A.writes.push(...A.held); A.held = []; A.hold = null; };
   return A;
 }
-// Ticks a second apart, every window each second, until nothing has happened for 10 s.
+// Ticks a second apart, every window each second, until nothing has happened for 10 s (and at least `min` ms).
 async function settle(A, wins, t, { min = 0, until } = {}) {
   const end = t + min;
   for (let quiet = 0; quiet < 10 || t < end; t += 1000) {
@@ -105,7 +102,7 @@ async function settle(A, wins, t, { min = 0, until } = {}) {
       if (v) term.labels[k] = v; else delete term.labels[k];
       w.res();
     }
-    const busy = A.writes.length > 0 || fire.length > 0;
+    const busy = A.writes.length > 0 || fire.length > 0 || A.later.length > 0;
     A.writes = [];
     await new Promise(r => setImmediate(r));
     const before = A.log.length + A.labels.length;
@@ -115,260 +112,234 @@ async function settle(A, wins, t, { min = 0, until } = {}) {
   return t;
 }
 const T = (l) => l.replace(/:\d+/, ":T");
+const N = (l) => l.replace(/box\/pk\d+/, "box/pkN");
+const share = (A, b, a) => A.size[b] / (A.size[a] + A.size[b]);
 
-// ---- right, no size: park, focus the agent's pane, keep right, focus back ----
+// ---- right, no size: focus the agent's pane, keep right, done once the pane is seen, focus back ----
 {
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
+  const A = app(), W = A.window("a");
   A.request("box/t2", "right,t1,");
-  await settle(A, [W], 1e12 + 20000);
-  console.log("\nright:\n  " + A.log.join("\n  "));
-  eq("right: commands", A.log, [
-    'terminal.park {"terminal":"box/t2"}',
-    'pane.focus {"pane":"box/p1"}',
-    'terminal.keep {"terminal":"box/t2","place":"right"}',
-    'pane.focus {"pane":"box/p9"}',
-  ]);
-  eq("right: claim then done", A.labels.map(T), [" box/t2 ng.placed=win1:T", " box/t2 ng.placed=win1:T:done"]);
-  eq("right: order", A.order, ["box/t1", "box/t2"]);
-  eq("right: focus restored", W.focus.pane, "box/p9");
+  await settle(A, [W], 1000);
+  eq("right: commands", A.log, ['a pane.focus {"pane":"box/p1"}', 'a terminal.keep {"terminal":"box/t2","place":"right"}', 'a pane.focus {"pane":"box/p9"}']);
+  eq("right: claim then done, done with a pane", [A.labels.map(T), A.doneSeen], [["a box/t2 ng.placed=a:T", "a box/t2 ng.placed=a:T:done"], [true]]);
+  eq("right: order, focus restored", [A.order, W.focus.pane], [["box/t1", "box/t2"], "box/p9"]);
 }
 
-// ---- left with size 0.25: keep right, swap, then resize steps until about 25% ----
+// ---- the anchor already focused: nothing to give back ----
 {
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "left,t1,0.25");
-  await settle(A, [W], 1e12 + 20000);
-  console.log("\nleft 0.25:\n  " + A.log.join("\n  "));
-  eq("left: park, focus, keep right, swap", A.log.slice(0, 4).map(l => l.replace(/box\/pk\d+/, "box/pkN")), [
-    'terminal.park {"terminal":"box/t2"}',
-    'pane.focus {"pane":"box/p1"}',
-    'terminal.keep {"terminal":"box/t2","place":"right"}',
-    'pane.swap {"pane":"box/pkN","target":"box/p1"}',
-  ]);
-  eq("left: new pane is first", A.order, ["box/t2", "box/t1"]);
-  eq("left: grown from the right border (shrinks here)", A.log.filter(l => l.startsWith("pane.resize")).every(l => l.includes('"direction":"left"')), true);
-  const c = A.cells["box/t2"].cols / 120;
-  eq("left: about 25% of the width", Math.abs(c - 0.25) <= 0.04, true);
-  eq("left: focus restored last", A.log.at(-1), 'pane.focus {"pane":"box/p9"}');
-}
-
-// ---- down and up ----
-{
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
+  const A = app(), W = A.window("a");
+  W.focus = { space: "box/sp1", tab: "box/tb1", pane: "box/p1", terminal: "box/t1" };
   A.request("box/t2", "down,t1,");
-  A.request("box/t3", "up,t1,");
-  await settle(A, [W], 1e12 + 20000);
-  eq("down and up: keeps", A.log.filter(l => l.startsWith("terminal.keep")), [
-    'terminal.keep {"terminal":"box/t2","place":"down"}', 'terminal.keep {"terminal":"box/t3","place":"down"}']);
-  eq("up swaps", A.log.filter(l => l.startsWith("pane.swap")).length, 1);
+  await settle(A, [W], 1000);
+  eq("anchor focused: only the keep", A.log, ['a terminal.keep {"terminal":"box/t2","place":"down"}']);
 }
 
-// ---- two windows race: one places ----
+// ---- left with size 0.25, a third pane on the far side of the anchor: keep right, swap, shrink on the shared border ----
 {
-  const A = app(), W1 = A.window("a"), W2 = A.window("b");
-  await settle(A, [W1, W2], 1e12);
-  A.request("box/t2", "right,t1,");
-  await settle(A, [W1, W2], 1e12 + 20000);
+  const A = app({ row: ["box/t5", "box/t1"] }), W = A.window("a");
+  A.request("box/t2", "left,t1,0.25");
+  await settle(A, [W], 1000);
+  eq("left: focus, keep right, focus back, swap", A.log.slice(0, 4).map(N), ['a pane.focus {"pane":"box/p1"}', 'a terminal.keep {"terminal":"box/t2","place":"right"}', 'a pane.focus {"pane":"box/p9"}', 'a pane.swap {"pane":"box/pkN","target":"box/p1"}']);
+  eq("left: browser before the anchor", A.order, ["box/t5", "box/t2", "box/t1"]);
+  eq("left: the third pane keeps its width", A.size["box/t5"], 60);
+  eq("left: about 25% of the pair", Math.abs(share(A, "box/t2", "box/t1") - 0.25) <= 0.04, true);
+  eq("left: every resize moves the anchor's left border left", A.log.filter(l => l.includes("pane.resize")).every(l => l.includes('"pane":"box/p1","direction":"left"')), true);
+}
+
+// ---- right, a third pane after the anchor: the browser lands between them; grow and shrink on the shared border ----
+for (const [size, dirn, who] of [[0.7, "left", "box/pk0"], [0.3, "right", "box/p1"]]) {
+  const A = app({ row: ["box/t1", "box/t5"] }), W = A.window("a");
+  A.request("box/t2", `right,t1,${size}`);
+  await settle(A, [W], 1000);
+  eq(`right ${size}: order, third pane keeps its width`, [A.order, A.size["box/t5"]], [["box/t1", "box/t2", "box/t5"], 60]);
+  eq(`right ${size}: about ${size * 100}% of the pair`, Math.abs(share(A, "box/t2", "box/t1") - size) <= 0.04, true);
+  const rs = A.log.filter(l => l.includes("pane.resize"));
+  eq(`right ${size}: resizes ${who} ${dirn}`, rs.length > 0 && rs.every(l => l.includes(`"pane":"${who}","direction":"${dirn}"`)), true);
+}
+
+// ---- down and up: keep down; up swaps ----
+{
+  const A = app({ axis: "rows" }), W = A.window("a");
+  A.request("box/t2", "down,t1,0.3");
+  let t = await settle(A, [W], 1000);
+  eq("down 0.3: about 30%", Math.abs(share(A, "box/t2", "box/t1") - 0.3) <= 0.04, true);
+  A.request("box/t3", "up,t1,");
+  await settle(A, [W], t);
+  eq("down and up: keeps", A.log.filter(l => l.includes("terminal.keep")), ['a terminal.keep {"terminal":"box/t2","place":"down"}', 'a terminal.keep {"terminal":"box/t3","place":"down"}']);
+  eq("up swaps once, browser above the anchor", [A.log.filter(l => l.includes("pane.swap")).length, A.order.indexOf("box/t3") < A.order.indexOf("box/t1")], [1, true]);
+}
+
+// ---- two windows race: one claim wins, one placement ----
+{
+  const A = app(), a = A.window("a"), b = A.window("b");
+  A.request("box/t2", "left,t1,0.3");
+  await settle(A, [a, b], 1000);
   eq("race: one keep", A.log.filter(l => l.includes("terminal.keep")).length, 1);
   eq("race: one done", A.labels.filter(l => l.endsWith(":done")).length, 1);
 }
 
-// ---- nobody can place it: `from` is not in a pane; the terminal is left alone ----
+// ---- a second claim lands after the first window placed: the first stops (no swap, size or focus back) ----
 {
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "right,t77,");
-  await settle(A, [W], 1e12 + 20000);
-  eq("no from pane: nothing runs", [A.log, A.labels], [[], []]);
+  const A = app(), a = A.window("a"), b = A.window("b");
+  A.request("box/t2", "left,t1,0.3");
+  A.keepDelay = 3;
+  A.hold = "b"; // b sees no claim at the same tick as a, but its write lands late
+  let t = await settle(A, [a, b], 1000, { until: () => A.log.some(l => l.startsWith("a terminal.keep")) });
+  A.release();
+  await settle(A, [a, b], t);
+  eq("late second claim: after its keep a only gives its focus back (no swap, no size)", A.log.filter(l => l.startsWith("a ")).map(l => l.split(" ")[1]), ["pane.focus", "terminal.keep", "pane.focus"]);
+  eq("late second claim: b swaps and sizes once", [A.log.filter(l => l.startsWith("b pane.swap")).length, A.log.some(l => l.startsWith("b pane.resize"))], [1, true]);
+  eq("late second claim: done once, by b", A.labels.filter(l => l.endsWith(":done")).map(l => l[0]), ["b"]);
 }
 
-// ---- a failed label write: no placement, retried later ----
-{
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.failLabels = true;
-  A.request("box/t2", "right,t1,");
-  let t = await settle(A, [W], 1e12 + 20000);
-  eq("failed write: nothing placed", A.log, []);
-  A.failLabels = false;
-  A.labels.length = 0;
-  await settle(A, [W], t + 40000);
-  eq("later retry places it", A.log.filter(l => l.includes("terminal.keep")).length, 1);
-}
-
-// ---- ng.focus: focus the pane, clear the label; a label that was there at start is ignored ----
-{
-  const A = app();
-  A.terms.push({ address: "box/t5", state: "live", labels: { "herdr.tab": "tb1", "ng.focus": "111" } });
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  const W = A.window("");
-  await settle(A, [W], 1e12);
-  eq("old focus label: ignored", A.log, []);
-  A.terms.find(t => t.address === "box/t5").labels["ng.focus"] = "222";
-  await settle(A, [W], 1e12 + 20000);
-  eq("focus request: pane.focus {terminal}, label cleared", [A.log, A.labels, A.terms.find(t => t.address === "box/t5").labels["ng.focus"] ?? null],
-    [['pane.focus {"terminal":"box/t5"}'], [" box/t5 ng.focus="], null]);
-}
-
-// ---- the agent's pane closes after the park: the browser gets a tab of its own before the request is done ----
-{
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "right,t1,");
-  A.hook = (cmd) => { if (cmd === "terminal.park") A.panes = A.panes.filter(p => p.pane !== "box/p1"); };
-  await settle(A, [W], 1e12 + 20000);
-  eq("anchor closes after park: fallback tab", A.log.filter(l => l.startsWith("terminal.keep")), ['terminal.keep {"terminal":"box/t2","place":"tab"}']);
-  eq("anchor closes after park: browser has a pane, then done", [A.panes.some(p => p.terminal === "box/t2"), A.labels.at(-1).endsWith(":done")], [true, true]);
-}
-
-// ---- the owner window goes away after the park: a later window recovers the stale claim ----
-{
-  const A = app(), W1 = A.window("a"), W2 = A.window("b");
-  await settle(A, [W1], 1e12);
-  A.request("box/t2", "right,t1,");
-  const t = await settle(A, [W1], 1e12 + 20000, { until: () => A.log.some(l => l.includes("terminal.park")) });
-  eq("owner restarts: parked by the first window", A.log.length, 1);
-  await settle(A, [W2], t + 1000, { min: 90000 });
-  eq("owner restarts: new window took over once and placed it", [A.labels.filter(l => /ng\.placed=b:\d+$/.test(l)).length, A.panes.some(p => p.terminal === "box/t2"), A.log.filter(l => l.startsWith("b terminal.keep")).length], [1, true, 1]);
-  eq("owner restarts: ends done", A.claim("box/t2").endsWith(":done"), true);
-}
-
-// ---- a second claim lands after the first window confirmed: the first stops before any command ----
+// ---- a stale first claim (its window is gone): taken over once with :2 and placed; a stale :2 is left alone ----
 {
   const A = app(), W = A.window("a");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "right,t1,");
-  const t = await settle(A, [W], 1e12 + 20000, { until: () => W.st.pending });
-  A.terms.find(x => x.address === "box/t2").labels["ng.placed"] = "b:1";
-  await settle(A, [W], t + 1000);
-  eq("second claim after confirmation: no placement command", A.log, []);
+  A.request("box/t2", "right,t1,", { "ng.placed": "ghost:5" });
+  A.request("box/t3", "right,t1,", { "ng.placed": "ghost:5:2" });
+  await settle(A, [W], 1000, { min: 60000 });
+  eq("stale claim: taken over once", A.labels.filter(l => l.includes("box/t2")).map(T), ["a box/t2 ng.placed=a:T:2", "a box/t2 ng.placed=a:T:done"]);
+  eq("stale claim: placed", A.order, ["box/t1", "box/t2"]);
+  eq("stale :2 claim: never taken over", [A.labels.filter(l => l.includes("box/t3")), A.paneFor("box/t3")], [[], null]);
 }
 
-// ---- the park does not take: the adopted pane stays and nothing is swapped or resized ----
+// ---- the keep fails: focus back, claim stays; a window tries once more after STALE_MS (:2), then never again ----
 {
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.parkFails = true;
-  A.request("box/t2", "left,t1,0.25");
-  await settle(A, [W], 1e12 + 20000);
-  eq("park fails: only the park, layout intact", [A.log, A.order, A.claim("box/t2").endsWith(":done")], [['terminal.park {"terminal":"box/t2"}'], ["box/t1", "box/t2"], true]);
-}
-
-// ---- focus requests: the pane arrives after the label; a fresh one at startup counts ----
-{
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": "1000000010000" } });
-  for (let t = 1e12 + 20000; t < 1e12 + 25000; t += 1000) { tbTick(W.st, W.api, t); await new Promise(r => setImmediate(r)); }
-  eq("pane arrives after focus label: nothing yet", A.log, []);
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  await settle(A, [W], 1e12 + 26000);
-  eq("pane arrives after focus label: focused once, label cleared", [A.log, A.labels], [['pane.focus {"terminal":"box/t5"}'], [" box/t5 ng.focus="]]);
-}
-{
-  const A = app();
-  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": "1000000000500" } });
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  const W = A.window("");
-  await settle(A, [W], 1e12);
-  eq("fresh focus on startup: focused, label cleared", [A.log, A.labels], [['pane.focus {"terminal":"box/t5"}'], [" box/t5 ng.focus="]]);
-}
-
-// ---- the person switches panes during a sized placement: their pane keeps focus ----
-{
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  A.hook = (cmd, args, w) => { if (cmd === "pane.resize") w.focus = { ...w.focus, pane: "box/p5", terminal: "box/t5" }; };
-  A.request("box/t2", "right,t1,0.25");
-  await settle(A, [W], 1e12 + 20000);
-  eq("user switches panes during resize: focus left alone", [W.focus.pane, A.log.filter(l => l.includes("pane.focus")).length], ["box/p5", 1]);
-}
-
-// ---- the invariant: a live ng.place terminal ends up with a pane; done only after a pane was seen ----
-{ // stale park with a closed anchor: the owner window is gone, the agent's pane closes, a new window opens a tab
-  const A = app(), W1 = A.window("a"), W2 = A.window("b");
-  await settle(A, [W1], 1e12);
-  A.request("box/t2", "right,t1,");
-  const t = await settle(A, [W1], 1e12 + 20000, { until: () => A.log.some(l => l.includes("terminal.park")) });
-  A.panes = A.panes.filter(p => p.pane !== "box/p1");
-  await settle(A, [W2], t + 1000, { min: 90000 });
-  eq("stale park with closed anchor: b opens a tab", A.log.filter(l => l.startsWith("b terminal.keep")), ['b terminal.keep {"terminal":"box/t2","place":"tab"}']);
-  eq("stale park with closed anchor: pane, then done", [A.panes.some(p => p.terminal === "box/t2"), A.claim("box/t2").endsWith(":done"), A.doneSeen], [true, true, [true]]);
-}
-{ // both keeps fail (layout outage), then the layout recovers: still eligible, ends with a pane
-  const A = app(), W = A.window("a");
-  await settle(A, [W], 1e12);
+  const A = app(), a = A.window("a"), b = A.window("b");
   A.keepFails = true;
   A.request("box/t2", "right,t1,");
-  let t = await settle(A, [W], 1e12 + 20000, { min: 40000 });
-  eq("both keeps fail: no done while the browser has no pane", [A.panes.some(p => p.terminal === "box/t2"), A.labels.some(l => l.endsWith(":done"))], [false, false]);
-  A.keepFails = false;
-  await settle(A, [W], t + 1000, { min: 120000 });
-  eq("layout recovers: pane, then done", [A.panes.some(p => p.terminal === "box/t2"), A.claim("box/t2").endsWith(":done"), A.doneSeen], [true, true, [true]]);
-}
-{ // a live ng.place terminal whose anchor is gone and nobody owns: a tab, in any window
-  const A = app(), W = A.window("a");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "right,t77,");
-  A.panes = A.panes.filter(p => p.terminal !== "box/t2");
-  A.terms.find(x => x.address === "box/t2").labels["ng.placed"] = "gone:1";
-  await settle(A, [W], 1e12 + 1000, { min: 90000 });
-  eq("no anchor, no owner: a tab", [A.log.filter(l => l.includes("terminal.keep")), A.panes.some(p => p.terminal === "box/t2"), A.doneSeen], [["a terminal.keep {\"terminal\":\"box/t2\",\"place\":\"tab\"}"], true, [true]]);
-}
-{ // the person selects another pane while the park is pending: placement ends on their selection
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  A.hook = (cmd, args, w) => { if (cmd === "terminal.park") w.focus = { ...w.focus, pane: "box/p5", terminal: "box/t5" }; };
-  A.request("box/t2", "right,t1,");
-  await settle(A, [W], 1e12 + 20000);
-  eq("user switches while park is pending: ends on their pane", W.focus.pane, "box/p5");
-}
-{ // an empty first snapshot (the core is still connecting) must not make an old focus label count as fresh
-  const A = app(), W = A.window("");
-  const real = A.terms;
-  A.terms = [];
-  tbTick(W.st, W.api, 1e12);
-  A.terms = [...real, { address: "box/t5", state: "live", labels: { "ng.focus": "111" } }];
-  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  await settle(A, [W], 1e12 + 1000);
-  eq("stale focus after an empty startup snapshot: ignored", A.log, []);
+  await settle(A, [a, b], 1000, { min: 120000 });
+  eq("keep fails: two tries in all, no done", [A.log.filter(l => l.includes("terminal.keep")).length, A.labels.some(l => l.endsWith(":done"))], [2, false]);
+  eq("keep fails: the second is a takeover", /:2$/.test(A.claim("box/t2")), true);
+  eq("keep fails: focus back each time", [a.focus.pane, b.focus.pane], ["box/p9", "box/p9"]);
 }
 
-{ // park completes after WAIT_MS: the request was marked done with the adopted pane still there, then the pane goes
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.parkLate = 14;
+// ---- Send back after done: the person's park stays ----
+{
+  const A = app(), W = A.window("a");
   A.request("box/t2", "right,t1,");
-  await settle(A, [W], 1e12 + 20000, { min: 60000 });
-  eq("park completes after timeout: the browser gets a replacement pane", [A.panes.some(p => p.terminal === "box/t2"), A.log.filter(l => l.includes("terminal.keep"))], [true, ['terminal.keep {"terminal":"box/t2","place":"tab"}']]);
-  eq("park completes after timeout: done only with a pane", [A.claim("box/t2").endsWith(":done"), A.doneSeen.every(x => x)], [true, true]);
+  let t = await settle(A, [W], 1000);
+  const n = A.log.length;
+  A.park("box/t2");
+  await settle(A, [W, A.window("b")], t, { min: 60000 });
+  eq("Send back after done: nothing runs again", [A.log.length - n, A.paneFor("box/t2"), A.claim("box/t2").endsWith(":done")], [0, null, true]);
 }
-{ // a new focus request lands before the clear for the old one: the new one still focuses
-  const A = app();
-  A.terms.push({ address: "box/t5", state: "live", labels: { "herdr.tab": "tb1" } });
+
+// ---- the person kept it themselves (pane, no claim): marked done once; a later Send back stays ----
+{
+  const A = app(), W = A.window("a");
+  A.request("box/t2", "right,t1,");
+  A.panes.push({ pane: "box/px", terminal: "box/t2", tab: "box/tb3" });
+  let t = await settle(A, [W], 1000);
+  A.park("box/t2");
+  await settle(A, [W], t, { min: 60000 });
+  eq("kept by the person: done, no command, stays parked", [A.labels.map(T), A.log, A.paneFor("box/t2")], [["a box/t2 ng.placed=a:T:done"], [], null]);
+}
+
+// ---- the anchor is gone (agent closed): nobody claims, nothing opens; the browser stays in the background ----
+{
+  const A = app(), W = A.window("a");
+  A.request("box/t2", "right,t404,");
+  await settle(A, [W], 1000, { min: 60000 });
+  eq("anchor missing: nothing runs, no claim", [A.log, A.labels], [[], []]);
+}
+{ // the anchor closes between claim and confirmation: no keep; the claim is left to go stale with nothing to place beside
+  const A = app(), W = A.window("a");
+  A.request("box/t2", "right,t1,");
+  let t = await settle(A, [W], 1000, { until: () => A.labels.length >= 1 });
+  A.panes = A.panes.filter(p => p.terminal !== "box/t1");
+  await settle(A, [W], t, { min: 60000 });
+  eq("anchor closes before the keep: no command", A.log, []);
+}
+
+// ---- focus: the person moves it while the keep is pending; Herdr's keep then focuses the browser: no restore ----
+{
+  const A = app(), W = A.window("a");
+  A.keepDelay = 3; A.focusOnKeep = true;
+  A.request("box/t2", "right,t1,");
+  const t = await settle(A, [W], 1000, { until: () => A.log.some(l => l.includes("terminal.keep")) });
+  W.focus = { ...W.focus, pane: "box/p8", terminal: "box/t98", tab: "box/tb2" };
+  await settle(A, [W], t);
+  eq("user switches during keep: no focus back", A.log.filter(l => l.includes("pane.focus")), ['a pane.focus {"pane":"box/p1"}']);
+}
+{ // the person moves focus after the pane showed (during the size steps): left alone
+  const A = app(), W = A.window("a");
+  A.request("box/t2", "right,t1,0.3");
+  A.hook = (cmd, args, w) => { if (cmd === "pane.resize") w.focus = { ...w.focus, pane: "box/p8", terminal: "box/t98" }; };
+  await settle(A, [W], 1000);
+  eq("user switches during resize: their pane keeps focus", [W.focus.pane, A.log.filter(l => l.includes("pane.focus")).length], ["box/p8", 2]);
+}
+{ // keep focuses the browser and nobody else moved focus: focus back to the person's pane
+  const A = app(), W = A.window("a");
+  A.focusOnKeep = true;
+  A.request("box/t2", "right,t1,");
+  await settle(A, [W], 1000);
+  eq("keep focuses the browser: focus back", W.focus.pane, "box/p9");
+}
+
+// ---- sizing stops when anchor and browser no longer share a tab ----
+{
+  const A = app(), W = A.window("a");
+  A.request("box/t2", "right,t1,0.3");
+  let t = await settle(A, [W], 1000, { until: () => A.labels.some(l => l.endsWith(":done")) });
+  A.panes.find(p => p.terminal === "box/t1").tab = "box/tb7";
+  await settle(A, [W], t);
+  eq("anchor changes tabs before sizing: no resize", A.log.filter(l => l.includes("pane.resize")), []);
+}
+
+// ---- a failed label write: nothing placed, retried later ----
+{
+  const A = app(), W = A.window("a");
+  A.failLabels = true;
+  A.request("box/t2", "right,t1,");
+  let t = await settle(A, [W], 1000);
+  eq("failed write: nothing placed", A.log, []);
+  A.failLabels = false;
+  await settle(A, [W], t, { min: 40000 });
+  eq("failed write: a later retry places it", A.log.filter(l => l.includes("terminal.keep")).length, 1);
+}
+
+// ---- ng.focus: each value once per window, the label left as it is ----
+{
+  const A = app(), W = A.window("a");
+  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": "1000" } });
   A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
-  const W = A.window("");
-  await settle(A, [W], 1e12);
-  const lab = A.terms.find(t => t.address === "box/t5").labels;
-  lab["ng.focus"] = "1000000020000";
-  tbTick(W.st, W.api, 1e12 + 20000);
-  lab["ng.focus"] = "1000000020500"; // the newer value is in before the old acknowledgement
-  await settle(A, [W], 1e12 + 21000);
-  eq("new focus request overtakes old clear: focused twice, label cleared at the end", [A.log.filter(l => l.startsWith("pane.focus")).length, lab["ng.focus"] ?? null], [2, null]);
+  let t = await settle(A, [W], 100000);
+  eq("old focus label at start: ignored", A.log, []);
+  A.terms.find(x => x.address === "box/t5").labels["ng.focus"] = String(t);
+  t = await settle(A, [W], t);
+  eq("new value: focused once, no label write", [A.log, A.labels], [['a pane.focus {"terminal":"box/t5"}'], []]);
+  A.terms.find(x => x.address === "box/t5").labels["ng.focus"] = String(t + 1);
+  await settle(A, [W], t);
+  eq("next value: focused again", A.log.length, 2);
 }
-{ // the anchor moves to another tab during the size probe: no resize
-  const A = app(), W = A.window("");
-  await settle(A, [W], 1e12);
-  A.request("box/t2", "right,t1,0.25");
-  const t = await settle(A, [W], 1e12 + 20000, { until: () => W.st.pending?.probe });
-  A.panes.find(p => p.pane === "box/p1").tab = "box/tb2";
-  await settle(A, [W], t + 1000);
-  eq("anchor changes tabs during size probe: no resize", A.log.filter(l => l.startsWith("pane.resize")), []);
+{ // the pane arrives after the label: focused once it shows
+  const A = app(), W = A.window("a");
+  let t = await settle(A, [W], 100000);
+  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": String(t) } });
+  t = await settle(A, [W], t, { min: 3000 });
+  eq("pane arrives after focus label: nothing yet", A.log, []);
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  await settle(A, [W], t);
+  eq("pane arrives after focus label: focused once", A.log, ['a pane.focus {"terminal":"box/t5"}']);
+}
+{ // a value set moments before this window started still counts; two windows act once each
+  const A = app(), a = A.window("a"), b = A.window("b");
+  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": "98000" } });
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  await settle(A, [a, b], 100000);
+  eq("fresh focus on startup: focused once per window", A.log, ['a pane.focus {"terminal":"box/t5"}', 'b pane.focus {"terminal":"box/t5"}']);
+}
+{ // an empty first snapshot (the core still connecting) does not make an old label count as new
+  const A = app(), W = A.window("a");
+  const terms = A.terms;
+  A.terms = [];
+  tbTick(W.st, W.api, 100000);
+  A.terms = terms;
+  A.terms.push({ address: "box/t5", state: "live", labels: { "ng.focus": "1000" } });
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  await settle(A, [W], 101000);
+  eq("stale focus after an empty startup snapshot: ignored", A.log, []);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
