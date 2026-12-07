@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -88,15 +88,26 @@ export default class EmuDock extends View {
     const now = Date.now();
     if (this.idle()) { for (const d of this.devs.values()) this.stopStream(d); }
     else for (const d of this.devs.values()) {
-      if (d.streaming) {
-        // A stream that died (stream.sh exited, or the machine slept): no frame file for 10 s. Stop it for good (kills
-        // what is left) so the next tick starts a new one.
-        if (now - Math.max(d.startedAt, d.okAt) > 10000) this.stopStream(d);
-      } else if (d.booted && !d.stopping && (!d.err || now - d.errAt > 60000)) this.startStream(d);
+      const due = streamDue(d, now); // see fit.js: dead streams stop, then start again
+      if (due === "stop") this.stopStream(d);
+      else if (due === "start") this.startStream(d);
+      else if (d.streaming) this.readHb(d, cx);
     }
     if (onPhone() || !this.size || !this.tabShown()) return;
     if (sizerSettle(this.sizer, this.size.w, now)) { if (this.sizer.total != null) this.save("total", this.sizer.total); cx.notify(); }
     this.fit(cx);
+  }
+
+  // stream.sh's heartbeat (its `hb` file changes every second while it runs): progress even on a still screen.
+  readHb(d, cx) {
+    if (d.hbBusy) return;
+    d.hbBusy = true;
+    cx.spawn(async () => {
+      let v = null;
+      try { v = (await readFile(`${this.dir(d)}/hb`, "utf8")).trim(); } catch { v = null; }
+      d.hbBusy = false;
+      if (v && v !== d.hb) { d.hb = v; d.progressAt = Date.now(); }
+    });
   }
 
   // ---- per props: localStorage is shared by copies with the same mod and props ----
@@ -148,7 +159,7 @@ export default class EmuDock extends View {
     const cfg = SLOTS[lease.slot];
     this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
-      streaming: false, stopping: null, startedAt: 0, okAt: 0, err: null, errAt: 0, frame: null, ticks: [], reading: false, infoBusy: false });
+      streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, ticks: [], reading: false, infoBusy: false });
     this.order.push(lease.slot);
   }
   dropDev(slot) {
@@ -213,12 +224,14 @@ export default class EmuDock extends View {
     d.streamRot = d.rot;
     d.streaming = true;
     d.startedAt = Date.now();
-    d.okAt = 0;
+    d.progressAt = 0;
+    d.hb = null;
     d.err = null;
     d.frame = null;
     d.ticks = [];
     H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`], { timeout: 10000 })
-      .catch(() => { d.streaming = false; });
+      .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
+      .catch(() => { d.streaming = false; d.err = "Could not start the stream (needs Linux: setsid, GNU stat)"; d.errAt = Date.now(); });
   }
   // Kills the stream's process group by its `pid` file. A stream started a moment ago may not have written it yet:
   // wait for it (up to 3 s). Until it is done `stopping` blocks a new start, so there are never two per device.
@@ -247,10 +260,10 @@ export default class EmuDock extends View {
           try { err = (await readFile(`${this.dir(d)}/error`, "utf8")).trim() || null; } catch { err = null; }
         }
         d.reading = false;
-        if (n) d.okAt = Date.now();
         if (err && d.streaming) { d.err = err; d.errAt = Date.now(); d.frame = null; d.streaming = false; cx.notify(); return; }
         if (n && n !== d.frame) {
           d.frame = n;
+          d.progressAt = Date.now();
           const now = Date.now();
           d.ticks.push(now);
           while (d.ticks.length && now - d.ticks[0] > 2000) d.ticks.shift();
