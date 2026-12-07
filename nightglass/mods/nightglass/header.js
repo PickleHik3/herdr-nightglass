@@ -184,9 +184,9 @@ export function usageParts(view) {
     const g = groups.find(x => x.tool === tool) ?? (groups.push({ tool, rows: [] }), groups[groups.length - 1]);
     g.rows.push(r);
   }
-  // One well per tool, 34 high: its name at the left, its rings at the right (22 px, 6 apart), as the design's widgets.
+  // One well per tool, 34 high: its icon at the left, its rings at the right (22 px, 6 apart), as the design's widgets.
   // Laid out by flex alone (a measured width can disagree with the laid-out one under zoom, which clipped the last
-  // well): a tool with one account gets a well just wide enough for its label and ring; tools with several share
+  // well): a tool with one account gets a well just wide enough for its icon and ring; tools with several share
   // the rest.
   const RING = 22, GAP = 6;
   const fit = groups.every(g => g.rows.length === 1) ? [] : groups.filter(g => g.rows.length === 1);
@@ -198,7 +198,7 @@ export function usageParts(view) {
       .when(fit.includes(g), el => el.flex_none())
       .when(!fit.includes(g), el => el.flex_1().min_w(0))
       .hover(s => s.bg(C.raised))
-      .child(div().flex_none().text_size(11).text_color(C.muted).child(g.tool === "codex" ? "Codex" : "Claude"))
+      .child(toolIcon(g.tool, RING))
       .when(!fit.includes(g), el => el.child(div().flex_1().min_w(0).h(1)))
       .child(h_flex().flex_none().gap(GAP).items_center().children(g.rows.map(ringOf)))));
   if (!openState) return { head, panel: null };
