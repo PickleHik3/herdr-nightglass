@@ -474,7 +474,8 @@ const waitingCount = (snap) => snap.rows.filter(r => r.agent && r.kind === "wait
 // The Board toggle: its icon and the waiting count (a tooltip says the rest).
 function boardBtn(snap, w, h) {
   const on = boardShown(), n = waitingCount(snap);
-  return h_flex().id("tn-board-pill").w(n && w > 30 ? w + 14 : w).h(h).flex_none().gap(5).justify_center().items_center().rounded(h === 30 ? 15 : 9)
+  // With a count it grows to fit it (min_w keeps the icon-only size): the badge never spills out of the button.
+  return h_flex().id("tn-board-pill").min_w(w).when(n > 0, el => el.px(7)).when(!n, el => el.w(w)).h(h).flex_none().gap(5).justify_center().items_center().rounded(h === 30 ? 15 : 9)
     .bg(on ? C.raised : CLEAR).when(on, el => el.shadow_md())
     .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(on ? "Back to the terminals" : "Every agent on one board")
     .on_mouse_down("left", stop)
