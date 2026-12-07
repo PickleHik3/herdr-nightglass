@@ -37,8 +37,15 @@ rec() {
     ssh -o BatchMode=yes -o ConnectTimeout=5 "$via" "$adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 -" </dev/null
   fi
 }
-# flush.py ends each frame as soon as it has arrived (see there); without python3 a frame shows when the next one comes.
-if command -v python3 >/dev/null 2>&1; then flush() { python3 -u "$here/flush.py"; }; else flush() { cat; }; fi
+# flush.py (or flush.pl) ends each frame as soon as it has arrived (see there); with neither python3 nor perl, the last
+# frame of a screen change shows only when the next change starts. NG_FLUSH=python3|perl|cat picks one (for tests).
+fl=${NG_FLUSH:-}
+[ -n "$fl" ] || for fl in python3 perl cat; do command -v "$fl" >/dev/null 2>&1 && break; done
+case $fl in
+  python3) flush() { python3 -u "$here/flush.py"; } ;;
+  perl) flush() { perl "$here/flush.pl"; } ;;
+  *) flush() { cat; } ;;
+esac
 # Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
 ( while :; do rec; sleep 0.5; done ) 2>/dev/null | flush |
   ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
