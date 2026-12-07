@@ -189,13 +189,14 @@ function sectionTitle(view, m) {
   const mono = (s, c) => div().flex_none().font_family(MONO).text_size(11).text_color(c ?? C.muted).child(s);
   const n = m.count;
   return h_flex().w_full().h(20).flex_none().gap(8).px(4).items_center()
-    .child(div().flex_none().max_w(120).truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
-    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(metaText(view, m)))
+    .child(div().flex_none().max_w(140).truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
+    .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.muted).child(metaText(view, m)))
     .when(m.offline, el => el.child(mono("offline", C.amber)))
     .when(!m.offline && !m.total, el => el.child(mono("no terminals")))
     .when(!m.offline && m.total > 0, el => el.child(h_flex().flex_none().gap(4).items_center()
-      .when(n.waiting > 0, e => e.child(mono(`${n.waiting} waiting`, C.red)).child(mono("·")))
-      .child(mono(String(n.working), C.green)).child(mono("working ·")).child(mono(String(n.idle))).child(mono("idle"))));
+      .when(n.waiting > 0, e => e.child(mono(String(n.waiting), C.red)).child(mono("·")))
+      .child(mono(String(n.working), C.green)).child(mono("·")).child(mono(String(n.idle)))
+      .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.idle} idle`)));
 }
 
 const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none().px(12).gap(8).items_center().rounded(9)
@@ -244,7 +245,7 @@ function statsBlock(view, m, head) {
   const st = view.stats?.[m.key];
   const data = st?.data;
   const bar = (label, pct, text) => h_flex().w_full().h(16).flex_none().gap(10).items_center()
-    .child(div().w(38).flex_none().text_size(11).text_color(C.muted).child(label))
+    .child(div().w(56).flex_none().whitespace_nowrap().overflow_hidden().text_size(11).text_color(C.muted).child(label)) // wide enough for "Memory" at zoom, never wraps
     .child(div().flex_1().min_w(0).h(4).rounded(2).bg(C.well).overflow_hidden()
       .child(div().h(4).rounded(2).w(`${Math.max(2, Math.min(100, pct))}%`).bg(level(pct, C.fg))))
     // A fixed text column, so every bar gets exactly the same length.
