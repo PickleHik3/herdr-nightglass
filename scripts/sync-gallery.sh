@@ -21,6 +21,7 @@ build() {
   local m
   for m in "$@"; do
     cp -r "mods/$m" "$want/mods/$m"
+    rm -rf "$want/mods/$m/.frames"
     rm -f "$want/mods/$m/gpui-kit.d.ts" "$want/mods/$m/jsconfig.json"
   done
   cp themes/nightglass*.json "$want/themes/"

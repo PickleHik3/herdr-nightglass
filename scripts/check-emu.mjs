@@ -2,11 +2,12 @@
 //  - leases.js: parsing the lease files, which are live, the agent's address; its two copies are byte-identical
 //  - emu.js: the launcher against a small fake app: one split per agent, two windows racing, a dock already there,
 //    no pane, a dock the person closed, a new lease, a stale claim, a failed label write
-//  - fit.js: the dock's widths and the resize steps
+//    a busy window, a layout that is not ready, a pane that never appears, focus with no pane, a throwing split
+//  - fit.js: the dock's widths and the resize steps, when it closes itself, the 40% total after a resize
 import { readFileSync } from "node:fs";
 import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
-import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL } from "../mods/nightglass-emu/fit.js";
+import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, LABEL } from "../mods/nightglass/emu.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, rescaleTotal } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -23,9 +24,13 @@ const leaseText = (rows, now = 1000) => `now=${now}\n` + rows.map(([slot, f]) =>
   `@lease ${slot}\nowner=abc\npurpose=${f.purpose ?? "test"}\nexpires=${f.expires}\nstarted_emu=0\nsince=${f.since}\n${f.terminal ? `terminal=${f.terminal}\n` : ""}token=x\n`).join("");
 const p = parseLeases(leaseText([["office", { expires: 2000, since: 900, terminal: "t142" }], ["emu", { expires: 999, since: 10, terminal: "t7" }],
   ["pong", { expires: 2000, since: 5, terminal: "t9" }], ["emu2", { expires: 2000, since: 5 }]]));
-eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, terminal: "t142" }]);
+const coreText = (core) => `now=1000\n@lease emu\nexpires=2000\nsince=1\nterminal=t7\n${core === undefined ? "" : `terminal_core=${core}\n`}`;
+eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, terminal: "t142", core: null }]);
 eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["office"]);
 eq("live: judged on the lease machine's clock", liveLeases({ ...p, now: 500 }).map(l => l.slot), ["office", "emu"]);
+eq("core: default, or absent (a lease from before it was written), is ours; another core is ignored",
+  [coreText("default"), coreText(), coreText("sandbox"), coreText("")].map(t => liveLeases(parseLeases(t)).length), [1, 1, 0, 1]);
+eq("core: parsed", parseLeases(coreText("sandbox")).leases[0].core, "sandbox");
 eq("address", [leaseAddress({ terminal: "t142" }), leaseAddress({ terminal: "box/t1" })], ["server/t142", "box/t1"]);
 eq("empty output", parseLeases(""), { now: null, leases: [] });
 eq("wanted docks: one per agent, its earliest lease", wantedDocks([{ terminal: "t1", since: 50 }, { terminal: "t1", since: 40 }, { terminal: "t2", since: 7 }]),
@@ -42,19 +47,24 @@ function app() {
     panes: [{ pane: "server/pA", terminal: "server/t142", tab: "server/tb1" }, { pane: "server/pB", terminal: "server/t9", tab: "server/tb2" },
       { pane: "server/pF", terminal: "server/t1", tab: "server/tb0" }],
     leases: "now=1000\n", log: [], writes: [], n: 0, failLabels: false, failRead: false,
+    busy: false, machines: [], noPane: 0, throws: 0, // noPane/throws: how many splits to fail (Infinity: all)
   };
   A.window = (name) => {
     const W = { focus: { pane: "server/pF", terminal: "server/t1" } };
     W.api = {
       panes: () => A.panes, terminals: () => A.terms, focused: () => W.focus,
+      busy: () => A.busy, machines: () => A.machines,
       readLeases: () => A.failRead ? Promise.reject(new Error("down")) : Promise.resolve(A.leases),
       label: (address, value) => new Promise((res, rej) => {
         if (A.failLabels) A.writes.push({ fail: rej }); else A.writes.push({ address, value, res });
       }),
       run: (cmd, args) => {
         A.log.push(`${name} ${cmd} ${JSON.stringify(args)}`);
+        if (cmd === "pane.split" && A.throws-- > 0) throw new Error("refused");
+        if (cmd === "pane.split" && A.noPane-- > 0) return;
+        if (cmd === "pane.focus" && args.terminal) W.focus = { pane: null, terminal: args.terminal };
         if (cmd === "pane.split") { A.panes.push({ pane: `server/pd${A.n++}`, terminal: null, mod: args.mod, tab: A.panes.find(x => x.pane === args.pane).tab }); W.focus = { pane: A.panes.at(-1).pane, terminal: null }; }
-        if (cmd === "pane.focus") W.focus = { pane: args.pane, terminal: A.panes.find(x => x.pane === args.pane)?.terminal ?? null };
+        if (cmd === "pane.focus" && args.pane) W.focus = { pane: args.pane, terminal: A.panes.find(x => x.pane === args.pane)?.terminal ?? null };
       },
     };
     W.st = newEmuState(name);
@@ -79,6 +89,21 @@ async function settle(A, wins, t, min = 0) {
     for (const W of wins) emuTick(W.st, W.api, t);
     await new Promise(r => setImmediate(r));
     quiet = !busy && A.log.length === before && wins.every(W => !W.st.pending && !W.st.claim) ? quiet + 1 : 0;
+  }
+  return t;
+}
+// Ticks for a fixed time (settle waits for quiet, which never comes while a claim waits).
+async function steps(A, wins, t, ms) {
+  for (const end = t + ms; t < end; t += 1000) {
+    for (const w of A.writes) {
+      if (w.fail) { w.fail(new Error("unreachable")); continue; }
+      A.terms.find(x => x.address === w.address).labels[LABEL] = w.value;
+      w.res();
+    }
+    A.writes = [];
+    await new Promise(r => setImmediate(r));
+    for (const W of wins) emuTick(W.st, W.api, t);
+    await new Promise(r => setImmediate(r));
   }
   return t;
 }
@@ -167,6 +192,70 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   eq("failed write: tried again, lease list kept while unreadable", splits(A).length, 1);
 }
 
+{ // the other placers have a placement in flight: no split, and it happens once they are done
+  const A = app(), W = A.window("w1");
+  A.leases = lease([["office", "t142", 900]]);
+  A.busy = true;
+  let t = await steps(A, [W], 1e12, 40000);
+  eq("busy: no split", [splits(A).length, parseEmuClaim(A.claim("server/t142"))?.done], [0, false]);
+  A.busy = false;
+  t = await steps(A, [W], t, 8000);
+  eq("busy cleared: split, once, claim done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done], [1, true]);
+  eq("emuBusy: from the split until the dock shows", [emuBusy(W.st), emuBusy(null)], [false, false]);
+  const B = app(), V = B.window("w1");
+  B.leases = lease([["office", "t142", 900]]);
+  B.noPane = Infinity;
+  await steps(B, [V], 1e12, 9000);
+  eq("emuBusy: true while the pane has not shown", [splits(B).length, emuBusy(V.st)], [1, true]);
+}
+
+{ // the machine's layout is not ready (cold start, reconnect): no claim, then one once it is
+  const A = app(), W = A.window("w1");
+  A.leases = lease([["office", "t142", 900]]);
+  A.machines = [{ name: "server", layout: "loading" }];
+  let t = await steps(A, [W], 1e12, 30000);
+  eq("layout not ready: no claim, no split", [A.claim("server/t142"), splits(A).length], [null, 0]);
+  A.machines = [{ name: "server", layout: "ready" }];
+  await steps(A, [W], t, 12000);
+  eq("layout ready: split", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done], [1, true]);
+}
+
+{ // the split gives no pane: not marked done; the claim goes stale and the dock is tried again, once
+  const A = app(), W = A.window("w1");
+  A.leases = lease([["office", "t142", 900]]);
+  A.noPane = 1;
+  let t = await steps(A, [W], 1e12, 16000);
+  eq("no pane: not done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done, emuBusy(W.st)], [1, false, false]);
+  await steps(A, [W], t, 20000);
+  eq("no pane: tried again, then done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done], [2, true]);
+  const B = app(), V = B.window("w1");
+  B.leases = lease([["office", "t142", 900]]);
+  B.noPane = Infinity;
+  await steps(B, [V], 1e12, 120000);
+  eq("no pane ever: two tries and no more, never done", [splits(B).length, parseEmuClaim(B.claim("server/t142")).done], [2, false]);
+}
+
+{ // pane.split throws: the claim goes stale and is taken over once
+  const A = app(), W = A.window("w1");
+  A.leases = lease([["office", "t142", 900]]);
+  A.throws = 1;
+  await steps(A, [W], 1e12, 60000);
+  eq("run throws: taken over once, then done", [splits(A).length, A.panes.filter(x => x.mod).length, parseEmuClaim(A.claim("server/t142")).done], [2, 1, true]);
+  const B = app(), V = B.window("w1");
+  B.leases = lease([["office", "t142", 900]]);
+  B.throws = Infinity;
+  await steps(B, [V], 1e12, 120000);
+  eq("run always throws: two tries only", [splits(B).length, B.panes.filter(x => x.mod).length], [2, 0]);
+}
+
+{ // focus on a layout terminal block ({pane: null, terminal}): pane.focus {terminal}
+  const A = app(), W = A.window("w1");
+  W.focus = { pane: null, terminal: "server/t1" };
+  A.leases = lease([["office", "t142", 900]]);
+  await settle(A, [W], 1e12);
+  eq("focus restore: terminal block", [A.log.some(l => l.endsWith('pane.focus {"terminal":"server/t1"}')), W.focus], [true, { pane: null, terminal: "server/t1" }]);
+}
+
 { // the sidebar's list of agents with a live emulator: shared once per change
   const A = app(), W = A.window("w1"), seen = [];
   W.api.share = (text) => seen.push(text);
@@ -193,6 +282,9 @@ const L3 = layoutFor(3, 900, 900, a);
 eq("three devices: focus + thumb + 80", [L3.thumb > 0, L3.thumb < L3.phone, L3.want === L3.phone + L3.thumb + 80], [true, true, true]);
 eq("target: capped at 40% of the pair", [targetWidth(416, 2000), targetWidth(416, 900), targetWidth(416, 0)], [416, 360, 416]);
 eq("rail", RAIL, 52);
+eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), closeDue(5, 0, 60000)], [true, true]);
+eq("self-close: never inside the first 10 s, never on one read", [closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
+eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);
 eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep(300, 416), resizeStep(415, 416)],
   [{ direction: "right", px: 130 }, { direction: "left", px: 116 }, null]);
 eq("resize: corrected by the measured ratio", resizeStep(546, 416, 1.1), { direction: "right", px: 118 });

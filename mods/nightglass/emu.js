@@ -8,7 +8,7 @@ import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, LEASE_MACHINE } fr
 export const DOCK_MOD = "nightglass-emu";
 const LEASE_MS = 5000;     // how often the leases are read
 const SETTLE_MS = 2000;    // a lease is acted on after being seen without a dock this long (startup, other windows)
-const WAIT_MS = 8000;      // after the split, wait this long for the dock's pane before marking the claim done anyway
+const WAIT_MS = 8000;      // after the split, wait this long for the dock's pane; none: the claim is not marked done
 
 // ---- the claim: the agent terminal's own `nightglass.emu` label ----
 // Splits live in the core, so every window connected to it (on every device) would split. The first to claim the
@@ -52,7 +52,10 @@ export const emuLive = (value, address) => typeof value === "string" && value.sp
 const liveList = (leases) => [...new Set(leases.map(leaseAddress))].sort().join(",");
 
 // One step. `state`: newEmuState(). `api`: { panes, terminals, focused, run, readLeases() -> Promise<string>,
-// label(address, value) -> Promise, share?(text) }. One claim or one split at a time per window. Returns true when it acted.
+// label(address, value) -> Promise, machines?, busy?() -> bool, share?(text) }. One claim or one split at a time per
+// window. `busy`: this window's other placers (hdw.js, tbplace.js) have a placement in flight; they focus a pane and
+// act on it, so the split waits (the claim stays, well inside STALE_MS). `machines`: a machine's layout must be
+// `ready` before a claim: Herdr refuses pane.split while it is not (hdw.js does the same). Returns true when it acted.
 export function emuTick(state, api, now) {
   if (!state.reading && now - state.readAt >= LEASE_MS) {
     state.reading = true;
@@ -86,7 +89,9 @@ export function emuTick(state, api, now) {
   const pend = state.pending;
   if (pend) {
     if (!dockIn(pend.tab) && now - pend.since < WAIT_MS) return false;
-    done(pend.address, pend.lease);
+    // Done only once the dock's pane is seen. None: the claim stays as it is, goes stale, and a window (this one
+    // too) tries once more, as hdw.js does.
+    if (dockIn(pend.tab)) done(pend.address, pend.lease);
     state.pending = null;
     return true;
   }
@@ -115,11 +120,14 @@ export function emuTick(state, api, now) {
       return false;
     }
     // Ours: split, unless its pane went or a dock showed up meanwhile.
-    state.claim = null;
     const p = paneBy.get(w.address);
-    if (!p || dockIn(p.tab)) { done(w.address, w.lease); return true; }
+    if (!p || dockIn(p.tab)) { state.claim = null; done(w.address, w.lease); return true; }
+    if (api.busy?.() || !isReady(api, w.address)) return false;
+    state.claim = null;
     const foc = api.focused?.() ?? null;
-    api.run("pane.split", { direction: "right", pane: p.pane, mod: DOCK_MOD, props: { terminal: w.address, tab: p.tab, at: now } });
+    try {
+      api.run("pane.split", { direction: "right", pane: p.pane, mod: DOCK_MOD, props: { terminal: w.address, tab: p.tab, at: now } });
+    } catch { return true; } // the claim goes stale and is taken over once
     restoreFocus(api, foc, panes);
     state.pending = { address: w.address, lease: w.lease, tab: p.tab, since: now };
     return true;
@@ -136,12 +144,23 @@ export function emuTick(state, api, now) {
       if (c.done || c.retry || !s || now - s.since < STALE_MS) { delete state.seen[w.address]; continue; }
       kind = ":2";
     }
+    if (!isReady(api, w.address)) continue;
     if (now - (state.seen[w.address] ??= now) < SETTLE_MS) continue;
     state.claim = write(w.address, `${state.id}:${now}:${w.lease}${kind}`);
     return true;
   }
   return false;
 }
+
+// The machine of an address has a ready layout (unknown machine, or no `machines`: ready, as in hdw.js).
+function isReady(api, address) {
+  const i = address.indexOf("/"), name = i < 0 ? null : address.slice(0, i);
+  const m = (api.machines?.() ?? []).find(x => (x.name ?? null) === name);
+  return (m?.layout ?? "ready") === "ready";
+}
+
+// For the other placers' `busy`: this window has split a dock whose pane has not shown yet (focus is moving).
+export const emuBusy = (state) => !!state?.pending;
 
 // Focus back where the person had it (the split takes it): their pane, else (a layout terminal block) their terminal.
 function restoreFocus(api, f, panes) {
@@ -151,11 +170,12 @@ function restoreFocus(api, f, panes) {
 }
 
 // The title bar's hook (main.js): a 1 s timer, idle while the window is hidden. `h`: Herdr's { run, panes, terminals,
-// focused, exec, hc, shared, setShared } and lib.js windowHidden as `hidden`.
+// focused, machines, exec, hc, shared, setShared }, lib.js windowHidden as `hidden` and `busy` (see emuTick). Returns
+// the state, for emuBusy.
 export function startEmuLauncher(cx, h) {
   const state = newEmuState();
   const ok = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
-  const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused,
+  const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused, machines: h.machines, busy: h.busy,
     readLeases: () => h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok),
     label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
     share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
@@ -163,4 +183,5 @@ export function startEmuLauncher(cx, h) {
     if (h.hidden?.()) return;
     try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }
   });
+  return state;
 }
