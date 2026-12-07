@@ -1,0 +1,449 @@
+// nightglass-emu: the emulator dock. A mod pane split to the right of an agent's pane (by mods/nightglass/emu.js)
+// with props { terminal, tab, at }: the agent's address, its tab, and when the split was made. It shows the live screen
+// of every emulator leased by a terminal in that tab (leases.js), sizes its own pane (fit.js), and closes its pane
+// when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
+//   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
+//   Hidden: a 52 px rail with one live dot per device.
+// Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
+// timer reads `latest` and shows that file. Unique names, because one name never redraws; a hidden folder, because
+// any other file saved under mods/ reloads the mod.
+import { View, div, image, svg } from "gpui-kit";
+import { readFile, writeFile } from "fs/promises";
+// Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
+import * as H from "herdr";
+import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, targetWidth, resizeStep, toDevice, frameH, bezel } from "./fit.js";
+
+const M = "mods/nightglass-emu";
+const MONO = "JetBrains Mono";
+const LEASE_MS = 5000, INFO_MS = 5000, FRAME_MS = 33, ALIVE_MS = 3000;
+const BOOT_S = 60; // a typical cold boot, for the booting bar
+
+const fn = (name) => typeof H[name] === "function" ? H[name] : null;
+const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
+const hidden = () => call("window")?.visible === false;
+const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// The adb program for a shell on its machine: a leading ~/ is that machine's home.
+const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
+const alpha = (hex, a) => /^#[0-9a-f]{6}/i.test(hex ?? "") ? hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0") : hex;
+
+// Colours from the theme, so the dock follows every palette (dark and light).
+function colors() {
+  const t = call("theme") ?? {};
+  const fg = t.foreground ?? "#eceef2";
+  const light = (() => { const m = /^#(..)(..)(..)/.exec(t.background ?? "#000000"); return m ? (parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16)) / 3 > 140 : false; })();
+  return {
+    fg, muted: t.muted ?? "#a8adba", rim: alpha(fg, 0.1), light,
+    bg: light ? alpha(fg, 0.04) : alpha("#000000", 0.2), well: light ? alpha(fg, 0.07) : alpha("#000000", 0.38),
+    raised: alpha(fg, 0.09), hover: alpha(fg, 0.06), green: t.ansi2 ?? "#5fd38d", amber: t.ansi3 ?? "#e0af68",
+    tint: t.accent ?? "#4fd1b8",
+  };
+}
+
+const INFO_SCRIPT = [
+  "echo model=$(getprop ro.product.model)", "echo avd=$(getprop ro.boot.qemu.avd_name)",
+  "echo sdk=$(getprop ro.build.version.sdk)", "echo boot=$(getprop sys.boot_completed)",
+  "echo size=$(wm size | tail -1 | sed 's/.*: //')",
+  "echo rot=$(dumpsys window displays 2>/dev/null | grep -m1 -o 'mCurrentRotation=[A-Z_0-9]*' | sed 's/.*_//')",
+].join("; ");
+
+export default class EmuDock extends View {
+  init(_p, cx) {
+    const p = H.props() ?? {};
+    this.terminal = p.terminal ?? null;
+    this.tab = p.tab ?? null;
+    this.copy = Math.random().toString(36).slice(2, 8) || "c";
+    this.devs = new Map();   // slot -> device (see addDev)
+    this.order = [];         // slots in the order they appeared; order[0] is the one in focus
+    this.mode = "watch";
+    this.size = null;        // logical px
+    this.sizer = { total: null, ratio: 1, asked: 0, before: 0, tries: 0, sig: null };
+    this.started = Date.now();
+    this.emptyReads = 0;
+    this.hidden = this.load("hidden") === true;
+    if (call("checking")) return;
+    // The phone layout has no room for a dock: no streams there.
+    if (String(call("shared", "layout") ?? "").includes("phone")) { this.phone = true; return; }
+    this.pollLeases(cx);
+    cx.timer.every(LEASE_MS, (cx) => { if (!hidden()) this.pollLeases(cx); });
+    cx.timer.every(INFO_MS, (cx) => { if (!hidden()) this.pollInfo(cx); });
+    cx.timer.every(FRAME_MS, (cx) => { if (!hidden()) this.pollFrames(cx); });
+    cx.timer.every(ALIVE_MS, () => this.touchAlive());
+  }
+
+  // ---- per props: localStorage is shared by copies with the same mod and props ----
+  load(k) { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } }
+  save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } }
+
+  // The terminals whose leases this dock shows: the agent it was opened for, and any other in its tab.
+  mine() {
+    const set = new Set(this.terminal ? [this.terminal] : []);
+    for (const p of call("panes") ?? []) if (p.tab === this.tab && p.terminal) set.add(p.terminal);
+    return set;
+  }
+  myPane() { return (call("panes") ?? []).find(p => p.mod === "nightglass-emu" && p.tab === this.tab) ?? null; }
+
+  // ---- leases ----
+  pollLeases(cx) {
+    if (this.leaseBusy) return;
+    this.leaseBusy = true;
+    cx.spawn(async (cx) => {
+      let list = null;
+      try {
+        const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 });
+        if (r.code === 0) list = liveLeases(parseLeases(r.stdout), Math.floor(Date.now() / 1000));
+      } catch { list = null; }
+      this.leaseBusy = false;
+      if (!list) return; // unreachable: keep what shows
+      const mine = this.mine();
+      const want = list.filter(l => mine.has(leaseAddress(l)));
+      const slots = new Set(want.map(l => l.slot));
+      for (const l of want) if (!this.devs.has(l.slot)) this.addDev(l);
+      for (const s of [...this.devs.keys()]) if (!slots.has(s)) this.dropDev(s);
+      for (const l of want) this.devs.get(l.slot).lease = l;
+      this.emptyReads = want.length ? 0 : this.emptyReads + 1;
+      // The leases ended (twice in a row, and not in the first seconds): close this pane.
+      if (!want.length && this.emptyReads >= 2 && Date.now() - this.started > 10000) { this.closeSelf(); return; }
+      if (want.length) this.pollInfo(cx);
+      // The pane's header shows its name, else the mod's: name it once.
+      const me = this.myPane();
+      if (me && !me.name && !this.named) { this.named = true; call("run", "pane.rename", { pane: me.pane, name: "Emulators" }); }
+      this.refit(cx);
+      cx.notify();
+    });
+  }
+
+  addDev(lease) {
+    const cfg = SLOTS[lease.slot];
+    this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: `${lease.slot}-${this.copy}`,
+      streaming: false, frame: null, ticks: [], reading: false, infoBusy: false });
+    this.order.push(lease.slot);
+  }
+  dropDev(slot) {
+    const d = this.devs.get(slot);
+    if (d) this.stopStream(d);
+    this.devs.delete(slot);
+    this.order = this.order.filter(s => s !== slot);
+  }
+  closeSelf() {
+    for (const d of this.devs.values()) this.stopStream(d);
+    const me = this.myPane();
+    if (me) call("run", "pane.close", { pane: me.pane });
+  }
+
+  // ---- device facts: model, API level, booted, screen size and rotation ----
+  adb(d, args, timeout = 10000) {
+    return H.exec("sh", ["-c", `${adbSh(d.cfg.adb)} -s ${q(d.serial)} ${args}`], { on: d.cfg.on, timeout });
+  }
+  pollInfo(cx) {
+    for (const d of this.devs.values()) {
+      if (d.infoBusy || (d.booted && d.model)) continue;
+      d.infoBusy = true;
+      cx.spawn(async (cx) => {
+        let r = null;
+        try { r = await this.adb(d, `shell ${q(INFO_SCRIPT)}`); } catch { r = null; }
+        d.infoBusy = false;
+        if (!this.devs.has(d.slot)) return;
+        const kv = {};
+        for (const line of String(r?.stdout ?? "").split("\n")) { const i = line.indexOf("="); if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
+        if (r?.code === 0 && kv.sdk) {
+          d.model = kv.avd || kv.model || d.slot;
+          d.sdk = kv.sdk;
+          const m = /(\d+)x(\d+)/.exec(kv.size ?? "");
+          if (m) { d.w = Number(m[1]); d.h = Number(m[2]); }
+          d.rot = ({ "0": 0, "90": 1, "180": 2, "270": 3 })[kv.rot] ?? 0;
+          d.booted = kv.boot === "1";
+          d.state = d.booted ? "live" : "booting";
+        } else d.state = "starting";
+        if (d.booted && !d.streaming) this.startStream(d);
+        cx.notify();
+      });
+    }
+  }
+  // The screen as it shows now (rotation applied), in device px.
+  shown(d) { return d.rot % 2 ? { w: d.h, h: d.w } : { w: d.w, h: d.h }; }
+  aspect(d) { const s = this.shown(d); return s.w > 0 ? s.h / s.w : 2.1; }
+
+  // ---- the stream ----
+  dir(d) { return `${H.appHome()}/${M}/.frames/${d.key}`; }
+  startStream(d) {
+    const s = this.shown(d);
+    const even = (n) => Math.max(2, Math.round(n / 4) * 2); // half size, even
+    const local = !d.cfg.ssh;
+    const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
+    d.streaming = true;
+    d.frame = null;
+    d.ticks = [];
+    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`], { timeout: 10000 })
+      .catch(() => { d.streaming = false; });
+  }
+  stopStream(d) {
+    if (!d.streaming) return Promise.resolve();
+    d.streaming = false;
+    return H.exec("sh", ["-c", `p=$(cat ${q(this.dir(d) + "/pid")} 2>/dev/null) && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 }).catch(() => {});
+  }
+  touchAlive() {
+    for (const d of this.devs.values()) if (d.streaming) writeFile(`${this.dir(d)}/alive`, String(Date.now())).catch(() => {});
+  }
+  pollFrames(cx) {
+    for (const d of this.devs.values()) {
+      if (!d.streaming || d.reading) continue;
+      d.reading = true;
+      cx.spawn(async (cx) => {
+        let n = null;
+        try { n = Number((await readFile(`${this.dir(d)}/latest`, "utf8")).trim()) || null; } catch { n = null; }
+        d.reading = false;
+        if (n && n !== d.frame) {
+          d.frame = n;
+          const now = Date.now();
+          d.ticks.push(now);
+          while (d.ticks.length && now - d.ticks[0] > 2000) d.ticks.shift();
+          cx.notify();
+        }
+      });
+    }
+  }
+  fps(d) { const now = Date.now(); return Math.round(d.ticks.filter(t => now - t <= 2000).length / 2); }
+
+  // ---- input (Control) ----
+  frac(e) {
+    const b = e.bounds, l = e.local_position;
+    if (!b || !l || !(b.width > 0) || !(b.height > 0)) return null;
+    return { x: l.x / b.width, y: l.y / b.height };
+  }
+  press(d, e) { const f = this.frac(e); this.down = f ? { slot: d.slot, ...f, t: Date.now() } : null; }
+  release(d, e) {
+    const a = this.down;
+    this.down = null;
+    const f = this.frac(e);
+    if (!a || !f || a.slot !== d.slot) return;
+    const s = this.shown(d);
+    const p0 = toDevice(a.x, a.y, s), p1 = toDevice(f.x, f.y, s);
+    const far = Math.hypot(p1.x - p0.x, p1.y - p0.y) > s.w * 0.02;
+    const ms = Math.min(2000, Math.max(80, Date.now() - a.t));
+    this.adb(d, far ? `shell input swipe ${p0.x} ${p0.y} ${p1.x} ${p1.y} ${ms}` : `shell input tap ${p0.x} ${p0.y}`).catch(() => {});
+  }
+  wheel(d, e, cx) {
+    const f = this.frac(e);
+    const dy = Number(e.delta?.y) || 0;
+    if (!f || !dy) return;
+    this.wheelAcc = (this.wheelAcc ?? 0) + dy / (e.bounds.height || 1);
+    if (this.wheelTask) return;
+    this.wheelTask = cx.timer.after(120, () => {
+      this.wheelTask = null;
+      const acc = Math.max(-0.4, Math.min(0.4, this.wheelAcc * 1.5));
+      this.wheelAcc = 0;
+      const s = this.shown(d);
+      const p0 = toDevice(0.5, 0.5, s), p1 = toDevice(0.5, 0.5 + acc, s);
+      if (p0.y !== p1.y) this.adb(d, `shell input swipe ${p0.x} ${p0.y} ${p1.x} ${p1.y} 150`).catch(() => {});
+    });
+  }
+
+  // ---- footer: Back, Home, Rotate, Screenshot (the device in focus) ----
+  focusDev() { return this.devs.get(this.order[0]) ?? null; }
+  key(code) { const d = this.focusDev(); if (d?.booted) this.adb(d, `shell input keyevent ${code}`).catch(() => {}); }
+  rotate(cx) {
+    const d = this.focusDev();
+    if (!d?.booted) return;
+    const r = (d.rot + 1) % 4;
+    cx.spawn(async (cx) => {
+      try { await this.adb(d, `shell 'settings put system accelerometer_rotation 0; settings put system user_rotation ${r}'`); } catch { return; }
+      d.rot = r;
+      // The stream's size is fixed when it starts: start it again the other way round.
+      await this.stopStream(d);
+      this.startStream(d);
+      this.sizer.sig = null;
+      this.refit(cx);
+      cx.notify();
+    });
+  }
+  screenshot(cx) {
+    const d = this.focusDev();
+    if (!d?.booted) return;
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    const file = `${H.home()}/Pictures/emulator-${d.slot}-${stamp}.png`;
+    const cap = d.cfg.ssh ? `ssh -o BatchMode=yes ${q(d.cfg.ssh)} ${q(`${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`)}`
+      : `${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`;
+    cx.spawn(async () => {
+      let ok = false;
+      try {
+        const r = await H.exec("sh", ["-c", `mkdir -p "$HOME/Pictures" && ${cap} > ${q(file)} && [ -s ${q(file)} ]`], { timeout: 30000 });
+        ok = r.code === 0;
+      } catch { ok = false; }
+      call("notify", ok ? { title: "Screenshot saved", body: file, level: "success" }
+        : { title: "Screenshot failed", body: `${d.model ?? d.slot} (${d.serial})`, level: "error" });
+    });
+  }
+
+  // ---- size: the pane is as wide as the phones want, at most 40% of the dock and the agent's pane together ----
+  onSize(s, cx) {
+    const z = zoom();
+    const w = s.width / z, h = s.height / z;
+    const was = this.size;
+    this.size = { w, h };
+    const sz = this.sizer;
+    if (sz.total == null) {
+      // A fresh split halves the agent's pane: together they are twice this (and the gap). A dock that was already
+      // there (a restart) keeps the total it measured then.
+      const fresh = Number(H.props()?.at) > 0 && Date.now() - Number(H.props().at) < 60000;
+      sz.total = this.load("total") ?? (fresh ? 2 * w + 8 : null);
+      if (fresh && this.load("total") == null) this.save("total", sz.total);
+    }
+    if (sz.asked && was) {
+      const moved = w - sz.before;
+      if (Math.sign(moved) === Math.sign(sz.asked) && Math.abs(moved) > 1) sz.ratio = Math.abs(moved) / Math.abs(sz.asked);
+      sz.asked = 0;
+      this.fitStep();
+    } else this.refit(cx);
+    cx.notify();
+  }
+  n() { return Math.max(1, Math.min(3, this.devs.size)); }
+  aspectAll() { const d = this.focusDev(); return d ? this.aspect(d) : 2.1; }
+  target() {
+    if (this.hidden) return RAIL;
+    const { w, h } = this.size;
+    return targetWidth(layoutFor(this.n(), w, h, this.aspectAll()).want, this.sizer.total ?? 0);
+  }
+  // Fit again when what the dock shows changes (devices, rotation, hidden).
+  refit() {
+    if (!this.size || this.sizer.total == null && !this.hidden) return;
+    const sig = `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`;
+    if (sig === this.sizer.sig) return;
+    this.sizer.sig = sig;
+    this.sizer.tries = 0;
+    this.fitStep();
+  }
+  fitStep() {
+    const sz = this.sizer, me = this.myPane();
+    if (!me || !this.size || sz.tries >= 3) return;
+    const step = resizeStep(this.size.w, this.target(), sz.ratio);
+    if (!step) return;
+    sz.tries++;
+    sz.before = this.size.w;
+    sz.asked = step.direction === "left" ? step.px : -step.px;
+    call("run", "pane.resize", { pane: me.pane, direction: step.direction, px: step.px });
+  }
+  setHidden(v, cx) {
+    this.hidden = v;
+    this.save("hidden", v);
+    this.sizer.sig = null;
+    this.refit(cx);
+    cx.notify();
+  }
+
+  async close(_cx) {
+    await Promise.all([...this.devs.values()].map(d => this.stopStream(d)));
+  }
+
+  // ---- drawing ----
+  render(_cx) {
+    hidden(); // read so the view draws again when the window shows (the frame timer pauses while it is hidden)
+    const c = colors();
+    const root = div().id("emu-root").size_full().flex().flex_col().overflow_hidden().bg(c.bg).text_color(c.fg).text_size(12)
+      .on_size_change((s, cx) => this.onSize(s, cx));
+    if (this.phone) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
+    if (this.hidden) return root.child(this.rail(c));
+    const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
+    return root
+      .child(this.header(c, devs))
+      .child(this.stage(c, devs))
+      .child(this.footer(c, devs));
+  }
+
+  dot(c, d, size = 7) { return div().size(size).flex_none().rounded(size).bg(d.state === "live" ? c.green : c.amber); }
+  meta(d) { return d.state === "live" ? `API ${d.sdk ?? "?"} · ${this.fps(d)} fps` : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting"; }
+  btn(c, id, icon, size, w, h, onClick) {
+    return div().id(id).w(w).h(h).flex_none().flex().items_center().justify_center().rounded(w >= 30 ? 8 : 7)
+      .hover((s) => s.bg(c.hover)).cursor_pointer()
+      .on_click((_e, cx) => onClick(cx))
+      .child(svg(`${M}/${icon}.svg`).size(size).flex_none().text_color(c.muted));
+  }
+
+  header(c, devs) {
+    const row = div().h(HEAD).flex_none().flex().items_center().gap(8).pl(14).pr(8).border_b(1).border_color(c.rim);
+    const hide = this.btn(c, "emu-hide", "hide", 13, 26, 26, (cx) => this.setHidden(true, cx));
+    if (devs.length === 1) {
+      const d = devs[0];
+      return row.child(this.dot(c, d))
+        .child(div().flex_none().font_weight(500).child(d.model ?? d.slot))
+        .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(c.muted).child(d.serial))
+        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d)))
+        .child(hide);
+    }
+    return row.child(div().flex_none().font_semibold().child("Emulators"))
+      .child(div().flex_1().min_w(0).truncate().text_color(c.muted).child(devs.length ? `${devs.length} devices` : "waiting for a device"))
+      .child(hide);
+  }
+
+  stage(c, devs) {
+    const st = div().flex_1().min_h(0).flex().items_center().justify_center().gap(24).p(PAD).overflow_hidden();
+    if (!devs.length || !this.size) return st;
+    const L = layoutFor(devs.length, this.size.w, this.size.h, this.aspectAll());
+    const label = (d, focus) => div().flex().items_center().gap(6).child(this.dot(c, d))
+      .child(div().font_weight(500).child(d.model ?? d.slot))
+      .child(div().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
+    const metaRow = (d) => div().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d));
+    if (devs.length === 1) return st.child(this.phoneEl(c, devs[0], L.phone, true));
+    if (devs.length === 2) {
+      return st.children(devs.map(d => div().flex().flex_col().items_center().gap(8).min_w(0)
+        .child(label(d)).child(this.phoneEl(c, d, L.phone, true)).child(metaRow(d))));
+    }
+    const [f, ...rest] = devs;
+    return st
+      .child(div().flex().flex_col().items_center().gap(8).child(label(f, true)).child(this.phoneEl(c, f, L.phone, true)).child(metaRow(f)))
+      .child(div().flex().flex_col().gap(16).children(rest.slice(0, 2).map(d =>
+        div().id(`emu-thumb-${d.slot}`).flex().flex_col().items_center().gap(6).cursor_pointer()
+          .on_click((_e, cx) => { this.order = [d.slot, ...this.order.filter(s => s !== d.slot)]; cx.notify(); })
+          .child(div().flex().items_center().gap(5).text_size(11).child(this.dot(c, d, 7)).child(d.model ?? d.slot))
+          .child(this.phoneEl(c, d, L.thumb, false)))));
+  }
+
+  // One phone: a black frame around the live screen, or "Booting" with how far along it is.
+  phoneEl(c, d, w, input) {
+    const a = this.aspect(d), b = bezel(w);
+    const frame = div().w(w).h(frameH(w, a)).flex_none().p(b).rounded(Math.round(w * 0.12)).bg("#000000")
+      .border(1).border_color("#ffffff26");
+    const r = Math.round(w * 0.1);
+    if (d.state !== "live" || !d.frame) {
+      const pct = d.state === "booting" ? Math.min(0.95, (Date.now() / 1000 - (d.lease?.since || d.seenAt / 1000)) / BOOT_S) : 0.1;
+      return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10)
+        .child(div().text_size(Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.state === "live" ? "Connecting" : "Booting"))
+        .child(div().w(Math.round(w * 0.5)).h(Math.max(3, Math.round(w / 20 * 0.3))).rounded(2).bg("#ffffff1f").overflow_hidden()
+          .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.tint))));
+    }
+    let scr = div().id(`emu-scr-${d.slot}`).size_full().rounded(r).overflow_hidden().bg("#101318")
+      .child(image(`${M}/.frames/${d.key}/f-${d.frame}.jpg`).size_full().rounded(r));
+    if (input && this.mode === "control") {
+      scr = scr.cursor_pointer()
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(d, e); })
+        .on_mouse_up("left", (e, cx) => { cx.stop_propagation(); this.release(d, e); })
+        .on_scroll_wheel((e, cx) => { cx.stop_propagation(); this.wheel(d, e, cx); });
+    }
+    return frame.child(scr);
+  }
+
+  footer(c, devs) {
+    const seg = (id, label, on) => div().id(id).h(26).px(10).flex().items_center().rounded(7).cursor_pointer()
+      .bg(this.mode === on ? c.raised : "#00000000").text_color(this.mode === on ? c.fg : c.muted)
+      .on_click((_e, cx) => { this.mode = on; cx.notify(); }).child(label);
+    return div().h(FOOT).flex_none().flex().items_center().gap(4).px(10).border_t(1).border_color(c.rim)
+      .child(div().flex().p(2).rounded(9).bg(c.well).child(seg("emu-watch", "Watch", "watch")).child(seg("emu-control", "Control", "control")))
+      .child(div().flex_1())
+      .child(this.btn(c, "emu-back", "back", 13, 30, 30, () => this.key(4)))
+      .child(this.btn(c, "emu-home", "home", 13, 30, 30, () => this.key(3)))
+      .child(this.btn(c, "emu-rotate", "rotate", 13, 30, 30, (cx) => this.rotate(cx)))
+      .child(this.btn(c, "emu-shot", "shot", 13, 30, 30, (cx) => this.screenshot(cx)));
+  }
+
+  rail(c) {
+    const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
+    return div().size_full().flex().flex_col().items_center().gap(6).py(8)
+      .child(this.btn(c, "emu-show", "show", 13, 36, 30, (cx) => this.setHidden(false, cx)))
+      .children(devs.map(d => div().id(`emu-rail-${d.slot}`).relative().w(36).h(40).flex_none().flex().items_center().justify_center()
+        .rounded(8).bg(c.hover).cursor_pointer().on_click((_e, cx) => this.setHidden(false, cx))
+        .child(svg(`${M}/phone.svg`).size(16).flex_none().text_color(c.tint))
+        .child(div().absolute().top(5).right(5).size(6).rounded(6).bg(d.state === "live" ? c.green : c.amber))));
+  }
+}

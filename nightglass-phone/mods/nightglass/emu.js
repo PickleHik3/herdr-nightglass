@@ -1,0 +1,156 @@
+// nightglass: opens the emulator dock (mods/nightglass-emu) beside an agent that leased an Android emulator.
+// The title bar's timer runs emuTick every second (main.js, desktop only). Every 5 s it reads the leases on the lease
+// machine (leases.js); for each live lease whose terminal has a pane and no dock in that pane's tab yet, it splits that
+// pane to the right with the dock. The dock sizes itself and closes its own pane when the leases end.
+// No imports from Herdr: its calls come in as `api`, so node can test this file (scripts/check-emu.mjs).
+import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, LEASE_MACHINE } from "./leases.js";
+
+export const DOCK_MOD = "nightglass-emu";
+const LEASE_MS = 5000;     // how often the leases are read
+const SETTLE_MS = 2000;    // a lease is acted on after being seen without a dock this long (startup, other windows)
+const WAIT_MS = 8000;      // after the split, wait this long for the dock's pane before marking the claim done anyway
+
+// ---- the claim: the agent terminal's own `nightglass.emu` label ----
+// Splits live in the core, so every window connected to it (on every device) would split. The first to claim the
+// agent's terminal splits; the others see the claim, then the dock. Values (`hc label <t> nightglass.emu=<value>`):
+//   <window>:<ms>:<lease>          a claim, first try (<lease>: the earliest `since` of the terminal's live leases)
+//   <window>:<ms>:<lease>:2        a takeover of a stale claim, the second and last try
+//   <window>:<ms>:<lease>:done     split (or found a dock): final for that lease
+// A claim for an older lease counts for nothing, so leasing again (a new `since`) opens a new dock, while a dock the
+// person closed stays closed until then. Timing follows hdw.js.
+export const LABEL = "nightglass.emu";
+const CONFIRM_MS = 1500;
+const CLAIM_WAIT_MS = 3000;
+const STALE_MS = 20000;
+const RETRY_MS = 30000;
+
+export const newWindowId = () => Math.random().toString(36).slice(2, 10) || "w";
+export const emuLabelArgs = (address, value) => ["label", address, `${LABEL}=${value}`];
+export function parseEmuClaim(v) {
+  if (typeof v !== "string" || !v) return null;
+  const [win, ms, lease, kind] = v.split(":");
+  return { win, ms: Number(ms), lease: lease ?? "", done: kind === "done", retry: kind === "2" };
+}
+const claimOf = (t) => t?.labels?.[LABEL] || null;
+
+export const newEmuState = (id = newWindowId()) => ({ id, leases: null, readAt: -Infinity, reading: false, claim: null, pending: null, seen: {}, stale: {} });
+
+// Every agent terminal with a live lease: { address, lease } (lease: the earliest `since`, as a string).
+export function wantedDocks(leases) {
+  const by = new Map();
+  for (const l of leases ?? []) {
+    const a = leaseAddress(l);
+    const s = String(l.since || 0);
+    if (!by.has(a) || Number(s) < Number(by.get(a))) by.set(a, s);
+  }
+  return [...by].map(([address, lease]) => ({ address, lease }));
+}
+
+// One step. `state`: newEmuState(). `api`: { panes, terminals, focused, run, readLeases() -> Promise<string>,
+// label(address, value) -> Promise }. One claim or one split at a time per window. Returns true when it acted.
+export function emuTick(state, api, now) {
+  if (!state.reading && now - state.readAt >= LEASE_MS) {
+    state.reading = true;
+    state.readAt = now;
+    let p;
+    try { p = Promise.resolve(api.readLeases()); } catch (e) { p = Promise.reject(e); }
+    p.then((text) => { state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000)); },
+      () => { /* unreachable: keep what we had */ })
+      .finally(() => { state.reading = false; });
+  }
+  if (!state.leases) return false;
+
+  const panes = api.panes() ?? [];
+  const terms = api.terminals() ?? [];
+  const paneBy = new Map();
+  for (const p of panes) if (p.terminal) paneBy.set(p.terminal, p);
+  const termBy = new Map(terms.map(t => [t.address, t]));
+  const dockIn = (tab) => panes.some(p => p.mod === DOCK_MOD && p.tab === tab);
+  const write = (address, value) => {
+    const c = { address, value, ok: false, failed: false, wrote: null };
+    try { Promise.resolve(api.label(address, value)).then(() => { c.ok = true; }, () => { c.failed = true; }); }
+    catch { c.failed = true; }
+    return c;
+  };
+  const done = (address, lease) => write(address, `${state.id}:${now}:${lease}:done`);
+
+  const pend = state.pending;
+  if (pend) {
+    if (!dockIn(pend.tab) && now - pend.since < WAIT_MS) return false;
+    done(pend.address, pend.lease);
+    state.pending = null;
+    return true;
+  }
+
+  const wants = wantedDocks(state.leases);
+  const live = new Set(wants.map(w => w.address));
+  for (const w of wants) {
+    const v = claimOf(termBy.get(w.address)), s = state.stale[w.address];
+    const p = paneBy.get(w.address);
+    if (!v || (p && dockIn(p.tab))) delete state.stale[w.address];
+    else if (!s || s.value !== v) state.stale[w.address] = { value: v, since: now };
+  }
+  for (const k of ["seen", "stale"]) for (const a of Object.keys(state[k])) if (!live.has(a)) delete state[k][a];
+
+  const cl = state.claim;
+  if (cl) {
+    if (cl.failed) { state.claim = null; state.seen[cl.address] = now + RETRY_MS - SETTLE_MS; return false; }
+    if (!cl.ok) return false;
+    cl.wrote ??= now;
+    if (now - cl.wrote < CONFIRM_MS) return false;
+    const w = wants.find(x => x.address === cl.address);
+    const v = claimOf(termBy.get(cl.address));
+    if (!w || (v && v !== cl.value)) { state.claim = null; return false; } // lease gone, or another window won
+    if (!v) {
+      if (now - cl.wrote >= CLAIM_WAIT_MS) { state.claim = null; state.seen[cl.address] = now + RETRY_MS - SETTLE_MS; }
+      return false;
+    }
+    // Ours: split, unless its pane went or a dock showed up meanwhile.
+    state.claim = null;
+    const p = paneBy.get(w.address);
+    if (!p || dockIn(p.tab)) { done(w.address, w.lease); return true; }
+    const foc = api.focused?.() ?? null;
+    api.run("pane.split", { direction: "right", pane: p.pane, mod: DOCK_MOD, props: { terminal: w.address, tab: p.tab, at: now } });
+    restoreFocus(api, foc, panes);
+    state.pending = { address: w.address, lease: w.lease, tab: p.tab, since: now };
+    return true;
+  }
+
+  for (const w of wants) {
+    const p = paneBy.get(w.address);
+    if (!p || dockIn(p.tab)) { delete state.seen[w.address]; continue; }
+    const v = claimOf(termBy.get(w.address));
+    const c = parseEmuClaim(v);
+    let kind = "";
+    if (c && c.lease === w.lease) {
+      const s = state.stale[w.address];
+      if (c.done || c.retry || !s || now - s.since < STALE_MS) { delete state.seen[w.address]; continue; }
+      kind = ":2";
+    }
+    if (now - (state.seen[w.address] ??= now) < SETTLE_MS) continue;
+    state.claim = write(w.address, `${state.id}:${now}:${w.lease}${kind}`);
+    return true;
+  }
+  return false;
+}
+
+// Focus back where the person had it (the split takes it): their pane, else (a layout terminal block) their terminal.
+function restoreFocus(api, f, panes) {
+  if (!f) return;
+  if (f.pane && panes.some(p => p.pane === f.pane)) api.run("pane.focus", { pane: f.pane });
+  else if (!f.pane && f.terminal) api.run("pane.focus", { terminal: f.terminal });
+}
+
+// The title bar's hook (main.js): a 1 s timer, idle while the window is hidden. `h`: Herdr's { run, panes, terminals,
+// focused, exec, hc } and lib.js windowHidden as `hidden`.
+export function startEmuLauncher(cx, h) {
+  const state = newEmuState();
+  const ok = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
+  const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused,
+    readLeases: () => h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok),
+    label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok) };
+  cx.timer.every(1000, () => {
+    if (h.hidden?.()) return;
+    try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }
+  });
+}

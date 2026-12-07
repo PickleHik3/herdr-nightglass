@@ -26,7 +26,7 @@ build() {
   cp themes/nightglass*.json "$want/themes/"
 }
 
-build nightglass nightglass nightglass nightglass-toast
+build nightglass nightglass nightglass nightglass-toast nightglass-emu
 build nightglass-phone nightglass-phone nightglass-phone nightglass nightglass-toast
 
 rc=0
