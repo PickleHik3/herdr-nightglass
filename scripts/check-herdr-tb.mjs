@@ -31,6 +31,7 @@ const T = {
   t10: { labels: { "herdr.space": "sp1", "herdr.tab": "tb2" }, state: "done", argv: ["x"] },
 };
 if (a[0] === "get" && process.env.HC_SLOW === a[1]) await new Promise((r) => setTimeout(r, 30000));
+if (a[0] === "run" && process.env.HC_RUN_SLOW) await new Promise((r) => setTimeout(r, Number(process.env.HC_RUN_SLOW)));
 if (a[0] === "get") { const t = T[a[1]]; if (!t) { console.error("no such terminal"); process.exit(1); } console.log(JSON.stringify({ address: a[1], ...t })); }
 else if (a[0] === "ls") console.log(JSON.stringify({ terminals: Object.keys(T).map(address => ({ address })) }));
 else if (a[0] === "run") { if (a.includes("boom")) { console.error("spawn_failed"); process.exit(1); } console.log(JSON.stringify({ address: "t200" })); }
@@ -107,6 +108,19 @@ reset();
 await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "up", command: ["b"], size: null, tty: null }, { pid: 1, cwd: "" });
 eq("split: no size; no caller cwd falls back to the agent's", calls().find(c => c[0] === "run").filter((x, i, a) => a[i - 1] === "--cwd" || a[i - 1] === "--label"),
   ["/agent", "ng.place=up,t142,"]);
+// hc run slower than split's reply: an error, and the same split asked again waits for that run (no second browser)
+reset();
+process.env.HC_RUN_SLOW = "4500";
+{
+  const req = { from: { id: "t142", tab: "tb1" }, direction: "right", command: ["slow-browser"], size: null, tty: null };
+  const t0 = Date.now();
+  const first = await ask("split", req);
+  const t1 = Date.now() - t0;
+  const second = await ask("split", req);
+  eq("split: hc run slower than its limit: error within the client's 8 s", [/^hc run is slow/.test(first.error?.message ?? ""), t1 < 6000], [true, true]);
+  eq("split: hc run slower than its limit: asking again reuses that run", [second.result ?? second.error, calls().filter(c => c[0] === "run").length], [{}, 1]);
+}
+delete process.env.HC_RUN_SLOW;
 
 // errors
 const err = async (method, params) => (await ask(method, params)).error?.message;
