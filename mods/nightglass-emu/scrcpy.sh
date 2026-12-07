@@ -9,7 +9,8 @@
 # version (stream.sh then uses screenrecord).
 # Pids: this script's own pid goes to ~/.ng-emu-<tag>.pid (stream.sh's stop kills that pid only, never by name); it
 # records the adb shell's pid, the server's pid on the device and the forward, and removes exactly those when it ends,
-# by TERM or when the stream ends.
+# by TERM or when annexb.py exits for any reason. annexb.py ends a session after 3 minutes, so a session whose ssh link
+# dropped (stream.sh's stop can't reach this machine then) still ends, and its server and forward go with it.
 tag=$1 adb=$2 serial=$3 max=$4 hb64=$5
 command -v python3 >/dev/null 2>&1 || exit 42
 jar=
@@ -18,6 +19,9 @@ for j in "${SCRCPY_SERVER_PATH:-}" /usr/share/scrcpy/scrcpy-server /usr/local/sh
 done
 ver=$(scrcpy --version 2>/dev/null | sed -n '1s/^scrcpy \([0-9][0-9.]*\).*/\1/p')
 [ -n "$jar" ] && [ -n "$ver" ] || exit 42
+# annexb.py reads the protocol of scrcpy 4.0 and later (a session header after the codec id); 3.x and older send the
+# size there instead and flag config packets with another bit: those get screenrecord, before any byte goes out.
+[ "${ver%%.*}" -ge 4 ] 2>/dev/null || exit 42
 pf=$HOME/.ng-emu-$tag.pid of=$HOME/.ng-emu-$tag.out
 dev=/data/local/tmp/ng-scrcpy-$tag.jar
 port= sp= pp= done=
