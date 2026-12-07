@@ -605,6 +605,14 @@ for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) 
   eq("stream.sh: scrcpy fails before its first frame 3 times (slow or quick): `error` written, stream ends by itself",
     [code, Date.now() - t0 < 14000, err?.startsWith("Screen recording failed")], [0, true, true]);
 }
+{ // quick scrcpy failures (default NG_QUICK_S) never pause the heartbeat (no rec.fail), so a mix of quick and slow
+  // failures can't let the dock restart the stream before the third has written `error`.
+  const sb = scrcpySandbox({ python: "sleep 0.1; exit 3" });
+  const code = await runStream(sb, 15000, sb.env);
+  const err = existsSync(`${sb.dir}/error`) ? rf(`${sb.dir}/error`, "utf8").trim() : null;
+  eq("stream.sh: quick scrcpy failures: no rec.fail (the heartbeat keeps going), `error` after the third",
+    [code, existsSync(`${sb.dir}/rec.fail`), err?.startsWith("Screen recording failed")], [0, false, true]);
+}
 // scrcpy.sh run directly, as stream.sh's ssh runs it on the lease machine.
 const scrcpySh = rf(`${here}mods/nightglass-emu/scrcpy.sh`, "utf8");
 const startAttempt = (sb) => spawn(`${sb.bin}/sh`, ["-c", scrcpySh, "ng", "s-1", `${sb.bin}/adb`, "emulator-1", "1200", "x"],

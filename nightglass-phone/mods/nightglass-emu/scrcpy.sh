@@ -21,7 +21,7 @@ jar=
 for j in "${SCRCPY_SERVER_PATH:-}" /usr/share/scrcpy/scrcpy-server /usr/local/share/scrcpy/scrcpy-server; do
   [ -n "$j" ] && [ -s "$j" ] && { jar=$j; break; }
 done
-ver=$(scrcpy --version 2>/dev/null | sed -n '1s/^scrcpy \([0-9][0-9.]*\).*/\1/p')
+ver=$(timeout -k 1 5 scrcpy --version 2>/dev/null </dev/null | sed -n '1s/^scrcpy \([0-9][0-9.]*\).*/\1/p')
 [ -n "$jar" ] && [ -n "$ver" ] || exit 42
 # annexb.py reads the protocol of scrcpy 4.0 and later (a session header after the codec id); 3.x and older send the
 # size there instead and flag config packets with another bit: those get screenrecord, before any byte goes out.

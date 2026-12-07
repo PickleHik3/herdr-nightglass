@@ -101,9 +101,12 @@ quick=${NG_QUICK_S:-10}
   while :; do
     was=$src s=$(date +%s); rec 2>>rec.err; r=$?
     q=; [ $(($(date +%s) - s)) -lt "$quick" ] && q=1
-    # rec.fail (the heartbeat pauses) only for a quick failure: a slow one keeps the heartbeat, so the dock doesn't
-    # restart the stream (and its count) before the third failure has written `error`.
-    if [ "$r" -ne 0 ] && { [ "$was" = scrcpy ] || [ -n "$q" ]; }; then [ -n "$q" ] && : > rec.fail; nf=$((nf + 1)); else nf=0; fi
+    # rec.fail (the heartbeat pauses) only for a quick screenrecord failure. A scrcpy failure never pauses it: a mix of
+    # quick and slow (20 s) failures would otherwise let the dock restart the stream (and its count) before the third
+    # failure has written `error`.
+    if [ "$r" -ne 0 ] && { [ "$was" = scrcpy ] || [ -n "$q" ]; }; then
+      [ -n "$q" ] && [ "$was" != scrcpy ] && : > rec.fail; nf=$((nf + 1))
+    else nf=0; fi
     if [ "$nf" -ge 3 ]; then
       last=; [ -s rec.err ] && while IFS= read -r l; do [ -n "$l" ] && last=$l; done < rec.err
       echo "Screen recording failed${last:+: $last}" > error
