@@ -10,6 +10,7 @@
 # not for 15 s after a screenrecord session ended with an error within 10 s of starting (`rec.fail`: ssh unreachable, no
 # device). The dock restarts a stream whose frames and `hb` have both been still for 10 s.
 # The remote adb's pid is kept in ~/.ng-emu-<folder name>.pid on the lease machine and killed (only that pid) on stop.
+# A remote stream's flush (flush.py) runs on the lease machine, beside adb; a local one's here.
 # Linux only (setsid in the dock, GNU stat here).
 # The dock's folder is hidden (.frames): the app reloads a mod when a file in it is saved, but not a hidden one.
 dir=$1 serial=$2 via=$3 adb=$4 size=$5
@@ -53,14 +54,20 @@ rec() {
   if [ "$via" = - ]; then
     "$adb" -s "$serial" exec-out screenrecord --output-format=h264 --size "$size" --bit-rate 3000000 - </dev/null
   else
+    # The flush runs there, beside adb, where each frame arrives whole: here, a pause of the network inside a frame
+    # would put the delimiter in the middle of it (a corrupt picture until the next keyframe). flush.py goes inline
+    # (base64), so nothing is installed there; without python3 there, the stream goes through as it is.
+    # The pid file holds adb's pid: killing it ends the device's screenrecord, and the flush ends with it.
     ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$via" \
-      "sh -c 'echo \$\$ > ~/.ng-emu-$tag.pid; exec $adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 -'" </dev/null
+      "sh -c '{ $adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 - & echo \$! > ~/.ng-emu-$tag.pid; wait; } | if command -v python3 >/dev/null 2>&1; then python3 -u -c \"\$(echo $fb64 | base64 -d)\"; else cat; fi'" </dev/null
   fi
 }
 # flush.py (or flush.pl) ends each frame as soon as it has arrived (see there); with neither python3 nor perl, the last
 # frame of a screen change shows only when the next change starts. NG_FLUSH=python3|perl|cat picks one (for tests).
 fl=${NG_FLUSH:-}
 [ -n "$fl" ] || for fl in python3 perl cat; do command -v "$fl" >/dev/null 2>&1 && break; done
+fb64=$(base64 -w0 "$here/flush.py")
+[ "$via" = - ] || fl=cat # a remote stream is flushed on the lease machine (rec)
 case $fl in
   python3) flush() { python3 -u "$here/flush.py"; } ;;
   perl) flush() { perl "$here/flush.pl"; } ;;
