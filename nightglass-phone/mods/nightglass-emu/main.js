@@ -5,7 +5,7 @@
 //   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
 //   Hidden: a 52 px rail with one live dot per device.
 // Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
-// timer reads `latest` and shows that file, over the two before it (they cover the new one's load). Unique names, because one name never redraws; a hidden folder, because
+// timer reads `latest` and shows that file, over the five before it (they cover the new one's load). Unique names, because one name never redraws; a hidden folder, because
 // any other file saved under mods/ reloads the mod.
 import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";

@@ -406,18 +406,22 @@ const hdr = (flags, pts, size) => { const b = Buffer.alloc(12); b.writeBigUInt64
 const SESSION = 4, CONFIG = 2, KEY = 1;
 const nal = (type, n, fill) => Buffer.concat([Buffer.from([0, 0, 0, 1, type]), Buffer.alloc(n, fill)]);
 // Writes `chunks` to annexb.py's stdin; a number is a pause (ms) between writes. Resolves with stdout and the exit code.
-function runAnnexb(chunks) {
+// `open`: stdin stays open after the chunks (a stalled server); `env`: the time limits. Killed after 5 s (code null).
+function runAnnexb(chunks, { open = false, env = {} } = {}) {
   return new Promise((res) => {
-    const ch = spawn("python3", ["-u", `${here}mods/nightglass-emu/annexb.py`, "-"], { stdio: ["pipe", "pipe", "ignore"] });
+    const t0 = Date.now();
+    const ch = spawn("python3", ["-u", `${here}mods/nightglass-emu/annexb.py`, "-"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...env } });
     const out = [];
+    const guard = setTimeout(() => ch.kill("SIGKILL"), 5000);
+    ch.stdin.on("error", () => {});
     ch.stdout.on("data", (b) => out.push(b));
-    ch.on("close", (code) => res({ out: Buffer.concat(out), code }));
+    ch.on("close", (code) => { clearTimeout(guard); res({ out: Buffer.concat(out), code, ms: Date.now() - t0 }); });
     (async () => {
       for (const c of chunks) {
         if (typeof c === "number") await new Promise(r => setTimeout(r, c));
         else ch.stdin.write(c);
       }
-      ch.stdin.end();
+      if (!open) ch.stdin.end();
     })();
   });
 }
@@ -447,15 +451,29 @@ else {
   eq("annexb.py: mid-packet pause: no delimiter until the packet has ended", early, 1);
   eq("annexb.py: another codec: exit 2, nothing out", await runAnnexb([Buffer.concat([Buffer.from([0]), Buffer.alloc(64), u32(0x68323635)])]).then(r => [r.code, r.out.length]), [2, 0]);
   eq("annexb.py: ends before the codec id (server failed): exit 3", (await runAnnexb([Buffer.from([0])])).code, 3);
+  // EOF before the first whole frame is a failure (stream.sh counts it), and nothing of a cut frame goes out.
+  const cfgOnly = await runAnnexb([head, pk(CONFIG, 0, sps)]);
+  const idrpk = pk(KEY, 1000, idr), trunc = await runAnnexb([head, pk(CONFIG, 0, sps), idrpk.subarray(0, 500)]);
+  eq("annexb.py: EOF before the first complete frame: config only, truncated first frame: exit 3, no frame bytes out",
+    [cfgOnly.code, trunc.code, trunc.out.equals(sps)], [3, 3, true]);
+  // The handshake has a deadline (NG_HANDSHAKE_S): a server that stalls is a failure, not "Connecting" for ever.
+  const hs = { open: true, env: { NG_HANDSHAKE_S: "0.5" } };
+  const stall0 = await runAnnexb([], hs), stall1 = await runAnnexb([Buffer.from([0]), Buffer.alloc(64)], hs);
+  eq("annexb.py: stalled handshake, before the dummy byte and before the codec id: exit 3 within the deadline",
+    [stall0.code, stall0.ms < 3000, stall1.code, stall1.ms < 3000], [3, true, 3, true]);
+  // A session lasts NG_SESSION_S at most (180 s by default), then ends cleanly between packets, even on a still screen.
+  const sess = await runAnnexb([head, pk(CONFIG, 0, sps), idrpk, p1pk.subarray(0, cut)], { open: true, env: { NG_SESSION_S: "0.8" } });
+  eq("annexb.py: session time up on a still screen (a frame cut mid-way): exit 0, the cut frame not written",
+    [sess.code, sess.ms < 3000, sess.out.equals(Buffer.concat([sps, idr, AUDB]))], [0, true, true]);
 }
 
-// ---- the frame stack (fit.js pushFrame): the last 3 paths, oldest first, the newest drawn on top ----
+// ---- the frame stack (fit.js pushFrame): the last 6 paths, oldest first, the newest drawn on top ----
 {
   const s = [];
   pushFrame(s, "a"); pushFrame(s, "b"); pushFrame(s, "b"); pushFrame(s, "c");
   eq("frames: a repeat is not pushed twice", [...s], ["a", "b", "c"]);
-  pushFrame(s, "d");
-  eq("frames: at most 3, the oldest goes, the newest last (on top)", [STACK, [...s]], [3, ["b", "c", "d"]]);
+  for (const p of ["d", "e", "f", "g"]) pushFrame(s, p);
+  eq("frames: at most 6, the oldest goes, the newest last (on top)", [STACK, [...s]], [6, ["b", "c", "d", "e", "f", "g"]]);
   eq("frames: in place", pushFrame(s, "e") === s, true);
 }
 
@@ -529,6 +547,21 @@ const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, 
   await run;
   const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
   eq("stream.sh: no scrcpy where adb runs: screenrecord, as it comes", [log.includes("exec-out screenrecord"), log.includes("app_process")], [true, false]);
+}
+// scrcpy before 4.0 speaks another protocol (no session header): screenrecord, before anything is pushed or read.
+// 5.0.1: the scrcpy path starts (the fake adb's push is logged, then hangs).
+for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) {
+  const sb = sandbox("exec sleep 60");
+  for (const t of ["sh", "base64", "sed", "python3", "od", "tr"]) {
+    const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim();
+    if (w && !existsSync(`${sb.bin}/${t}`)) symlinkSync(w, `${sb.bin}/${t}`);
+  }
+  writeFileSync(`${sb.bin}/scrcpy`, `#!/bin/sh\necho "scrcpy ${ver} <https://example.invalid>"\n`); chmodSync(`${sb.bin}/scrcpy`, 0o755);
+  writeFileSync(`${sb.root}/scrcpy-server`, "jar");
+  await runStream(sb, 3000, { SCRCPY_SERVER_PATH: `${sb.root}/scrcpy-server`, HOME: sb.root });
+  const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
+  eq(ver === "3.3.4" ? "legacy scrcpy version selects screenrecord" : "scrcpy 5.0.1 selects the scrcpy path",
+    [log.includes("exec-out screenrecord"), log.includes(" push ")], want);
 }
 
 // ---- geometry ----
