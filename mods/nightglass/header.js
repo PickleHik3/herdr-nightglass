@@ -2,7 +2,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, closeOverlay, props, spaces, panes, machines, focused, layout, window, shared, setShared, exec } from "herdr";
-import { C, MONO, CLEAR, alpha, dur, ico, ring, level, stop, findNode, anchorBelowRight, setPressed, getPressed, bindingOf } from "./lib.js";
+import { windowHidden, C, MONO, CLEAR, alpha, dur, ico, ring, level, stop, findNode, anchorBelowRight, setPressed, getPressed, bindingOf } from "./lib.js";
 import { snapshot, USAGE_MACHINE, parseUsageJson } from "./data.js";
 
 const MOD = "nightglass";
@@ -18,6 +18,7 @@ const place = (s) => {
   return panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 };
 export function pollChanges(view, cx) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const f = focused();
   const sp = f && spaces().find(s => s.id === f.space);
   const cwd = sp && (f.cwd || place(sp));
@@ -43,6 +44,7 @@ export function usageMachine() {
 }
 // ai-usage-tui --json (by path: ~/.local/bin isn't on sh's PATH there) on USAGE_MACHINE every 120 s (it calls the Anthropic usage endpoints), shared as parsed data.
 export function pollUsage(view, cx) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const um = view.usageM;
   if (!um || view.usageBusy) return;
   const m = machines().find(x => x.name === um);

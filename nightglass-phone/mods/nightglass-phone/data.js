@@ -1,6 +1,6 @@
 // nightglass: live data (machines, spaces, terminals as rows), machine stats and ai-usage parsing.
 import { spaces, machines, panes, agents, terminals, focused, home, shared, setShared, hc } from "herdr";
-import { notePulse, PULSE_MS } from "./lib.js";
+import { notePulse, PULSE_MS, windowHidden } from "./lib.js";
 
 export const LOCAL = "@local";
 export const mkey = (n) => n ?? LOCAL;
@@ -32,14 +32,17 @@ function reportText(term) {
   }
   return null;
 }
-// `own` is the agent's own `since` (herdr-app 0.1.19+, epoch ms; null or absent on older apps and cores): the first
+// `own` is the agent's own `since` (newer apps, epoch ms; null or absent on older apps and cores): the first
 // source when sane, with term.status_ms, tab.changed_at and first sight as the fallback.
 function since(addr, status, term, tab, now, own) {
   const prev = seen.get(addr);
-  if (!prev || prev.status !== status) {
+  const ownOk = typeof own === "number" && own > 1.5e12 && own <= now;
+  // A valid own `since` wins whenever it differs from what is cached, the same status too (it can arrive late after a
+  // reconnect, or the agent left and came back to the state); an absent or invalid one keeps the cached value.
+  if (!prev || prev.status !== status || (ownOk && prev.at !== own)) {
     let at = now;
     const ms = term?.status_ms;
-    if (typeof own === "number" && own > 1.5e12 && own <= now) at = own;
+    if (ownOk) at = own;
     else if (typeof ms === "number" && ms > 1.5e12 && ms <= now) at = ms;
     else if (typeof tab?.changed_at === "number" && tab.changed_at > 1.5e12 && tab.changed_at <= now) at = tab.changed_at;
     seen.set(addr, { status, at });
@@ -216,6 +219,7 @@ export function pickQuestion(text) {
 export const questionOf = (address) => shared(QUESTIONS_KEY)?.[address]?.q ?? null;
 let questionsBusy = false;
 export function pollQuestions(cx, rows) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const want = rows.filter(r => r.agent && r.kind === "waiting").slice(0, 8);
   const cur = shared(QUESTIONS_KEY) ?? {};
   if (questionsBusy || (!want.length && !Object.keys(cur).length)) return;

@@ -23,15 +23,19 @@ import { machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, lay
 const POPUPS = ["usage", "colors"];
 // The zoom found before fit_zoom first stepped it; the desktop layout (and layout-cycle) put it back on the way out.
 const ZOOM_BEFORE = "nightglass-phone.zoomBefore";
+// The fit_zoom option as the last render saw it. The dbar renders in the detail view, where the inbox does not, and
+// publishes it here so the inbox's timer follows a change made in Settings while a terminal is open.
+const FIT_KEY = "nightglass-phone.fitOpt";
 import { WIN, DESIGN_W, zoom, popupOpened, popupClosed, detailOpen, needsRows } from "./phone.js";
 
 // A timer tick that does nothing while the window is hidden (windows keep their timers running; lib.js windowHidden).
 // The first tick after it shows again gets `back` = true, so a poll can skip its own spacing and refresh at once.
-function live(view, fn) {
+function live(fn) {
+  let slept = false; // per timer: each poll gets its own first tick back
   return (cx) => {
-    if (windowHidden()) { view.slept = true; return; }
-    const back = view.slept === true;
-    view.slept = false;
+    if (windowHidden()) { slept = true; return; }
+    const back = slept;
+    slept = false;
     fn(cx, back);
   };
 }
@@ -47,27 +51,27 @@ export default class NightglassPhone extends View {
       showInbox(true); // the inbox view, whatever the last run or the saved layout said
       // The layout is drawn for 412 designed px: when props.fit_zoom is on, step the app zoom to window / 412.
       // The first fit runs as soon as the inbox knows the window's width (inbox.js on_size_change), the timer re-checks.
-      // The layout option "fit_zoom" (Settings > Look, herdr-app 0.1.18+) overrides the block prop. Props are read here
-      // (timers run outside props()); the option is re-read in render (syncFit), which runs again when it changes.
+      // The layout option "fit_zoom" (Settings > Look, herdr-app 0.1.19+) overrides the block prop. Props are read here
+      // (timers run outside props()); the option is re-read in render and on the timer (syncFit); in the detail view the dbar publishes it (FIT_KEY).
       // The timer always runs and does nothing while fitZ is off.
       this.propFit = !!props()?.fit_zoom;
       this.fitZ = this.fitWanted();
-      cx.timer.every(400, () => { if (this.fitZ) this.fitZoom(); });
+      cx.timer.every(400, () => { this.syncFit(); if (this.fitZ) this.fitZoom(); });
       prefetchAgents(cx);
       pollChanges(this, cx);
-      cx.timer.every(2000, live(this, (cx) => pollChanges(this, cx)));
+      cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
       this.usageM = usageMachine(); // opt-in: block prop "usage" (a machine name, or true for USAGE_MACHINE), read here: timers run outside props()
       if (this.usageM) { // no prop: no usage fetching
         pollUsage(this, cx);
-        cx.timer.every(5000, live(this, (cx) => pollUsage(this, cx)));
+        cx.timer.every(5000, live((cx) => pollUsage(this, cx)));
       }
       pollStats(this, cx, true);
-      cx.timer.every(3000, live(this, (cx, back) => pollStats(this, cx, back)));
+      cx.timer.every(3000, live((cx, back) => pollStats(this, cx, back)));
       cx.timer.every(500, (cx) => this.watchFocus(cx));
-      cx.timer.every(30000, live(this, (cx) => cx.notify())); // elapsed times
-      cx.timer.every(500, live(this, (cx) => this.previewTick(cx)));
+      cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
+      cx.timer.every(500, live((cx) => this.previewTick(cx)));
     }
-    if (role === "dbar") cx.timer.every(1000, live(this, (cx) => cx.notify())); // status, title and the needs badge follow the agents
+    if (role === "dbar") cx.timer.every(1000, live((cx) => cx.notify())); // status, title and the needs badge follow the agents
     // The inbox re-renders once when the waiting pulse's window opens or closes (lib.js pulsing; the dbar ticks anyway).
     if (role === "inbox") cx.timer.every(1000, (cx) => { const on = pulsing(); if (on !== this.pulse) { this.pulse = on; cx.notify(); } });
     if (role === "composer") initComposer(this, cx);
@@ -146,7 +150,9 @@ export default class NightglassPhone extends View {
   // stop for good (until the layout is loaded again), so a later manual zoom is never fought.
   fitWanted() {
     const o = layoutOption("fit_zoom");
-    return typeof o === "boolean" ? o : this.propFit;
+    if (typeof o === "boolean") { if (shared(FIT_KEY) !== o) setShared(FIT_KEY, o); return o; }
+    const kept = shared(FIT_KEY);
+    return typeof kept === "boolean" ? kept : this.propFit;
   }
   // Switched on again: fit once more (a fit that finished earlier stays finished until then).
   syncFit() {
@@ -175,6 +181,7 @@ export default class NightglassPhone extends View {
   render() {
     windowHidden(); // read here so the view draws again when the window shows (the poll timers pause while it is hidden)
     if (this.role === "inbox") this.syncFit();
+    else if (this.role === "dbar") this.fitWanted(); // publishes the option for the inbox's timer
     const el = this.renderRole().text_size(13);
     return POPUPS.includes(props()?.role) ? enter(el, this.shown, -4) : el;
   }

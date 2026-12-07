@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, spaces, panes, machines, focused, shared, setShared, exec, hc } from "herdr";
-import { C, MONO, alpha, dur, ring, level } from "./lib.js";
+import { C, MONO, alpha, dur, ring, level, windowHidden } from "./lib.js";
 import { USAGE_MACHINE, parseUsageJson, snapshot, STATS_SCRIPT, parseStats, onArg } from "./data.js";
 import { swipeArea, swipeBody } from "./phone.js";
 
@@ -22,6 +22,7 @@ const place = (s) => {
   return panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 };
 export function pollChanges(view, cx) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const f = focused();
   const sp = f && spaces().find(s => s.id === f.space);
   const cwd = sp && (f.cwd || place(sp));
@@ -42,6 +43,7 @@ export function pollChanges(view, cx) {
 // The stats of every reachable machine (the machine cards show them all): one exec per machine every 15 s (60 s after a
 // failure, 3 s apart at the first), at most one started per tick so the machines are staggered. Shared as parsed data.
 export function pollStats(view, cx, force) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const snap = snapshot();
   const now = Date.now();
   for (const m of snap.machines) {
@@ -76,6 +78,7 @@ export function usageMachine() {
 }
 // ai-usage-tui --json (by path: ~/.local/bin isn't on sh's PATH there) on the usage machine every 120 s, shared as parsed data.
 export function pollUsage(view, cx) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const um = view.usageM;
   if (!um || view.usageBusy) return;
   const m = machines().find(x => x.name === um);
@@ -101,6 +104,7 @@ export function pollUsage(view, cx) {
 export const PREVIEW_MS = 2500;
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
 export function pollPreview(view, cx, address, force) {
+  if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   if (!address || view.pvBusy) return;
   const now = Date.now();
   if (!force && view.pvAddr === address && now - (view.pvAt ?? 0) < PREVIEW_MS) return;
