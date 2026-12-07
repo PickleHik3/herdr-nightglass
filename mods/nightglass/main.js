@@ -14,7 +14,7 @@ import { renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
-import { nodePx, findNode, machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
+import { nodePx, findNode, schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["newmenu", "agentmenu", "spaces", "colors"];
@@ -155,20 +155,21 @@ export default class Nightglass extends View {
     // Focus moved (a sidebar row, the palette, an attention chip) while the board shows: show that terminal.
     else if (boardShown()) showTerminals();
   }
-  // The whole window wears the focused space's machine scheme (the empty view: the machine it
-  // shows; All: its own Storm scheme). Checked every tick, so a color picked for the focused machine applies at once.
+  // The whole window wears the picked palette, tinted toward the focused space's machine colour (the empty view: the
+  // machine it shows). Checked every tick, so a palette or colour picked applies at once.
   // The window wears the colour of the machine whose terminal is on screen, in the All view too (picking a space
-  // there shows that machine's terminal). The neutral Storm scheme is for when no one machine is on screen: the
+  // there shows that machine's terminal). The palette's neutral theme is for when no one machine is on screen: the
   // board, or All with nothing focused.
   applyScheme(snap) {
     const sp = snap.foc && snap.spaces.find(s => s.id === snap.foc.space);
     const key = shared(EMPTY_KEY) ?? sp?.machine;
     const neutral = boardShown() || (key == null && this.openKey(snap) === ALL);
     if (key == null && !neutral) return;
-    const theme = neutral ? ALL_THEME : machineScheme(key).theme;
-    if (theme === this.appliedTheme) return;
-    this.appliedTheme = theme;
-    run("app.theme", { name: theme });
+    const names = schemeThemes(neutral ? null : key);
+    const sig = names.join("|");
+    if (sig === this.appliedTheme) return;
+    this.appliedTheme = sig;
+    for (const name of names) run("app.theme", { name });
   }
   emptyShown() { return shared(EMPTY_KEY) != null; }
   setOpen(key) {
