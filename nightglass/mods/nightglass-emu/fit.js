@@ -135,3 +135,6 @@ export function streamDue(d, now) {
   if (d.stopping || !d.booted) return null;
   return !d.err || now - d.errAt > ERR_RETRY_MS ? "start" : null;
 }
+
+// A stream is started only here (pollInfo, rotation, the 1 s watch), so an error's 60 s back-off always holds.
+export const startDue = (d, now, idle) => !idle && streamDue(d, now) === "start";

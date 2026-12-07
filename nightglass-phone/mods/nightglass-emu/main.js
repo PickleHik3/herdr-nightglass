@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -28,6 +28,10 @@ const onPhone = () => String(call("shared", "layout") ?? "").includes("phone");
 // Hidden window, phone layout: no streams. (The dock's own tab and rail are checked by this.idle().)
 const idle = () => hidden() || onPhone();
 const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
+const boardOn = () => {
+  const find = (n) => n?.id === "main-stack" ? n : (n?.children ?? []).map(find).find(Boolean) ?? null;
+  return find(call("layout"))?.active === "board";
+};
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // The adb program for a shell on its machine: a leading ~/ is that machine's home.
 const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
@@ -200,9 +204,9 @@ export default class EmuDock extends View {
           d.booted = kv.boot === "1";
           d.state = d.booted ? "live" : "booting";
           // The stream's size is fixed when it starts: start it again the other way round.
-          if (turned && !this.turning) { await this.stopStream(d); if (!this.idle()) this.startStream(d); this.fit(cx); }
+          if (turned && !this.turning) { await this.stopStream(d); if (startDue(d, Date.now(), this.idle())) this.startStream(d); this.fit(cx); }
         } else d.state = "starting";
-        if (d.booted && !d.streaming && !this.idle()) this.startStream(d);
+        if (startDue(d, Date.now(), this.idle())) this.startStream(d);
         cx.notify();
       });
     }
@@ -240,7 +244,7 @@ export default class EmuDock extends View {
     d.streaming = false;
     const pid = q(this.dir(d) + "/pid");
     const wait = Date.now() - d.startedAt < 5000 ? `i=0; while [ ! -s ${pid} ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; ` : "";
-    d.stopping = H.exec("sh", ["-c", `${wait}p=$(cat ${pid} 2>/dev/null) && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 })
+    d.stopping = H.exec("sh", ["-c", `${wait}p=$(cat ${pid} 2>/dev/null) && grep -aq stream.sh /proc/"$p"/cmdline 2>/dev/null && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 })
       .catch(() => {}).finally(() => { d.stopping = null; });
     return d.stopping;
   }
@@ -359,7 +363,8 @@ export default class EmuDock extends View {
     cx.notify();
   }
   // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
-  tabShown() { return !!this.tab && call("focused")?.tab === this.tab; }
+  // Not while the Board covers the terminals (main-stack shows `board`: the panes are not laid out then).
+  tabShown() { return !!this.tab && call("focused")?.tab === this.tab && !boardOn(); }
   // The width of the dock and the agent's pane together, once: a fresh split halves the agent's pane, so together
   // they are twice the dock (and the gap). Measured the first time this window shows the tab with the dock unhidden
   // and never resized (the split may come while another tab shows); kept, so a restarted dock keeps it.

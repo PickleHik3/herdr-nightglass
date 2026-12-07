@@ -14,6 +14,7 @@
 # The dock's folder is hidden (.frames): the app reloads a mod when a file in it is saved, but not a hidden one.
 dir=$1 serial=$2 via=$3 adb=$4 size=$5
 [ -n "$size" ] || exit 2
+exec </dev/null >/dev/null 2>&1 # the dock's exec returns at once, never waiting on our pipes
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir" && cd "$dir" || exit 1
 tag=${dir##*/}
@@ -31,7 +32,7 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "ffmpeg is not installed on this machine" > error
   exit 3
 fi
-rm -f error ffmpeg.done rec.fail hb f-*.jpg f-*.jpg.tmp latest .latest
+rm -f error ffmpeg.done rec.fail rec.err hb f-*.jpg f-*.jpg.tmp latest .latest
 echo $$ > pid
 
 stop() {
@@ -68,7 +69,18 @@ esac
 # Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
 # When ffmpeg ends (it died, or was killed), `ffmpeg.done` appears and the loop below stops everything: no ssh
 # session is opened again for a stream nothing reads.
-( while :; do s=$(date +%s); rec; r=$?; [ "$r" -ne 0 ] && [ $(($(date +%s) - s)) -lt 10 ] && : > rec.fail; sleep 0.5; done ) 2>/dev/null | flush |
+# Three quick failures of screenrecord in a row (ssh unreachable, no device): the reason goes to `error` and it all stops.
+( nf=0
+  while :; do
+    s=$(date +%s); rec 2>>rec.err; r=$?
+    if [ "$r" -ne 0 ] && [ $(($(date +%s) - s)) -lt 10 ]; then : > rec.fail; nf=$((nf + 1)); else nf=0; fi
+    if [ "$nf" -ge 3 ]; then
+      last=; [ -s rec.err ] && while IFS= read -r l; do [ -n "$l" ] && last=$l; done < rec.err
+      echo "Screen recording failed${last:+: $last}" > error
+      exit 0
+    fi
+    sleep 0.5
+  done ) 2>/dev/null | flush |
   { ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
     -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log; : > ffmpeg.done; } &
 
@@ -78,10 +90,11 @@ while :; do
   while [ -e "f-$((m + 1)).jpg" ]; do m=$((m + 1)); done
   if [ "$m" -ne "$n" ]; then
     echo "$m" > .latest && mv -f .latest latest
-    while [ "$gone" -le $((m - 5)) ]; do rm -f "f-$gone.jpg"; gone=$((gone + 1)); done
+    while [ "$gone" -le $((m - 30)) ]; do rm -f "f-$gone.jpg"; gone=$((gone + 1)); done
     n=$m
   fi
   i=$((i + 1))
+  if [ -e error ]; then exit 0; fi # screen recording failed (written above); the dock shows it
   if [ -e ffmpeg.done ]; then echo "ffmpeg stopped (see ffmpeg.log)" > error; exit 0; fi
   if [ $((i % 30)) = 0 ]; then
     t=$(date +%s); f=$(stat -c %Y rec.fail 2>/dev/null || echo 0)

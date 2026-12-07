@@ -32,6 +32,12 @@ export function parseEmuClaim(v) {
   const [win, ms, lease, kind] = v.split(":");
   return { win, ms: Number(ms), lease: lease ?? "", done: kind === "done", retry: kind === "2" };
 }
+// A claim covers a lease when it is for the same lease id, or was written after the agent's earliest live lease had
+// begun (30 s of clock difference allowed). So releasing one of an agent's several leases (the earliest, which changes
+// the id) does not reopen a dock the person closed, in any window, however long it has run; a lease taken after the
+// claim was written is new and opens a dock again.
+export const COVER_SKEW_MS = 30000;
+export const claimCovers = (c, w) => !!c && (c.lease === w.lease || Number(w.lease) * 1000 + COVER_SKEW_MS < c.ms);
 const claimOf = (t) => t?.labels?.[LABEL] || null;
 
 export const newEmuState = (id = newWindowId()) => ({ id, leases: null, readAt: -Infinity, reading: false, claim: null, pending: null, seen: {}, stale: {} });
@@ -65,16 +71,18 @@ export function emuTick(state, api, now) {
     try { p = Promise.resolve(api.readLeases()); } catch (e) { p = Promise.reject(e); }
     p.then((text) => {
       state.okAt = now;
+      state.failedAt = null;
       state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000));
       const live = liveList(state.leases);
       if (live !== state.live) { state.live = live; api.share?.(live); }
     },
-      () => { /* unreachable: keep what we had */ })
+      () => { state.failedAt = now; /* unreachable: keep what we had */ })
       .finally(() => { state.reading = false; });
   }
-  // The lease machine can't be read (down, no desktop window ran this): the sidebar's phone glyphs go.
+  // The lease machine can't be read (a read failed, and none has worked for 30 s): the sidebar's phone glyphs go. Only
+  // after a failed read, so a window that was hidden for a while doesn't empty the list before its first new read.
   state.startAt ??= now;
-  if (now - (state.okAt ?? state.startAt) > LIVE_STALE_MS && state.live !== "") { state.live = ""; api.share?.(""); }
+  if (state.failedAt != null && now - (state.okAt ?? state.startAt) > LIVE_STALE_MS && state.live !== "") { state.live = ""; api.share?.(""); }
   if (!state.leases) return false;
 
   const panes = api.panes() ?? [];
@@ -144,7 +152,7 @@ export function emuTick(state, api, now) {
     const v = claimOf(termBy.get(w.address));
     const c = parseEmuClaim(v);
     let kind = "";
-    if (c && c.lease === w.lease) {
+    if (c && claimCovers(c, w)) {
       const s = state.stale[w.address];
       if (c.done || c.retry || !s || now - s.since < STALE_MS) { delete state.seen[w.address]; continue; }
       kind = ":2";
@@ -190,7 +198,7 @@ export function startEmuLauncher(cx, h) {
     label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
     share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
   cx.timer.every(1000, () => {
-    if (h.hidden?.()) return;
+    if (h.hidden?.()) { state.failedAt = null; state.okAt = null; state.startAt = null; return; } // starts afresh when shown
     try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }
   });
   return state;

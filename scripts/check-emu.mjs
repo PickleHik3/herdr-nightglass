@@ -8,8 +8,8 @@ import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf,
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
-import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -128,9 +128,35 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   A.leases = "now=1000\n"; A.closeDocks();
   let t = await settle(A, [W], 3e12);
   eq("leases ended: nothing split", splits(A).length, 1);
-  A.leases = lease([["office", "t142", 1200]]);
+  A.leases = lease([["office", "t142", Math.floor(t / 1000) + 100]]);
   await settle(A, [W], t);
   eq("a new lease: a new dock", splits(A).length, 2);
+}
+
+{ // releasing the earliest of an agent's two leases does not reopen a dock the person closed (any window)
+  const A = app(), W = A.window("w1");
+  A.leases = lease([["office", "t142", 999999000], ["emu", "t142", 999999500]]);
+  let t = await settle(A, [W], 1e12);
+  A.closeDocks();
+  A.leases = lease([["emu", "t142", 999999500]]); // the earlier one is released: the id changes
+  const W2 = A.window("w2");                       // a window started since knows only this one
+  t = await settle(A, [W, W2], t, 60000);
+  eq("one of two leases released: closed dock stays closed", splits(A).length, 1);
+  A.leases = lease([["emu", "t142", Math.floor(t / 1000) + 100]]);
+  await settle(A, [W, W2], t);
+  eq("a lease taken after the claim: a dock again", splits(A).length, 2);
+  eq("claim covers", [claimCovers({ lease: "5", ms: 1e12 }, { lease: "5" }), claimCovers({ lease: "1", ms: 1e12 }, { lease: "9" }), claimCovers({ lease: "1", ms: 5 }, { lease: "9" }), claimCovers(null, { lease: "9" })], [true, true, false, false]);
+}
+
+{ // a long gap (window hidden) with the last read fine: no "" shared before the first new read returns
+  const A = app(), W = A.window("w1"), seen = [];
+  W.api.share = (text) => seen.push(text);
+  A.leases = lease([["office", "t142", 900]]);
+  const t = await steps(A, [W], 1e12, 8000);
+  W.api.readLeases = () => new Promise(() => {}); // the next read is slow
+  W.st.readAt = -Infinity;
+  emuTick(W.st, W.api, t + 100000);
+  eq("after a gap: the live list kept until a read fails", seen, ["server/t142"]);
 }
 
 { // two windows (two devices) race: one split
@@ -380,6 +406,10 @@ for (const [name, cmd, args] of [["flush.py", "python3", ["-u", `${here}mods/nig
 }
 
 // ---- the stream's life (fit.js streamDue) ----
+{
+  const e = { streaming: false, stopping: null, booted: true, startedAt: 0, progressAt: 0, err: "no ffmpeg", errAt: 1000 };
+  eq("start path (pollInfo, rotation): not within 60 s of an error, even when shown", [startDue(e, 30000, false), startDue(e, 61001, false), startDue(e, 61001, true)], [false, true, false]);
+}
 {
   const d = (o) => ({ streaming: true, stopping: null, booted: true, startedAt: 1000, progressAt: 0, err: null, errAt: 0, ...o });
   eq("stream: a frame exists but nothing moved for 10 s: stop", [streamDue(d({ progressAt: 5000 }), 15001), streamDue(d({ progressAt: 5000 }), 14999)], ["stop", null]);
