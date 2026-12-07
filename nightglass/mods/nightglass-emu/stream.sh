@@ -13,11 +13,18 @@ mkdir -p "$dir" && cd "$dir" || exit 1
 rm -f f-*.jpg f-*.jpg.tmp latest .latest
 echo $$ > pid
 : > alive
+# Folders of streams that ended without cleaning up (a crash): nothing has touched their `alive` for a minute.
+now=$(date +%s)
+for o in ../*/; do
+  a=$(stat -c %Y "$o/alive" 2>/dev/null || stat -c %Y "$o" 2>/dev/null || echo "$now")
+  [ $((now - a)) -gt 60 ] && rm -rf "$o"
+done
 
 stop() {
   trap '' TERM
   trap - EXIT INT
   kill 0 2>/dev/null
+  wait # ffmpeg may write one last frame as it goes
   cd / && rm -rf "$dir"
   exit 0
 }
@@ -32,9 +39,9 @@ rec() {
 }
 # flush.py ends each frame as soon as it has arrived (see there); without python3 a frame shows when the next one comes.
 if command -v python3 >/dev/null 2>&1; then flush() { python3 -u "$here/flush.py"; }; else flush() { cat; }; fi
-# Decode on one thread with no probing: frame threads and probing each hold frames back.
+# Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
 ( while :; do rec; sleep 0.5; done ) 2>/dev/null | flush |
-  ffmpeg -nostdin -loglevel fatal -threads 1 -probesize 32 -analyzeduration 0 -f h264 -i - \
+  ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
     -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log &
 
 n=0 gone=1 i=0
