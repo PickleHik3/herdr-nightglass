@@ -1,7 +1,7 @@
 // nightglass: terminal-browser panes (tools/herdr-tb/herdr-tb.mjs starts the browser as an hc terminal in the calling
 // agent's space and tab and asks for its place with labels). Two jobs, both from the terminals' labels:
 //   placing  `ng.place=<direction>,<from terminal>,<size>`: put the terminal's pane beside the `from` pane
-//   focusing `ng.focus=<ms>`: focus that terminal's pane, then clear the label
+//   focusing `ng.focus=<ms>`: focus that terminal's pane, then (a tick later) clear the label if it still holds that value
 // No imports: Herdr's calls come in as `api`, so node can test this file (scripts/check-tbplace.mjs).
 //
 // What the app does on its own: a terminal started with `herdr.space` and `herdr.tab` labels gets a pane in that tab at
@@ -31,7 +31,7 @@ const SIZE_STEPS = 6;      // resize steps toward the asked size
 const CELL_PX = { cols: 9, rows: 17 }; // first guess for the px of a cell, learned from the first step
 
 export const newWindowId = () => Math.random().toString(36).slice(2, 10) || "w";
-export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, handled: {}, focusSeen: {}, stale: {}, nopane: {}, retry: {}, booted: false });
+export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, clears: [], handled: {}, focusSeen: {}, stale: {}, nopane: {}, retry: {}, booted: false });
 
 const machineOf = (addr) => { const i = String(addr).indexOf("/"); return i < 0 ? null : addr.slice(0, i); };
 const qualify = (addr, id) => { const m = machineOf(addr); return m && !String(id).includes("/") ? `${m}/${id}` : id; };
@@ -68,6 +68,11 @@ export function tbTick(state, api, now) {
   // within FOCUS_WAIT_MS is dropped (it is another window's, or the terminal is parked). A label already old when this
   // window starts (its value is the ms it was set) is ignored.
   let acted = false;
+  // The clear of a handled value goes a tick later and only if the label still holds that value, so a newer request
+  // that landed meanwhile is not erased.
+  for (const c of state.clears.splice(0)) {
+    if (terms.find(t => t.address === c.address)?.labels?.["ng.focus"] === c.value) write(c.address, "ng.focus=");
+  }
   for (const t of terms) {
     const v = t.labels?.["ng.focus"];
     if (!v) { delete state.handled[t.address]; delete state.focusSeen[t.address]; continue; }
@@ -80,7 +85,7 @@ export function tbTick(state, api, now) {
     if (paneBy.has(t.address)) {
       state.handled[t.address] = v;
       api.run("pane.focus", { terminal: t.address });
-      write(t.address, "ng.focus=");
+      state.clears.push({ address: t.address, value: v });
       acted = true;
     } else if (now - state.focusSeen[t.address].since >= FOCUS_WAIT_MS) state.handled[t.address] = v;
   }
@@ -105,7 +110,7 @@ export function tbTick(state, api, now) {
     if (had && !fromPane) { done(t.address); return true; } // it has a pane and there is nothing to place it beside
     // No anchor (and no pane): a tab of its own, so the browser is never left without one.
     state.pending = { address: t.address, value: cl.value, req: req ?? { direction: "right", size: null }, from: fromPane?.terminal ?? null,
-      fromPane: fromPane?.pane ?? null, since: now, focus: null, moved: false, tab: !fromPane,
+      fromPane: fromPane?.pane ?? null, since: now, focus: null, moved: false, tab: !fromPane || !!cl.tab,
       stage: had ? "park" : "keep", sent: false, steps: 0, probe: null, perCell: null, last: null };
     return true;
   }
@@ -124,23 +129,32 @@ export function tbTick(state, api, now) {
     if (!live(t) || !t.labels?.["ng.place"]) continue;
     const v = t.labels["ng.placed"];
     const [wid, , kind] = v ? v.split(":") : [];
-    if (kind === "done") continue;
     if (now < (state.retry[t.address] ?? 0)) continue;
     if ((ready.get(machineOf(t.address)) ?? "ready") !== "ready") continue;
-    const sv = state.stale[t.address];
-    if (v && wid !== state.id && !(sv && now - sv.since >= STALE_MS)) continue; // another window's live claim
-    if (v && paneBy.has(t.address)) { // a claim with nobody working on it and a pane seen: that is done
-      done(t.address);
-      state.retry[t.address] = now + 5000;
-      continue;
+    // `done` only stops the placement beside the anchor from running again: a done terminal is still held to the
+    // invariant. One seen without a pane (a late park took it away) gets a tab, under a fresh claim. (A closed pane ends
+    // its terminal, so a live paneless one comes from a park.)
+    const forceTab = kind === "done";
+    let anchor = false;
+    if (forceTab) {
+      if (paneBy.has(t.address) || now - (state.nopane[t.address] ?? now) < NOPANE_MS) continue;
+    } else {
+      const sv = state.stale[t.address];
+      if (v && wid !== state.id && !(sv && now - sv.since >= STALE_MS)) continue; // another window's live claim
+      if (v && paneBy.has(t.address)) { // a claim with nobody working on it and a pane seen: that is done
+        done(t.address);
+        state.retry[t.address] = now + 5000;
+        continue;
+      }
+      const req = parsePlace(t.labels["ng.place"]);
+      anchor = req && paneBy.has(qualify(t.address, req.from));
+      if (!anchor && paneBy.has(t.address)) continue; // not this window's to place: no pane for `from`
+      if (!anchor && !paneBy.has(t.address) && now - (state.nopane[t.address] ?? now) < NOPANE_MS) continue;
     }
-    const req = parsePlace(t.labels["ng.place"]);
-    const anchor = req && paneBy.has(qualify(t.address, req.from));
-    if (!anchor && paneBy.has(t.address)) continue; // not this window's to place: no pane for `from`
-    if (!anchor && !paneBy.has(t.address) && now - (state.nopane[t.address] ?? now) < NOPANE_MS) continue;
     const value = `${state.id}:${now}`;
     state.claim = write(t.address, `ng.placed=${value}`);
     state.claim.value = value;
+    state.claim.tab = forceTab;
     return true;
   }
   return acted;
@@ -203,8 +217,11 @@ function step(state, pend, api, terms, panes, paneBy, now, done) {
     if (pend.fallback) return finish();
     pend.stage = "swap";
   }
+  // Anchor and browser must still share a tab for the swap and every resize (the person may have moved either).
+  const together = () => { const a = panes.find(x => x.pane === pend.fromPane); return !!(a && p && a.tab === p.tab); };
   if (pend.stage === "swap") {
     pend.stage = "size";
+    if (!together()) return finish();
     if ((req.direction === "left" || req.direction === "up") && p && panes.some(x => x.pane === pend.fromPane)) {
       api.run("pane.swap", { pane: p.pane, target: pend.fromPane });
       pend.settleAt = now;
@@ -212,7 +229,7 @@ function step(state, pend, api, terms, panes, paneBy, now, done) {
     }
   }
   if (pend.stage === "size") {
-    if (req.size == null || pend.steps >= SIZE_STEPS || !p) return finish();
+    if (req.size == null || pend.steps >= SIZE_STEPS || !p || !together()) return finish();
     if (pend.settleAt && now - pend.settleAt < 1000) return false;
     if (!pend.probe) { pend.probe = sizes(api, address, pend.from, req.direction); return false; }
     const m = pend.probe.value;

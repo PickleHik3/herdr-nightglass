@@ -27,7 +27,7 @@ function app() {
     terms: [{ address: "box/t1", state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } }],
     panes: [{ pane: "box/p1", terminal: "box/t1", tab: "box/tb1" }, { pane: "box/p9", terminal: "box/t99", tab: "box/tb2" }],
     cells: { "box/t1": { cols: 120, rows: 40 } }, order: ["box/t1"], // left to right
-    log: [], labels: [], doneSeen: [], keepFails: false, writes: [], later: [], n: 0, failLabels: false,
+    log: [], labels: [], doneSeen: [], parkLate: 0, keepFails: false, writes: [], later: [], n: 0, failLabels: false,
   };
   const paneOf = (id) => A.panes.find(p => p.pane === id);
   A.request = (addr, place) => {
@@ -54,10 +54,14 @@ function app() {
           W.focus = { ...W.focus, pane: p.pane, terminal: p.terminal, tab: p.tab };
         }
         if (cmd === "terminal.park" && !A.parkFails) {
-          A.panes = A.panes.filter(p => p.terminal !== args.terminal);
-          const t = A.terms.find(x => x.address === args.terminal);
-          delete t.labels["herdr.space"]; delete t.labels["herdr.tab"];
-          A.order = A.order.filter(a => a !== args.terminal);
+          const doPark = () => {
+            A.panes = A.panes.filter(p => p.terminal !== args.terminal);
+            const t = A.terms.find(x => x.address === args.terminal);
+            delete t.labels["herdr.space"]; delete t.labels["herdr.tab"];
+            A.order = A.order.filter(a => a !== args.terminal);
+          };
+          if (A.parkLate) { let n = A.parkLate; const wait = () => (--n > 0 ? A.later.push(wait) : doPark()); A.later.push(wait); } // the pane goes this many ticks later
+          else doPark();
         }
         if (cmd === "terminal.keep" && !A.keepFails) {
           const at = W.focus.terminal, t = A.terms.find(x => x.address === args.terminal);
@@ -333,6 +337,38 @@ const T = (l) => l.replace(/:\d+/, ":T");
   A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
   await settle(A, [W], 1e12 + 1000);
   eq("stale focus after an empty startup snapshot: ignored", A.log, []);
+}
+
+{ // park completes after WAIT_MS: the request was marked done with the adopted pane still there, then the pane goes
+  const A = app(), W = A.window("");
+  await settle(A, [W], 1e12);
+  A.parkLate = 14;
+  A.request("box/t2", "right,t1,");
+  await settle(A, [W], 1e12 + 20000, { min: 60000 });
+  eq("park completes after timeout: the browser gets a replacement pane", [A.panes.some(p => p.terminal === "box/t2"), A.log.filter(l => l.includes("terminal.keep"))], [true, ['terminal.keep {"terminal":"box/t2","place":"tab"}']]);
+  eq("park completes after timeout: done only with a pane", [A.claim("box/t2").endsWith(":done"), A.doneSeen.every(x => x)], [true, true]);
+}
+{ // a new focus request lands before the clear for the old one: the new one still focuses
+  const A = app();
+  A.terms.push({ address: "box/t5", state: "live", labels: { "herdr.tab": "tb1" } });
+  A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
+  const W = A.window("");
+  await settle(A, [W], 1e12);
+  const lab = A.terms.find(t => t.address === "box/t5").labels;
+  lab["ng.focus"] = "1000000020000";
+  tbTick(W.st, W.api, 1e12 + 20000);
+  lab["ng.focus"] = "1000000020500"; // the newer value is in before the old acknowledgement
+  await settle(A, [W], 1e12 + 21000);
+  eq("new focus request overtakes old clear: focused twice, label cleared at the end", [A.log.filter(l => l.startsWith("pane.focus")).length, lab["ng.focus"] ?? null], [2, null]);
+}
+{ // the anchor moves to another tab during the size probe: no resize
+  const A = app(), W = A.window("");
+  await settle(A, [W], 1e12);
+  A.request("box/t2", "right,t1,0.25");
+  const t = await settle(A, [W], 1e12 + 20000, { until: () => W.st.pending?.probe });
+  A.panes.find(p => p.pane === "box/p1").tab = "box/tb2";
+  await settle(A, [W], t + 1000);
+  eq("anchor changes tabs during size probe: no resize", A.log.filter(l => l.startsWith("pane.resize")), []);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }

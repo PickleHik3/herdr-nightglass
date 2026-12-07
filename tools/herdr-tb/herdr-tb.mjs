@@ -97,7 +97,7 @@ const idOf = (pane) => (typeof pane === "string" ? pane : pane?.id);
 const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)?$/.test(id);
 
 export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc, byTty = terminalOfTty, sock = socketPath() } = {}) {
-  const get = (id) => hcCall(hc, ["get", id, "--json"]);
+  const get = (id, ms = LOOKUP_MS) => hcCall(hc, ["get", id, "--json"], true, ms);
   const need = (id) => { if (!validId(id)) throw fail("no pane given"); return id; };
 
   const methods = {
@@ -118,7 +118,11 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
       if (!Array.isArray(p.command) || !p.command.length || !p.command.every((a) => typeof a === "string")) throw fail("command must be a non-empty array of strings");
       const size = p.size == null ? "" : Number(p.size);
       if (size !== "" && !(size > 0 && size < 1)) throw fail("size must be between 0 and 1");
-      const t = await get(from);
+      // terminal-browser gives `split` 8 s and treats a later answer as a failure (then retries): the lookup gets 2 s and
+      // the launch 3 s, and a lookup that ate its share means no launch at all.
+      const t0 = Date.now();
+      const t = await get(from, 2000);
+      if (Date.now() - t0 > 2500) throw fail("looking up the terminal took too long");
       const { "herdr.space": space, "herdr.tab": tab } = t.labels ?? {};
       if (!space || !tab) throw fail(`${from} is not in a Herdr tab`);
       const cwd = typeof caller?.cwd === "string" && caller.cwd ? caller.cwd : t.cwd;
@@ -131,7 +135,7 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
         "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`,
         "--label", `ng.place=${p.direction},${from},${size}`,
         "--", "env", GRAPHICS_ENV, `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, ...p.command];
-      await hcCall(hc, args);
+      await hcCall(hc, args, true, 3000);
       return {};
     },
 
@@ -182,8 +186,43 @@ export function socketPath(env = process.env) {
   return env.HERDR_TB_SOCKET || path.join(env.XDG_RUNTIME_DIR || "/tmp", "herdr-tb.sock");
 }
 
-// Listens on `sock` (mode 0600), one request per connection. A stale socket file is removed; a live one is an error.
+// The lock file `<sock>.lock` (pid, created O_EXCL) is held for the process's life: exactly one helper may probe,
+// unlink and bind the socket. A lock whose pid is dead is moved away by an atomic rename, which only one taker wins.
+function takeLock(lock, sock) {
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  const pidOf = (f) => { try { return Number(fs.readFileSync(f, "utf8")); } catch { return null; } };
+  for (let i = 0; i < 5; i++) {
+    try {
+      const fd = fs.openSync(lock, "wx", 0o600);
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      return () => { if (pidOf(lock) === process.pid) try { fs.unlinkSync(lock); } catch { /* gone */ } };
+    } catch (e) { if (e.code !== "EEXIST") throw e; }
+    const pid = pidOf(lock);
+    let young = false;
+    try { young = Date.now() - fs.statSync(lock).mtimeMs < 5000; } catch { continue; }
+    if (alive(pid) || (!(pid > 0) && young)) throw new Error(`already running at ${sock}`);
+    const moved = `${lock}.${process.pid}`;
+    try { fs.renameSync(lock, moved); } catch { continue; } // another helper took it
+    const was = pidOf(moved);
+    if (was !== pid && alive(was)) { try { fs.linkSync(moved, lock); } catch { /* a newer one is there */ } fs.unlinkSync(moved); throw new Error(`already running at ${sock}`); }
+    fs.unlinkSync(moved);
+  }
+  throw new Error(`could not take the lock for ${sock}`);
+}
+
 export async function serve(sock, handler = createHandler({ sock })) {
+  const release = takeLock(`${sock}.lock`, sock);
+  try {
+    const server = await serveUnlocked(sock, handler);
+    server.once("close", release);
+    process.once("exit", release);
+    return server;
+  } catch (e) { release(); throw e; }
+}
+
+// Listens on `sock` (mode 0600), one request per connection. A stale socket file is removed; a live one is an error.
+async function serveUnlocked(sock, handler) {
   await new Promise((resolve, reject) => {
     let st = null;
     try { st = fs.lstatSync(sock); } catch { return resolve(); }
