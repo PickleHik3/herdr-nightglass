@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, LEASE_MACHINE, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, targetWidth, resizeStep, toDevice, frameH, bezel } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, targetWidth, resizeStep, toDevice, frameH, bezel, closeDue, rescaleTotal } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -25,6 +25,7 @@ const hidden = () => call("window")?.visible === false;
 // The phone layout has no room for a dock. A dock pane belongs to its tab, so a copy started on the desktop layout
 // lives on after a switch to the phone one: it stops its streams there and starts them again on the way back.
 const onPhone = () => String(call("shared", "layout") ?? "").includes("phone");
+// Hidden window, phone layout: no streams. (The dock's own tab and rail are checked by this.idle().)
 const idle = () => hidden() || onPhone();
 const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -62,19 +63,42 @@ export default class EmuDock extends View {
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
     this.mode = "watch";
     this.size = null;        // logical px
-    this.sizer = { total: null, ratio: 1, asked: 0, before: 0, tries: 0, sig: null };
+    this.sizer = { total: null, ratio: 1, asked: 0, before: 0, tries: 0, sig: null, base: null, dirtyAt: 0 };
     this.started = Date.now();
     this.emptyReads = 0;
     this.hidden = this.load("hidden") === true;
     if (call("checking")) return;
     if (!onPhone()) this.pollLeases(cx); // none there (see onPhone)
     cx.timer.every(LEASE_MS, (cx) => {
-      if (onPhone()) { for (const d of this.devs.values()) this.stopStream(d); cx.notify(); }
+      if (onPhone()) cx.notify();
       else if (!hidden()) this.pollLeases(cx);
     });
-    cx.timer.every(INFO_MS, (cx) => { if (!idle()) this.pollInfo(cx); });
-    cx.timer.every(FRAME_MS, (cx) => { if (!idle()) this.pollFrames(cx); });
+    cx.timer.every(INFO_MS, (cx) => { if (!this.idle()) this.pollInfo(cx); });
+    cx.timer.every(FRAME_MS, (cx) => { if (!this.idle()) this.pollFrames(cx); });
+    cx.timer.every(1000, (cx) => this.watch(cx));
     cx.timer.every(ALIVE_MS, () => this.touchAlive());
+  }
+
+  // No streams (they cost ssh and ffmpeg decoding) while nobody sees the screens: the window hidden, the phone layout,
+  // the dock folded to its rail (it only draws dots), or its tab not shown. Without `focused` (an older app) the tab
+  // counts as shown.
+  idle() { return idle() || this.hidden || (fn("focused") !== null && !this.tabShown()); }
+  // Once a second: stop the streams while idle, start them again when the dock shows; apply a settled resize.
+  watch(cx) {
+    if (this.idle()) { for (const d of this.devs.values()) this.stopStream(d); }
+    else for (const d of this.devs.values()) if (d.booted && !d.streaming) this.startStream(d);
+    const sz = this.sizer;
+    if (sz.dirtyAt && !sz.asked && Date.now() - sz.dirtyAt > 600 && this.size && this.tabShown()) {
+      sz.dirtyAt = 0;
+      if (sz.total != null && sz.base) {
+        sz.total = rescaleTotal(sz.total, sz.base, this.size.w);
+        this.save("total", sz.total);
+      }
+      sz.base = this.size.w;
+      sz.sig = null;
+      this.refit(cx);
+      cx.notify();
+    }
   }
 
   // ---- per props: localStorage is shared by copies with the same mod and props ----
@@ -109,7 +133,7 @@ export default class EmuDock extends View {
       for (const l of want) this.devs.get(l.slot).lease = l;
       this.emptyReads = want.length ? 0 : this.emptyReads + 1;
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
-      if (!want.length && this.emptyReads >= 2 && Date.now() - this.started > 10000) { this.closeSelf(); return; }
+      if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
       if (want.length) this.pollInfo(cx);
       // The pane's header shows its name, else the mod's: name it once.
       const me = this.myPane();
@@ -164,9 +188,9 @@ export default class EmuDock extends View {
           d.booted = kv.boot === "1";
           d.state = d.booted ? "live" : "booting";
           // The stream's size is fixed when it starts: start it again the other way round.
-          if (turned && !this.turning) { await this.stopStream(d); this.startStream(d); this.refit(); }
+          if (turned && !this.turning) { await this.stopStream(d); if (!this.idle()) this.startStream(d); this.refit(); }
         } else d.state = "starting";
-        if (d.booted && !d.streaming) this.startStream(d);
+        if (d.booted && !d.streaming && !this.idle()) this.startStream(d);
         cx.notify();
       });
     }
@@ -302,8 +326,13 @@ export default class EmuDock extends View {
       const moved = w - sz.before;
       if (Math.sign(moved) === Math.sign(sz.asked) && Math.abs(moved) > 1) sz.ratio = Math.abs(moved) / Math.abs(sz.asked);
       sz.asked = 0;
+      sz.base = w;
       this.fitStep();
-    } else this.refit(cx);
+    } else {
+      // Not our doing: the window or the split changed. Measure again once it settles (watch).
+      if (was && sz.total != null && Math.abs(w - was.w) > 2 && this.tabShown()) { sz.dirtyAt = Date.now(); sz.base ??= was.w; }
+      this.refit(cx);
+    }
     cx.notify();
   }
   // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
@@ -315,6 +344,7 @@ export default class EmuDock extends View {
     const sz = this.sizer;
     if (sz.total != null || sz.moved || this.hidden || !this.size || !this.tabShown()) return;
     sz.total = 2 * this.size.w + 8;
+    sz.base = this.size.w;
     this.save("total", sz.total);
   }
   n() { return Math.max(1, Math.min(3, this.devs.size)); }

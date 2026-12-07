@@ -55,3 +55,12 @@ export const toDevice = (fx, fy, dev) => ({
   x: Math.round(Math.min(1, Math.max(0, fx)) * (dev.w - 1)),
   y: Math.round(Math.min(1, Math.max(0, fy)) * (dev.h - 1)),
 });
+
+// The dock closes its pane when its leases ended: no lease of its terminals on two reads in a row, and not in the
+// first 10 s after it opened (the leases may not be listed yet). `empty`: reads in a row with none.
+export const CLOSE_READS = 2, CLOSE_GRACE_MS = 10000;
+export const closeDue = (empty, openedAt, now) => empty >= CLOSE_READS && now - openedAt > CLOSE_GRACE_MS;
+
+// The pane or window was resized by something other than the dock's own steps: the dock went from `base` to `w`, so
+// the dock and agent pane together (`total`) changed by the same ratio (Herdr keeps split ratios on a window resize).
+export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ? Math.round(total * w / base) : total;

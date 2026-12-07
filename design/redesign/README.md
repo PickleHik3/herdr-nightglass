@@ -2,8 +2,8 @@
 
 Files of the design canvas "Nightglass redesign": https://claude.ai/artifact/P8U2oXppRatf6tLonZ6u2f
 (private; share it from the page before sending the link). `canvas.json` is the canvas index. Each
-`.dc.html` is one artboard, with every colour and size written inline. Nothing here has been built
-into `mods/`, `layouts/` or `themes/` yet.
+`.dc.html` is one artboard, with every colour and size written inline. Built so far: the emulator dock in the agent's pane (`mods/nightglass-emu/`, opened by `mods/nightglass/emu.js`) and the phone glyph on a sidebar row. The rest has not been built
+into `mods/`, `layouts/` or `themes/` yet; the dock's pop-out button and pane-header chip are listed in `nightglass/RECIPE.md` under "Not built".
 
 | File | What it shows |
 |---|---|
