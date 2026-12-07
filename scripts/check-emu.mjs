@@ -7,7 +7,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
 import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
@@ -35,6 +35,16 @@ eq("core: default, or absent (a lease from before it was written), is ours; anot
 eq("core: parsed", parseLeases(coreText("sandbox")).leases[0].core, "sandbox");
 eq("address", [leaseAddress({ terminal: "t142" }), leaseAddress({ terminal: "box/t1" })], ["server/t142", "box/t1"]);
 eq("empty output", parseLeases(""), { now: null, leases: [] });
+// The lease machine is whichever known name the app has ("server" on one desktop, "amal-build" on another).
+{
+  const got = [useLeaseMachine(undefined), useLeaseMachine([{ name: null }, { name: "macmini" }])];
+  const named = useLeaseMachine([{ name: null }, { name: "amal-build", layout: "ready" }]);
+  const after = [leaseMachine(), leaseAddress({ terminal: "t142" }), SLOTS.emu.on, SLOTS.emu2.on, SLOTS.office.on];
+  const back = useLeaseMachine([{ name: "server" }, { name: "amal-build" }]);
+  eq("lease machine: unknown list keeps it, none known is null, a known name is taken (first of the list wins)",
+    [got, named, after, back, leaseAddress({ terminal: "t1" }), SLOTS.emu.on],
+    [["server", null], "amal-build", ["amal-build", "amal-build/t142", "amal-build", "amal-build", null], "server", "server/t1", "server"]);
+}
 eq("wanted docks: one per agent, its earliest lease", wantedDocks([{ terminal: "t1", since: 50 }, { terminal: "t1", since: 40 }, { terminal: "t2", since: 7 }]),
   [{ address: "server/t1", lease: "40" }, { address: "server/t2", lease: "7" }]);
 eq("label args", emuLabelArgs("server/t142", "ab:1:900"), ["label", "server/t142", "nightglass.emu=ab:1:900"]);

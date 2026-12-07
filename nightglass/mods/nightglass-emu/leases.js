@@ -4,8 +4,20 @@
 // The same file is in mods/nightglass/ (the launcher) and mods/nightglass-emu/ (the dock); keep them byte-identical
 // (scripts/check-emu.mjs fails otherwise). No imports, so node can test it.
 
-// The Herdr machine that keeps the leases (and runs the emu/emu2 emulators): its name in `hc machine ls`.
-export const LEASE_MACHINE = "server";
+// The Herdr machine that keeps the leases (and runs the emu/emu2 emulators). Each app names its machines itself, so
+// this is the first of these names that the app has (`useLeaseMachine`, from its `machines()`); "server" until then.
+export const LEASE_MACHINES = ["server", "amal-build"];
+let machine = LEASE_MACHINES[0];
+export const leaseMachine = () => machine;
+// Picks the name from the app's machine list; null when the app has none of them (then nothing reads leases).
+// A list that is not an array (not known yet) keeps the current name.
+export function useLeaseMachine(ms) {
+  if (!Array.isArray(ms)) return machine;
+  const name = LEASE_MACHINES.find(n => ms.some(m => m?.name === n));
+  if (!name) return null;
+  if (name !== machine) { machine = name; for (const s of Object.values(SLOTS)) if (s.ssh === LEASE_SSH) s.on = name; }
+  return name;
+}
 // The ssh host the app's machine reaches it by, for the live stream (ssh as configured there).
 export const LEASE_SSH = "amal-build";
 
@@ -15,8 +27,8 @@ export const LEASE_SSH = "amal-build";
 // adb is not on the PATH of a non-interactive ssh or exec there.
 const SDK_ADB = "~/Android/Sdk/platform-tools/adb";
 export const SLOTS = {
-  emu: { serial: "emulator-5554", on: LEASE_MACHINE, ssh: LEASE_SSH, adb: SDK_ADB },
-  emu2: { serial: "emulator-5556", on: LEASE_MACHINE, ssh: LEASE_SSH, adb: SDK_ADB },
+  emu: { serial: "emulator-5554", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
+  emu2: { serial: "emulator-5556", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
   office: { serial: "127.0.0.1:5555", on: null, ssh: null, adb: "~/.local/bin/adb" },
 };
 
@@ -64,4 +76,4 @@ export function liveLeases(parsed, nowS) {
 }
 
 // The app address of the terminal that holds a lease: "server/t142".
-export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${LEASE_MACHINE}/${l.terminal}`;
+export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${machine}/${l.terminal}`;

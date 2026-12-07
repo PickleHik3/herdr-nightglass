@@ -3,7 +3,7 @@
 // machine (leases.js); for each live lease whose terminal has a pane and no dock in that pane's tab yet, it splits that
 // pane to the right with the dock. The dock sizes itself and closes its own pane when the leases end.
 // No imports from Herdr: its calls come in as `api`, so node can test this file (scripts/check-emu.mjs).
-import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, LEASE_MACHINE } from "./leases.js";
+import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, leaseMachine, useLeaseMachine } from "./leases.js";
 
 export const DOCK_MOD = "nightglass-emu";
 const LEASE_MS = 5000;     // how often the leases are read
@@ -192,8 +192,8 @@ export function startEmuLauncher(cx, h) {
     // No machine of that name (a gallery install without one): nothing to read, no exec.
     readLeases: () => {
       const ms = h.machines?.();
-      if (Array.isArray(ms) && !ms.some(m => m.name === LEASE_MACHINE)) return Promise.resolve("now=\n");
-      return h.exec("sh", ["-c", LEASE_SCRIPT], { on: LEASE_MACHINE, timeout: 15000 }).then(ok);
+      if (!useLeaseMachine(ms)) return Promise.resolve("now=\n");
+      return h.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 }).then(ok);
     },
     label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
     share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
