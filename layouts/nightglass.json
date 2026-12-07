@@ -21,7 +21,7 @@
     "board": {
       "kind": "switch",
       "label": "Board",
-      "description": "The Board pill in the strip and the board view.",
+      "description": "The Board pill in the title bar and the board view.",
       "default": true
     }
   },
@@ -54,7 +54,7 @@
       "id": "sidebar",
       "type": "block",
       "size": {
-        "px": 268
+        "px": 264
       },
       "min": 56,
       "max": 480,
@@ -75,26 +75,13 @@
           "id": "header",
           "type": "block",
           "size": {
-            "px": 38
+            "px": 40
           },
           "window_drag": true,
           "content": {
             "mod": "nightglass",
             "props": {
               "role": "header"
-            }
-          }
-        },
-        {
-          "id": "strip",
-          "type": "block",
-          "size": {
-            "px": 82
-          },
-          "content": {
-            "mod": "nightglass",
-            "props": {
-              "role": "strip"
             }
           }
         },
@@ -134,7 +121,7 @@
                             "role": "pane"
                           }
                         },
-                        "height": 34,
+                        "height": 36,
                         "position": "top",
                         "reveal": "always"
                       }

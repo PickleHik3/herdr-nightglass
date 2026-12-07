@@ -1,15 +1,15 @@
-// nightglass: the header (search pill, panel toggles, window buttons) and the usage popup.
+// nightglass: the title bar (tabs, search pill, attention chip, panel toggles, window buttons) and the usage parts.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, closeOverlay, props, spaces, panes, machines, focused, layout, window, shared, setShared, exec } from "herdr";
 import { windowHidden, C, MONO, CLEAR, alpha, dur, ico, ring, level, stop, findNode, anchorBelowRight, setPressed, getPressed, bindingOf } from "./lib.js";
 import { snapshot, USAGE_MACHINE, parseUsageJson } from "./data.js";
+import { tabsWell, attentionChip } from "./strip.js";
 
 const MOD = "nightglass";
 const USAGE_KEY = "nightglass.usage";
 const USAGE_W = 392;
 const ROW_H = 54;
-const RIGHT_RESERVE = 360; // Files + Changes +N + Settings + window buttons
 const usageHeight = (n) => Math.min(720, 24 + 18 + 16 + n * ROW_H + 34 + (n + 2) * 8);
 
 // ---- pollers (called from timers, each with its own cx) ----
@@ -100,7 +100,7 @@ function panelButtons(view) {
   syncPanel(view, spaces().find(s => s.active), panel, body, ["files", "changes"]);
   const btn = (id, label, icon, extra) => {
     const on = !panel.hidden && body.active === id;
-    const b = h_flex().id(`tn-panel-${id}`).h(28).px(10).gap(6).flex_none().items_center().rounded(8);
+    const b = h_flex().id(`tn-panel-${id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(8);
     // No fill at rest; the on-state is the raised tint with primary text.
     return b.bg(on ? C.raised : CLEAR)
       .text_size(12).text_color(on ? C.fg : C.muted)
@@ -117,7 +117,7 @@ function panelButtons(view) {
 }
 
 function windowButtons() {
-  const btn = (id, icon, action, danger) => h_flex().id(id).w(30).h(28).flex_none().justify_center().items_center().rounded(8)
+  const btn = (id, icon, action, danger) => h_flex().id(id).w(28).h(28).flex_none().justify_center().items_center().rounded(8)
     .cursor_pointer().hover(s => s.bg(danger ? C.red : C.raised))
     .on_mouse_down("left", stop).on_click(action).child(ico(icon, 12, C.muted));
   return [
@@ -132,6 +132,9 @@ const UROW = 62; // one account row in the expanded usage list
 const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
 const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
 
+// One 40 px bar, the same whatever the tabs or the attention say: the tabs well (it shrinks, its tabs truncate), the
+// search pill centered in the room left over, the attention chip, then the panel buttons and the window buttons.
+// The block drags the window (layout window_drag) from its empty areas; every control stops its press.
 export function renderHeader(view) {
   const snap = snapshot();
   // Stable sample: the lowest terminal address, so the pill's text doesn't change with focus.
@@ -139,17 +142,10 @@ export function renderHeader(view) {
     .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
   const key = bindingOf("app.palette");
   const win = !!window()?.buttons;
-  // The pill is centered on the window, not the header: an absolute band reaches left over the
-  // sidebar (its layout width + the root gap) to the window's padding, and centers the pill in it
-  // by flex, with equal insets on both sides wide enough to clear the sidebar and the right-hand
-  // buttons. No measured width is used (a measured size can disagree with layout px under zoom),
-  // and nothing on the right (usage rings, the Changes count) can move it.
-  const sbNode = findNode(layout(), "sidebar");
-  const sb = sbNode && !sbNode.hidden ? (sbNode.size?.px ?? 268) + 8 : 0;
-  const inset = Math.max(sb + 12, RIGHT_RESERVE);
-  return h_flex().id("tn-header").relative().size_full().px(12).gap(8).items_center().overflow_hidden()
-    .child(h_flex().absolute().top(0).bottom(0).left(-sb).right(0).px(inset).justify_center().items_center()
-      .child(h_flex().id("tn-search").flex_1().min_w(120).max_w(440).h(30).pl(10).pr(6).gap(8).items_center().rounded(15)
+  return h_flex().id("tn-header").size_full().pl(2).pr(4).gap(12).items_center().overflow_hidden()
+    .child(tabsWell(snap))
+    .child(h_flex().flex_1().min_w(96).justify_center()
+      .child(h_flex().id("tn-search").w_full().max_w(340).min_w(0).h(30).pl(12).pr(6).gap(8).items_center().rounded(15)
       .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer()
       .on_mouse_down("left", stop).on_click(() => run("app.palette"))
       .child(ico("search", 13, C.muted))
@@ -157,14 +153,15 @@ export function renderHeader(view) {
         .child(div().flex_none().child("Jump to an agent, "))
         .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.fg).child(sample))
         .child(div().flex_none().child(", or a command")))
-      .when(!!key, el => el.child(div().flex_none().px(8).py(1).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5)
+      .when(!!key, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5)
         .text_color(C.muted).child(key)))))
-    .child(div().flex_1().h(1))
-    .children(panelButtons(view))
-    .child(h_flex().id("tn-settings").size(28).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
-      .hover(s => s.bg(C.raised)).tooltip("Settings")
-      .on_mouse_down("left", stop).on_click(() => run("app.settings")).child(ico("settings", 15, C.muted)))
-    .when(win, el => el.child(div().w(6)).children(windowButtons()));
+    .child(attentionChip(snap))
+    .child(h_flex().flex_none().gap(2).items_center()
+      .children(panelButtons(view))
+      .child(h_flex().id("tn-settings").size(28).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
+        .hover(s => s.bg(C.raised)).tooltip("Settings")
+        .on_mouse_down("left", stop).on_click(() => run("app.settings")).child(ico("settings", 15, C.muted)))
+      .when(win, el => el.child(div().w(1).h(16).flex_none().mx(6).bg(C.rim)).children(windowButtons())));
 }
 
 // ---- Claude usage (sidebar dock) ----
@@ -190,24 +187,23 @@ export function usageParts(view) {
     const g = groups.find(x => x.tool === tool) ?? (groups.push({ tool, rows: [] }), groups[groups.length - 1]);
     g.rows.push(r);
   }
-  // Glass: one well per tool, 34 high, rings 22. Laid out by flex alone (a measured width can
-  // disagree with the laid-out one under zoom, which clipped the last well): a tool with one
-  // account gets a well just as wide as its icon and ring; tools with several share the rest,
-  // their rings in centered slots no wider than RING + 8, so they stay close at any width.
-  const RING = 22, GAP = 6, SLOT_MAX = RING + 8;
+  // One well per tool, 34 high: its name at the left, its rings at the right (22 px, 6 apart), as the design's widgets.
+  // Laid out by flex alone (a measured width can disagree with the laid-out one under zoom, which clipped the last
+  // well): a tool with one account gets a well just wide enough for its label and ring; tools with several share
+  // the rest.
+  const RING = 22, GAP = 6;
   const fit = groups.every(g => g.rows.length === 1) ? [] : groups.filter(g => g.rows.length === 1);
   const ringOf = (r) => { const [wc, hc] = ringColors(r); return ring(RING, r.week, r.five, wc, hc); };
   const head = h_flex().id("tn-usage-head").w_full().h(34).flex_none().gap(GAP).items_center().cursor_pointer().on_click(toggle)
     .opacity(u.stale ? 0.6 : 1)
     .tooltip(openState ? "" : `Claude usage · ${rows.length} account${rows.length === 1 ? "" : "s"} · ai-usage-tui on ${um}`)
-    .children(groups.map(g => h_flex().h(34).px(6).gap(6).items_center().rounded(10).bg(C.well)
+    .children(groups.map(g => h_flex().h(34).px(8).gap(8).items_center().rounded(10).bg(C.well).overflow_hidden()
       .when(fit.includes(g), el => el.flex_none())
       .when(!fit.includes(g), el => el.flex_1().min_w(0))
       .hover(s => s.bg(C.raised))
-      .child(toolIcon(g.tool, RING))
-      .when(fit.includes(g), el => el.child(ringOf(g.rows[0])))
-      .when(!fit.includes(g), el => el.child(h_flex().flex_1().min_w(0).justify_center().items_center()
-        .children(g.rows.map(r => h_flex().flex_1().min_w(RING).max_w(SLOT_MAX).justify_center().child(ringOf(r))))))));
+      .child(div().flex_none().text_size(11).text_color(C.muted).child(g.tool === "codex" ? "Codex" : "Claude"))
+      .when(!fit.includes(g), el => el.child(div().flex_1().min_w(0).h(1)))
+      .child(h_flex().flex_none().gap(GAP).items_center().children(g.rows.map(ringOf)))));
   if (!openState) return { head, panel: null };
   const bar = (label, pct, reset) => h_flex().w_full().gap(6).items_center().font_family(MONO).text_size(10.5)
     .child(div().w(18).flex_none().text_color(C.muted).child(label))

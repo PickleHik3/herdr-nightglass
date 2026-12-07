@@ -1,5 +1,5 @@
 // nightglass: the board. One screen of every agent on every machine in four columns (Needs you, Working, Done, Idle),
-// shown in the main stack in place of the terminals: the strip's Board pill opens it, a tab (or opening an agent) goes
+// shown in the main stack in place of the terminals: the title bar's Board pill opens it, a tab (or opening an agent) goes
 // back. A waiting card quotes what the agent asks (data.js pollQuestions); a finished one can be dismissed into Idle.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
 import { div } from "gpui-kit";
@@ -133,11 +133,11 @@ export function renderBoard(view) {
       .children(["waiting", "working", "done", "idle"].map(k => column(k, cols[k]))));
 }
 
-// The strip's Board pill: before the tabs, with the count of agents waiting on you.
+// The title bar's Board pill: before the tabs, with the count of agents waiting on you.
 export function boardPill(snap) {
   const on = boardShown();
   const n = snap.rows.filter(r => r.agent && r.kind === "waiting").length;
-  return h_flex().id("tn-board-pill").h(26).flex_none().pl(9).pr(n ? 5 : 10).gap(7).items_center().rounded(8)
+  return h_flex().id("tn-board-pill").h(28).flex_none().pl(10).pr(n ? 6 : 10).gap(6).items_center().rounded(8)
     .bg(on ? C.raised : CLEAR).when(on, el => el.shadow_md())
     .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(on ? "Back to the terminals" : "Every agent on one board")
     .on_click((_e, cx) => { if (on) showTerminals(); else showBoard(); cx.notify(); })
