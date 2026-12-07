@@ -4,10 +4,16 @@
 // terminal"); hc terminals have no such API, so this helper answers it on every machine where agents run:
 //   getCurrentPane   the pane is the hc terminal (HC_TERMINAL_ID) of a process on the asked tty, else of the first
 //                    process up the caller's parent chain that has it
-//   split            starts the command as a new hc terminal in the caller's Herdr space and tab, with a request
-//                    label `ng.place=<direction>,<from>,<size>` that the Nightglass header (tbplace.js) acts on
+//   split            starts the command as a background hc terminal: a sub-agent of the calling agent's terminal that
+//                    outlives it, with no herdr.space/herdr.tab labels (so the app adopts nothing) and one request
+//                    label `ng.place=<direction>,<from>,<size>` that the Nightglass header (tbplace.js) acts on: it
+//                    gives the terminal a pane beside the agent's. Without Nightglass, or with the agent's pane gone,
+//                    the browser runs without a pane; `terminal-browser action` still drives it.
+//                    (The browser's own pane question, getCurrentPane on its tty, answers null until it has a pane
+//                    and a herdr.tab label; terminal-browser asks again on each `where` until it gets one.)
 //   listPanes        live hc terminals that sit in a Herdr tab
-//   focusPane        sets `ng.focus=<ms>` on the terminal; the Nightglass header focuses its pane
+//   focusPane        sets `ng.focus=<ms>` on the terminal, a new value each time (nobody clears it); the Nightglass
+//                    header focuses its pane once per value
 //   pasteKey         hc keys <t> ctrl+v
 // Left out on purpose (hello lists only what works): sendText (hc send always presses Enter) and neighbor (no
 // geometry outside the app).
@@ -99,6 +105,7 @@ const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_
 export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc, byTty = terminalOfTty, sock = socketPath() } = {}) {
   const get = (id, ms = LOOKUP_MS) => hcCall(hc, ["get", id, "--json"], true, ms);
   const need = (id) => { if (!validId(id)) throw fail("no pane given"); return id; };
+  let lastFocus = 0;
 
   const methods = {
     hello: async () => ({ name: NAME, methods: METHODS }),
@@ -123,16 +130,17 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
       const t0 = Date.now();
       const t = await get(from, 2000);
       if (Date.now() - t0 > 2500) throw fail("looking up the terminal took too long");
-      const { "herdr.space": space, "herdr.tab": tab } = t.labels ?? {};
-      if (!space || !tab) throw fail(`${from} is not in a Herdr tab`);
+      if (!t.labels?.["herdr.tab"]) throw fail(`${from} is not in a Herdr tab`);
       const cwd = typeof caller?.cwd === "string" && caller.cwd ? caller.cwd : t.cwd;
-      // --no-parent: the browser outlives this helper and the calling agent (a parent's end would end it).
+      // No herdr.space/herdr.tab labels: a terminal with them is adopted into a pane at once, wherever the app puts it;
+      // without them only tbplace.js gives it one, beside the agent (it gets the labels with that pane).
+      // --parent <agent> --outlive-parent: it shows among the agent's sub-agents (where Herdr's peek and Keep can show
+      // it when nothing placed it), and neither the agent's end nor this helper's ends it.
       // --no-notify: nothing is typed into the agent's terminal about it.
       // The env: the browser asks this same helper for its own pane (that is how `ls` shows it with one), so the new
       // terminal needs the socket too; and it skips the graphics probe that hc terminals fail.
-      const args = ["run", "--bg", "--json", "--no-parent", "--no-notify",
+      const args = ["run", "--bg", "--json", "--parent", from, "--outlive-parent", "--no-notify",
         ...(cwd ? ["--cwd", cwd] : []),
-        "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`,
         "--label", `ng.place=${p.direction},${from},${size}`,
         "--", "env", GRAPHICS_ENV, `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, ...p.command];
       await hcCall(hc, args, true, 3000);
@@ -159,7 +167,9 @@ export function createHandler({ hc = process.env.HC_BIN || "hc", read = readProc
     },
 
     async focusPane(p) {
-      await hcCall(hc, ["label", need(idOf(p.pane)), `ng.focus=${Date.now()}`], false);
+      // A new value for every request (ms, kept increasing): each window acts once per value, so none is cleared.
+      lastFocus = Math.max(Date.now(), lastFocus + 1);
+      await hcCall(hc, ["label", need(idOf(p.pane)), `ng.focus=${lastFocus}`], false);
       return {};
     },
 
@@ -189,7 +199,8 @@ export function socketPath(env = process.env) {
 // The lock file `<sock>.lock` (pid, created O_EXCL) is held for the process's life: exactly one helper may probe,
 // unlink and bind the socket. A lock whose pid is dead is moved away by an atomic rename, which only one taker wins.
 function takeLock(lock, sock) {
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  // pid 0 (an empty lock, left by a helper that died before writing its pid) is nobody: kill(0) would probe our group.
+  const alive = (pid) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   const pidOf = (f) => { try { return Number(fs.readFileSync(f, "utf8")); } catch { return null; } };
   for (let i = 0; i < 5; i++) {
     try {

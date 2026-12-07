@@ -100,13 +100,13 @@ const descends = (pid, root) => {
 // split: the hc arguments
 reset();
 eq("split result", (await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "right", command: ["terminal-browser", "run", "https://x.test/a b"], size: 0.4, tty: null })).result, {});
-eq("split: hc run arguments", calls().find(c => c[0] === "run"), ["run", "--bg", "--json", "--no-parent", "--no-notify", "--cwd", "/work",
-  "--label", "herdr.space=sp1", "--label", "herdr.tab=tb1", "--label", "ng.place=right,t142,0.4",
+eq("split: hc run arguments (a sub-agent of the agent, no herdr labels)", calls().find(c => c[0] === "run"), ["run", "--bg", "--json", "--parent", "t142", "--outlive-parent", "--no-notify", "--cwd", "/work",
+  "--label", "ng.place=right,t142,0.4",
   "--", "env", "PIXEL_SKIP_GRAPHICS_CHECK=1", `TERMINAL_BROWSER_TERMINAL_SOCKET=${sock}`, "terminal-browser", "run", "https://x.test/a b"]);
 reset();
 await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "up", command: ["b"], size: null, tty: null }, { pid: 1, cwd: "" });
 eq("split: no size; no caller cwd falls back to the agent's", calls().find(c => c[0] === "run").filter((x, i, a) => a[i - 1] === "--cwd" || a[i - 1] === "--label"),
-  ["/agent", "herdr.space=sp1", "herdr.tab=tb1", "ng.place=up,t142,"]);
+  ["/agent", "ng.place=up,t142,"]);
 
 // errors
 const err = async (method, params) => (await ask(method, params)).error?.message;
@@ -127,6 +127,10 @@ reset();
 eq("focusPane", (await ask("focusPane", { pane: "t9" })).result, {});
 const lab = calls()[0];
 eq("focusPane: ng.focus=<ms> on that terminal", [lab[0], lab[1], /^ng\.focus=\d{13}$/.test(lab[2])], ["label", "t9", true]);
+reset();
+await Promise.all([ask("focusPane", { pane: "t9" }), ask("focusPane", { pane: "t9" })]);
+const vals = calls().map((c) => Number(c[2].split("=")[1]));
+eq("focusPane: a new value for each request, above the last", [vals.length, vals[0] !== vals[1], Math.min(...vals) > Number(lab[2].split("=")[1])], [2, true, true]);
 reset();
 await ask("pasteKey", { pane: "t9" });
 eq("pasteKey: hc keys ctrl+v", calls(), [["keys", "t9", "ctrl+v"]]);
@@ -177,7 +181,7 @@ delete process.env.HC_SLOW;
     let run = null;
     for (let i = 0; i < 80 && !run; i++) { await new Promise((r) => setTimeout(r, 100)); run = calls().find((c) => c[0] === "run"); }
     cli.kill();
-    eq("fresh caller reaches split: hc run with the request label", run && [run.includes("herdr.tab=tb1"), run.includes("ng.place=right,t142,0.4"), run.includes("env"), run.includes("PIXEL_SKIP_GRAPHICS_CHECK=1"), run.includes(`TERMINAL_BROWSER_TERMINAL_SOCKET=${fsock}`)], [true, true, true, true, true]);
+    eq("fresh caller reaches split: hc run with the request label", run && [!run.some((a) => a.startsWith("herdr.")), run.includes("ng.place=right,t142,0.4"), run.includes("env"), run.includes("PIXEL_SKIP_GRAPHICS_CHECK=1"), run.includes(`TERMINAL_BROWSER_TERMINAL_SOCKET=${fsock}`)], [true, true, true, true, true]);
     fserver.close();
   }
 }
@@ -225,6 +229,21 @@ const again = await serve(path.join(dir, "stale.sock"), createHandler({ hc: fake
 eq("stale socket replaced at start", [fs.statSync(path.join(dir, "stale.sock")).isSocket(), fs.statSync(path.join(dir, "stale.sock")).ino !== staleIno], [true, true]);
 await serve(path.join(dir, "stale.sock")).then(() => eq("live socket refused", "started", "refused"), (e) => eq("live socket refused", /already running/.test(e.message), true));
 again.close();
+// an empty lock (a helper died before writing its pid): refused while young, taken over once old, and the socket answers
+{
+  const es = path.join(dir, "empty.sock");
+  fs.writeFileSync(`${es}.lock`, "");
+  await serve(es, createHandler({ hc: fakeHc })).then((s) => { s.close(); eq("young empty lock: refused", "started", "refused"); }, (e) => eq("young empty lock: refused", /already running/.test(e.message), true));
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(`${es}.lock`, old, old);
+  let s2 = null;
+  try { s2 = await serve(es, createHandler({ hc: fakeHc })); } catch (e) { eq("stale empty lock: recovered", e.message, "started"); }
+  if (s2) {
+    const hello = await new Promise((resolve) => { const c = net.connect(es); let b = ""; c.on("data", (d) => { b += d; }); c.on("end", () => resolve(b)); c.on("error", () => resolve("")); c.on("connect", () => c.write('{"id":"h","method":"hello","params":{}}\n')); });
+    eq("stale empty lock: recovered, hello answers, lock holds our pid", [/herdr-tb/.test(hello), fs.readFileSync(`${es}.lock`, "utf8")], [true, String(process.pid)]);
+    s2.close();
+  }
+}
 child.kill();
 fs.rmSync(dir, { recursive: true, force: true });
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
