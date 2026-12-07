@@ -45,7 +45,7 @@ const INFO_SCRIPT = [
   "echo model=$(getprop ro.product.model)", "echo avd=$(getprop ro.boot.qemu.avd_name)",
   "echo sdk=$(getprop ro.build.version.sdk)", "echo boot=$(getprop sys.boot_completed)",
   "echo size=$(wm size | tail -1 | sed 's/.*: //')",
-  "echo rot=$(dumpsys window displays 2>/dev/null | grep -m1 -o 'mCurrentRotation=[A-Z_0-9]*' | sed 's/.*_//')",
+  "echo rot=$(dumpsys window displays 2>/dev/null | grep -m1 -o 'mDisplayRotation=ROTATION_[0-9]*' | sed 's/.*_//')",
 ].join("; ");
 
 export default class EmuDock extends View {
@@ -117,7 +117,7 @@ export default class EmuDock extends View {
   addDev(lease) {
     const cfg = SLOTS[lease.slot];
     this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
-      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: `${lease.slot}-${this.copy}`,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
       streaming: false, frame: null, ticks: [], reading: false, infoBusy: false });
     this.order.push(lease.slot);
   }
@@ -139,7 +139,7 @@ export default class EmuDock extends View {
   }
   pollInfo(cx) {
     for (const d of this.devs.values()) {
-      if (d.infoBusy || (d.booted && d.model)) continue;
+      if (d.infoBusy) continue; // every 5 s, live ones too: an agent may rotate the device
       d.infoBusy = true;
       cx.spawn(async (cx) => {
         let r = null;
@@ -153,9 +153,13 @@ export default class EmuDock extends View {
           d.sdk = kv.sdk;
           const m = /(\d+)x(\d+)/.exec(kv.size ?? "");
           if (m) { d.w = Number(m[1]); d.h = Number(m[2]); }
-          d.rot = ({ "0": 0, "90": 1, "180": 2, "270": 3 })[kv.rot] ?? 0;
+          const rot = ({ "0": 0, "90": 1, "180": 2, "270": 3 })[kv.rot] ?? 0;
+          const turned = d.streaming && rot % 2 !== d.streamRot % 2;
+          d.rot = rot;
           d.booted = kv.boot === "1";
           d.state = d.booted ? "live" : "booting";
+          // The stream's size is fixed when it starts: start it again the other way round.
+          if (turned && !this.turning) { await this.stopStream(d); this.startStream(d); this.refit(); }
         } else d.state = "starting";
         if (d.booted && !d.streaming) this.startStream(d);
         cx.notify();
@@ -173,6 +177,9 @@ export default class EmuDock extends View {
     const even = (n) => Math.max(2, Math.round(n / 4) * 2); // half size, even
     const local = !d.cfg.ssh;
     const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
+    // A folder per start: a stopped stream removes its own folder when it ends, maybe after the next one started.
+    d.key = `${d.slot}-${this.copy}-${++d.gen}`;
+    d.streamRot = d.rot;
     d.streaming = true;
     d.frame = null;
     d.ticks = [];
@@ -246,23 +253,23 @@ export default class EmuDock extends View {
   key(code) { const d = this.focusDev(); if (d?.booted) this.adb(d, `shell input keyevent ${code}`).catch(() => {}); }
   rotate(cx) {
     const d = this.focusDev();
-    if (!d?.booted) return;
-    const r = (d.rot + 1) % 4;
+    if (!d?.booted || this.turning) return;
+    const r = d.rot % 2 ? 0 : 1; // portrait <-> landscape
+    this.turning = true;
     cx.spawn(async (cx) => {
-      try { await this.adb(d, `shell 'settings put system accelerometer_rotation 0; settings put system user_rotation ${r}'`); } catch { return; }
-      d.rot = r;
-      // The stream's size is fixed when it starts: start it again the other way round.
-      await this.stopStream(d);
-      this.startStream(d);
-      this.sizer.sig = null;
-      this.refit(cx);
-      cx.notify();
+      // The sleep gives the display time to turn. Then read how it turned (an app can hold portrait): pollInfo
+      // starts the stream again the other way round if it did.
+      try { await this.adb(d, `shell 'settings put system accelerometer_rotation 0; settings put system user_rotation ${r}; sleep 1'`); }
+      catch { /* the info poll shows what happened */ }
+      this.turning = false;
+      this.pollInfo(cx);
     });
   }
   screenshot(cx) {
     const d = this.focusDev();
     if (!d?.booted) return;
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    const t = new Date(), two = (n) => String(n).padStart(2, "0");
+    const stamp = `${t.getFullYear()}${two(t.getMonth() + 1)}${two(t.getDate())}-${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}`;
     const file = `${H.home()}/Pictures/emulator-${d.slot}-${stamp}.png`;
     const cap = d.cfg.ssh ? `ssh -o BatchMode=yes ${q(d.cfg.ssh)} ${q(`${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`)}`
       : `${adbSh(d.cfg.adb)} -s ${q(d.serial)} exec-out screencap -p`;
