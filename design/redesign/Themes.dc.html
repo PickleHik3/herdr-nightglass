@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terminal-led themes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#16171c}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+</style>
+</helmet>
+<div style="width: 1760px; box-sizing: border-box; padding: 40px; background: #16171c; color: #eceef2; font-family: Inter, system-ui, sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 28px;">
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<h1 style="margin: 0; font-size: 28px; font-weight: 600;">Themes that start from the terminal</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.55; color: #b3b8c6; max-width: 1120px;">Each theme takes a well-loved terminal palette as the source of truth. The pane background is the palette's own background, so agent output looks exactly as the palette's author tuned it; the chrome is built from that palette's darker steps and the machine colours come from its accents. Ordered from mid-dark to the light end. Each card carries the 16 ANSI colours and the app colours a theme file needs.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px;">
+<sc-for list="{{themes}}" as="t" hint-placeholder-count="8">
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0;">
+<div style="display: flex; align-items: baseline; gap: 8px;">
+<span style="font-size: 17px; font-weight: 600;">{{t.name}}</span>
+<span style="color: #b3b8c6;">from {{t.source}}</span>
+<span class="mono" style="margin-left: auto; font-size: 10.5px; color: #b3b8c6;">bg {{t.pane}}</span>
+</div>
+<p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #b3b8c6; min-height: 38px;">{{t.desc}}</p>
+
+<div style="{{t.s.slice}}">
+<div style="{{t.s.side}}">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;">
+<sc-for list="{{t.tiles}}" as="m" hint-placeholder-count="6">
+<div style="{{m.tile}}"><span style="{{m.chip}}"></span><span style="{{m.dot}}"></span></div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: baseline; gap: 4px; padding: 0 2px;"><span style="{{t.s.name}}">server</span><span class="mono" style="{{t.s.muted}}">4 · 2</span></div>
+<div style="{{t.s.card}}">
+<div style="{{t.s.row}}"><span style="{{t.s.okDot}}"></span><span class="ell" style="{{t.s.rowText}}">Unmerged worktrees</span></div>
+<div style="{{t.s.row}}"><span style="{{t.s.okDot}}"></span><span class="ell" style="{{t.s.rowText}}">Android window drop</span></div>
+<div style="{{t.s.focus}}"><span class="ell" style="{{t.s.focusText}}">Herdr changelog</span></div>
+<div style="{{t.s.row}}"><span style="{{t.s.idleDot}}"></span><span class="ell" style="{{t.s.rowText}}">Frappe update</span></div>
+</div>
+</div>
+
+<div style="{{t.s.pane}}">
+<div style="{{t.s.head}}"><span class="mono" style="{{t.s.tag}}">t142</span><span class="ell" style="{{t.s.name}}">~/Projects/herdr-nightglass</span></div>
+<div class="mono" style="{{t.s.term}}">
+<div><span style="{{t.c.blue}}">~/herdr-nightglass</span> <span style="{{t.c.magenta}}">main</span></div>
+<div><span style="{{t.c.green}}">❯</span> git diff --stat</div>
+<div> strip.js | 42 <span style="{{t.c.green}}">++++++</span><span style="{{t.c.red}}">--</span></div>
+<div><span style="{{t.c.yellow}}">e55d3cf</span> tab rename on dbl-click</div>
+<div><span style="{{t.c.green}}">✓ build passed</span> <span style="{{t.c.muted}}">2m 17s</span></div>
+<div><span style="{{t.c.red}}">✗ tabs.rename</span> 1 failing</div>
+<div><span style="{{t.c.cyan}}">→</span> emulator-5554 online</div>
+<div style="{{t.c.muted}}"># 4 working · 2 idle</div>
+<div><span style="{{t.c.green}}">❯</span> <span style="{{t.s.cursor}}"></span></div>
+</div>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 3px;">
+<div style="display: flex; gap: 3px;"><sc-for list="{{t.ansiA}}" as="a" hint-placeholder-count="8"><span style="{{a}}"></span></sc-for></div>
+<div style="display: flex; gap: 3px;"><sc-for list="{{t.ansiB}}" as="a" hint-placeholder-count="8"><span style="{{a}}"></span></sc-for></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 10px;">
+<sc-for list="{{t.tokens}}" as="w" hint-placeholder-count="8">
+<div style="display: flex; align-items: center; gap: 5px; min-width: 0;"><span style="{{w.chip}}"></span><span style="font-size: 10.5px; color: #b3b8c6;">{{w.label}}</span><span class="mono" style="font-size: 10px; color: #dfe2e8; margin-left: auto;">{{w.hex}}</span></div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1760,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // canvas, chrome, pane, raised, rim, fg, muted, accent, ok, warn, err, ink-on-colour, machines [All, This computer, macmini, omen, server, termux], ansi 0-15
+    const T = [
+      { name: 'Storm', source: 'Tokyo Night Storm', desc: 'Blue slate. One clear step up from Night: the same hues, every surface a shade lighter.',
+        canvas: '#1a1b26', chrome: '#1f2335', pane: '#24283b', raised: '#3b4261', rim: '#ffffff14', fg: '#c0caf5', muted: '#a9b1d6', accent: '#7aa2f7', ok: '#9ece6a', warn: '#e0af68', err: '#f7768e', ink: '#1a1b26',
+        mach: ['#c0caf5', '#1abc9c', '#bb9af7', '#7aa2f7', '#f7768e', '#7dcfff'],
+        ansi: ['#1d202f', '#f7768e', '#9ece6a', '#e0af68', '#7aa2f7', '#bb9af7', '#7dcfff', '#a9b1d6', '#414868', '#f7768e', '#9ece6a', '#e0af68', '#7aa2f7', '#bb9af7', '#7dcfff', '#c0caf5'] },
+      { name: 'Moon', source: 'Rosé Pine Moon', desc: 'Muted plum with pastel output. Low glare; there is no true green, so working reads as foam.',
+        canvas: '#191724', chrome: '#2a273f', pane: '#232136', raised: '#393552', rim: '#ffffff14', fg: '#e0def4', muted: '#908caa', accent: '#c4a7e7', ok: '#9ccfd8', warn: '#f6c177', err: '#eb6f92', ink: '#191724',
+        mach: ['#e0def4', '#9ccfd8', '#c4a7e7', '#f6c177', '#eb6f92', '#3e8fb0'],
+        ansi: ['#393552', '#eb6f92', '#3e8fb0', '#f6c177', '#9ccfd8', '#c4a7e7', '#ea9a97', '#e0def4', '#6e6a86', '#eb6f92', '#3e8fb0', '#f6c177', '#9ccfd8', '#c4a7e7', '#ea9a97', '#e0def4'] },
+      { name: 'Frost', source: 'Nord', desc: 'Arctic grey-blue, calm and even. The reds are soft, so a waiting agent leans on its badge as well as its colour.',
+        canvas: '#242933', chrome: '#3b4252', pane: '#2e3440', raised: '#434c5e', rim: '#ffffff17', fg: '#eceff4', muted: '#aeb7c6', accent: '#88c0d0', ok: '#a3be8c', warn: '#ebcb8b', err: '#bf616a', ink: '#1e222a',
+        mach: ['#eceff4', '#8fbcbb', '#b48ead', '#81a1c1', '#bf616a', '#88c0d0'],
+        ansi: ['#3b4252', '#bf616a', '#a3be8c', '#ebcb8b', '#81a1c1', '#b48ead', '#88c0d0', '#e5e9f0', '#4c566a', '#bf616a', '#a3be8c', '#ebcb8b', '#81a1c1', '#b48ead', '#8fbcbb', '#eceff4'] },
+      { name: 'Frappé', source: 'Catppuccin Frappé', desc: 'The lightest of the dark Catppuccins. Lavender-grey ground, candy colours that stay readable.',
+        canvas: '#232634', chrome: '#292c3c', pane: '#303446', raised: '#414559', rim: '#ffffff14', fg: '#c6d0f5', muted: '#a5adce', accent: '#ca9ee6', ok: '#a6d189', warn: '#e5c890', err: '#e78284', ink: '#232634',
+        mach: ['#c6d0f5', '#81c8be', '#ca9ee6', '#8caaee', '#e78284', '#99d1db'],
+        ansi: ['#51576d', '#e78284', '#a6d189', '#e5c890', '#8caaee', '#f4b8e4', '#81c8be', '#b5bfe2', '#626880', '#e78284', '#a6d189', '#e5c890', '#8caaee', '#f4b8e4', '#81c8be', '#a5adce'] },
+      { name: 'Forest', source: 'Everforest Dark', desc: 'Green-grey with paper-toned text. Warm and low in contrast; made for long sessions.',
+        canvas: '#1e2326', chrome: '#272e33', pane: '#2d353b', raised: '#3d484d', rim: '#ffffff14', fg: '#d3c6aa', muted: '#9da9a0', accent: '#a7c080', ok: '#a7c080', warn: '#dbbc7f', err: '#e67e80', ink: '#1e2326',
+        mach: ['#d3c6aa', '#83c092', '#d699b6', '#7fbbb3', '#e67e80', '#e69875'],
+        ansi: ['#475258', '#e67e80', '#a7c080', '#dbbc7f', '#7fbbb3', '#d699b6', '#83c092', '#d3c6aa', '#859289', '#e67e80', '#a7c080', '#dbbc7f', '#7fbbb3', '#d699b6', '#83c092', '#d3c6aa'] },
+      { name: 'Dune', source: 'Gruvbox Dark Soft', desc: 'Retro brown-grey with earthy, high-chroma output. The warmest of the set.',
+        canvas: '#1d2021', chrome: '#282828', pane: '#32302f', raised: '#504945', rim: '#ffffff14', fg: '#ebdbb2', muted: '#a89984', accent: '#fabd2f', ok: '#b8bb26', warn: '#fabd2f', err: '#fb4934', ink: '#1d2021',
+        mach: ['#ebdbb2', '#8ec07c', '#d3869b', '#83a598', '#fb4934', '#fe8019'],
+        ansi: ['#282828', '#cc241d', '#98971a', '#d79921', '#458588', '#b16286', '#689d6a', '#a89984', '#928374', '#fb4934', '#b8bb26', '#fabd2f', '#83a598', '#d3869b', '#8ec07c', '#ebdbb2'] },
+      { name: 'Ash', source: 'Zenburn', desc: 'Neutral grey at a quarter light, the most in-between dark here. Faded, low-saturation colour.',
+        canvas: '#2b2b2b', chrome: '#383838', pane: '#3f3f3f', raised: '#4f4f4f', rim: '#ffffff17', fg: '#dcdccc', muted: '#b0b0a0', accent: '#f0dfaf', ok: '#9fc59f', warn: '#f0dfaf', err: '#dca3a3', ink: '#2b2b2b',
+        mach: ['#dcdccc', '#93e0e3', '#dc8cc3', '#94bff3', '#dca3a3', '#dfaf8f'],
+        ansi: ['#4d4d4d', '#705050', '#60b48a', '#f0dfaf', '#506070', '#dc8cc3', '#8cd0d3', '#dcdccc', '#709080', '#dca3a3', '#c3bf9f', '#e0cf9f', '#94bff3', '#ec93d3', '#93e0e3', '#ffffff'] },
+      { name: 'Dawn', source: 'Rosé Pine Dawn', desc: 'The light end, for comparison: parchment, not white, with every output colour deepened for a light ground.',
+        canvas: '#dfdad9', chrome: '#fffaf3', pane: '#faf4ed', raised: '#f2e9e1', rim: '#0000001a', fg: '#575279', muted: '#6e6a86', accent: '#907aa9', ok: '#286983', warn: '#ea9d34', err: '#b4637a', ink: '#fffaf3', light: true,
+        mach: ['#575279', '#56949f', '#907aa9', '#286983', '#b4637a', '#d7827e'],
+        ansi: ['#f2e9e1', '#b4637a', '#286983', '#ea9d34', '#56949f', '#907aa9', '#d7827e', '#575279', '#9893a5', '#b4637a', '#286983', '#ea9d34', '#56949f', '#907aa9', '#d7827e', '#575279'] }
+    ];
+    const themes = T.map((t) => {
+      const shadow = t.light ? '0 8px 20px #0000001f' : '0 10px 24px #00000059';
+      const dot = (c) => `width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: ${c};`;
+      const s = {
+        slice: `height: 300px; box-sizing: border-box; padding: 8px; border-radius: 12px; background: ${t.canvas}; display: flex; gap: 8px; border: 1px solid #ffffff14;`,
+        side: `width: 128px; flex-shrink: 0; box-sizing: border-box; padding: 6px; border-radius: 11px; background: ${t.chrome}; border: 1px solid ${t.rim}; box-shadow: ${shadow}; display: flex; flex-direction: column; gap: 6px;`,
+        name: `font-size: 11px; font-weight: 600; color: ${t.fg};`,
+        muted: `font-size: 10px; color: ${t.muted}; margin-left: auto;`,
+        card: `display: flex; flex-direction: column; gap: 2px; padding: 3px; border-radius: 8px; background: ${t.err}14; border: 1px solid ${t.err}59;`,
+        row: 'display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 5px; border-radius: 5px;',
+        rowText: `font-size: 10.5px; color: ${t.fg};`,
+        okDot: dot(t.ok),
+        idleDot: `width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid ${t.muted}; box-sizing: border-box;`,
+        focus: `display: flex; align-items: center; height: 26px; padding: 0 6px; border-radius: 5px; background: ${t.err};`,
+        focusText: `font-size: 10.5px; font-weight: 600; color: ${t.ink};`,
+        pane: `flex-grow: 1; min-width: 0; border-radius: 11px; background: ${t.pane}; border: 1px solid ${t.rim}; box-shadow: ${shadow}; overflow: hidden; display: flex; flex-direction: column;`,
+        head: `display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-bottom: 1px solid ${t.rim}; flex-shrink: 0;`,
+        tag: `font-size: 9.5px; padding: 0 5px; border-radius: 4px; background: ${t.err}; color: ${t.ink};`,
+        term: `padding: 8px 10px; font-size: 10.5px; line-height: 1.62; color: ${t.fg}; white-space: nowrap; overflow: hidden;`,
+        cursor: `display: inline-block; width: 6px; height: 12px; vertical-align: middle; background: ${t.fg};`
+      };
+      const a = t.ansi;
+      const c = { red: `color: ${a[9]};`, green: `color: ${a[10]};`, yellow: `color: ${a[11]};`, blue: `color: ${a[12]};`, magenta: `color: ${a[13]};`, cyan: `color: ${a[14]};`, muted: `color: ${t.muted};` };
+      const states = ['ok', 'idle', 'idle', 'off', 'ok', 'idle'];
+      const tiles = t.mach.map((m, i) => {
+        const sel = i === 4, st = states[i];
+        return {
+          tile: `position: relative; height: 32px; border-radius: 7px; display: flex; align-items: center; justify-content: center; ${sel ? `background: ${m}2e; border: 1px solid ${m}99;` : `background: ${t.raised}${t.light ? '' : '99'}; border: 1px solid transparent;`}`,
+          chip: `width: 14px; height: 14px; border-radius: 4px; background: ${st === 'off' ? t.muted + '40' : m + (t.light ? 'cc' : '99')};`,
+          dot: `position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: ${st === 'ok' ? t.ok : st === 'idle' ? t.muted : 'transparent'};`
+        };
+      });
+      const sw = (c2) => `flex: 1; height: 16px; border-radius: 3px; background: ${c2}; border: 1px solid #ffffff1a;`;
+      const tok = (label, hex) => ({ label, hex, chip: `width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; background: ${hex}; border: 1px solid #ffffff26;` });
+      return { name: t.name, source: t.source, desc: t.desc, pane: t.pane, s, c, tiles,
+        ansiA: a.slice(0, 8).map(sw), ansiB: a.slice(8).map(sw),
+        tokens: [tok('canvas', t.canvas), tok('chrome', t.chrome), tok('surface', t.pane), tok('raised', t.raised),
+                 tok('text', t.fg), tok('muted', t.muted), tok('accent', t.accent), tok('blocked', t.err)] };
+    });
+    return { themes };
+  }
+}
+</script>
+</body>
+</html>

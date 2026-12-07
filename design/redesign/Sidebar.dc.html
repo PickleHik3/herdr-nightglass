@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sidebar, before and after</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0e1016}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+</style>
+</helmet>
+<div style="width: 640px; height: 760px; box-sizing: border-box; padding: 40px; background: #0e1016; color: #eceef2; font-family: Inter, system-ui, sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 24px;">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600;">Same tiles, room to read them</h1>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start;">
+<div style="display: flex; flex-direction: column; gap: 10px;">
+<span style="font-size: 15px; font-weight: 600;">Today <span class="mono" style="font-size: 11px; font-weight: 400; color: #a8adba;">~200px wide</span></span>
+<div style="width: 200px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 14px; background: #0c0d12b8; border: 1px solid #ffffff1a;">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;">
+<sc-for list="{{oldTiles}}" as="t" hint-placeholder-count="6">
+<div style="{{t.style}}"><span style="{{t.chip}}"></span><span class="ell" style="font-size: 9.5px; color: #8a8f9c; max-width: 54px;">{{t.short}}</span></div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 11px;"><b style="font-weight: 600;">server</b><span style="color: #8a8f9c;">4 working · 2 idle</span></div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 6px; background: #ffffff0d; font-size: 10.5px; color: #8a8f9c;"><span style="width: 6px; height: 6px; border-radius: 50%; background: #5fd38d;"></span><span class="ell" style="flex-grow: 1;">{{r.title}}</span><span class="mono">{{r.id}}</span></div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px;">
+<span style="font-size: 15px; font-weight: 600;">Proposed <span class="mono" style="font-size: 11px; font-weight: 400; color: #5fd38d;">264px wide</span></span>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 8px; border-radius: 14px; background: #0c0d12b8; border: 1px solid #ffffff1a;">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;">
+<sc-for list="{{newTiles}}" as="t" hint-placeholder-count="6">
+<div style="{{t.style}}"><span style="{{t.chip}}"></span><span class="ell" style="{{t.label}}">{{t.name}}</span><span style="{{t.dot}}"></span></div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: baseline; gap: 6px;"><b style="font-size: 13px; font-weight: 600;">server</b><span style="color: #a8adba; font-size: 11px;">ssh · up 11h</span><span class="mono" style="margin-left: auto; font-size: 10.5px; color: #a8adba;">4 · 2</span></div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 7px; border-radius: 6px; background: #ffffff0d;"><span style="width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; flex-shrink: 0;"></span><span class="ell" style="flex-grow: 1; font-size: 12px; color: #d6d9e0;">{{r.title}}</span><sc-if value="{{r.emu}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Emulator live" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#4fd1b8" stroke-width="1.6"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12h2"/></svg></sc-if><span class="mono" style="font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: #ffffff17; color: #a8adba;">{{r.id}}</span></div>
+</sc-for>
+</div>
+</div>
+</div>
+
+<ul style="margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; color: #a8adba; display: flex; flex-direction: column; gap: 8px;">
+<li><b style="color: #eceef2; font-weight: 600;">Tiles stay</b>: still three per row and 58px tall. At 264px each tile is about 80px wide, so “This computer” fits instead of “This com…”, and the icon chip and status dot get room to breathe.</li>
+<li><b style="color: #eceef2; font-weight: 600;">Heading</b>: the selected machine's name, uptime and counts sit under the tiles.</li>
+<li><b style="color: #eceef2; font-weight: 600;">Rows</b>: titles at 12–12.5px in near-white instead of dim 10–11px grey, and a teal phone glyph marks an agent with a live emulator.</li>
+<li><b style="color: #eceef2; font-weight: 600;">Widgets</b>: each tool's rings sit in a labelled well, and CPU, memory and disk become labelled bars with right-aligned mono values.</li>
+</ul>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const M = [['All', 'All', '#e6e7eb', 'work'], ['This computer', 'This com…', '#4fd1b8', 'idle'], ['macmini', 'macmini', '#a98bf5', 'idle'], ['omen', 'omen', '#6e9bff', 'off'], ['server', 'server', '#f0708a', 'work'], ['termux', 'termux', '#52c6f0', 'idle']];
+    const oldTiles = M.map(([name, short, c]) => ({ short,
+      style: `height: 50px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; ${name === 'server' ? 'background: #f0708a2e; border: 1px solid #f0708a80;' : 'background: #ffffff0d; border: 1px solid transparent;'}`,
+      chip: `width: 18px; height: 18px; border-radius: 5px; background: ${c}29;` }));
+    const newTiles = M.map(([name, short, c, st]) => {
+      const sel = name === 'server', off = st === 'off';
+      return { name,
+        style: `position: relative; height: 58px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; min-width: 0; ${sel ? `background: ${c}24; border: 1px solid ${c}80;` : 'background: #ffffff0f; border: 1px solid transparent;'}`,
+        chip: `width: 24px; height: 24px; border-radius: 7px; background: ${off ? '#ffffff0f' : c + '29'};`,
+        label: `font-size: 11px; max-width: 100%; color: ${sel ? '#eceef2' : off ? '#8a8f9c' : '#a8adba'}; font-weight: ${sel ? 600 : 400};`,
+        dot: `position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: ${st === 'work' ? '#5fd38d' : st === 'idle' ? '#a8adba' : 'transparent'};` };
+    });
+    return {
+      oldTiles, newTiles,
+      rows: [
+        { title: 'Unmerged worktrees', id: 't13q', emu: false },
+        { title: 'Android window drop', id: 't141', emu: false },
+        { title: 'Android emulator on win-office', id: 't13r', emu: true }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

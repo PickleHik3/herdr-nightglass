@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent pane with emulator dock, Frost</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<section style="{{root}}">
+<div style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 14px; border-bottom: 1px solid #ffffff1a; flex-shrink: 0;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: #bf616a; color: #1e222a; font-weight: 500;">t13r</span>
+<span style="font-weight: 600;">~/Projects/termux-launcher</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #aeb7c6;">v2-redesign</span>
+<button aria-pressed="{{dockOpen}}" style="margin-left: auto; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid #8fbcbb59; background: #8fbcbb1f; color: #eceff4; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#8fbcbb" stroke-width="1.6"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12h2"/></svg><span>{{chipLabel}}</span><span style="width: 6px; height: 6px; border-radius: 50%; background: #a3be8c;"></span></button>
+<span style="display: flex; align-items: center; gap: 6px; color: #aeb7c6;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#bf616a" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.2"/></svg>server</span>
+<span style="width: 1px; height: 14px; background: #ffffff1a;"></span>
+<span style="color: #aeb7c6;">Claude Code</span>
+<button aria-label="Pane menu" style="width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: #aeb7c6; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg></button>
+</div>
+
+<div style="flex-grow: 1; min-height: 0; display: flex;">
+<div style="flex-grow: 1; min-width: 0; padding: 20px 24px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.7; color: #d8dee9; display: flex; flex-direction: column; gap: 14px; overflow: hidden;">
+<div style="color: #aeb7c6;">Ran 2 shell commands</div>
+<div><span style="color: #eceff4;">●</span> Booted Pixel 8 (emulator-5554) on win-office and installed the v2-redesign debug build.</div>
+<div><span style="color: #eceff4;">●</span> The launcher opens on the home screen. Testing the window drop: long-press an app and drag it onto the dock.</div>
+<div style="color: #aeb7c6;">Ran 4 adb commands</div>
+<div><span style="color: #eceff4;">●</span> The drop lands, but the dock icon jumps 8px before it settles. Recording the gesture at 60 fps to step through the frames.</div>
+<sc-if value="{{many}}" hint-placeholder-val="{{ false }}">
+<div><span style="color: #eceff4;">●</span> Starting Pixel 4a (emulator-5556, API 30) to check the same drop on the older gesture navigation.</div>
+</sc-if>
+<div style="margin-top: auto; border-top: 1px solid #ffffff1a; padding-top: 12px; color: #eceff4;">❯ <span style="display: inline-block; width: 8px; height: 15px; background: #eceff4; vertical-align: middle;"></span></div>
+</div>
+
+<sc-if value="{{dockOpen}}" hint-placeholder-val="{{ true }}">
+<div style="{{dockStyle}}">
+<div style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid #ffffff1a; flex-shrink: 0;">
+<span style="font-weight: 600;">Emulators</span>
+<span style="color: #aeb7c6;">on win-office</span>
+<button aria-label="Open in its own window" style="margin-left: auto; width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: #aeb7c6; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v4H2.5V4h4"/></svg></button>
+<button aria-label="Hide emulators" style="width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: #aeb7c6; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></button>
+</div>
+
+<div style="flex-grow: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 24px; padding: 16px;">
+<sc-if value="{{side}}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{phones}}" as="p" hint-placeholder-count="1">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0;">
+<div style="display: flex; align-items: center; gap: 6px;"><span style="{{p.dot}}"></span><span style="font-weight: 500;">{{p.label}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #aeb7c6;">{{p.serial}}</span></div>
+<dc-import name="Phone" w="{{p.pw}}" tint="{{p.tint}}" state="{{p.state}}" hint-size="260px,546px"></dc-import>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #aeb7c6;">{{p.meta}}</span>
+</div>
+</sc-for>
+</sc-if>
+<sc-if value="{{three}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+<div style="display: flex; align-items: center; gap: 6px;"><span style="{{focus.dot}}"></span><span style="font-weight: 500;">{{focus.label}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #aeb7c6;">{{focus.serial}} · in focus</span></div>
+<dc-import name="Phone" w="{{focus.pw}}" tint="{{focus.tint}}" state="{{focus.state}}" hint-size="240px,504px"></dc-import>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #aeb7c6;">{{focus.meta}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px;">
+<sc-for list="{{thumbs}}" as="t" hint-placeholder-count="2">
+<button aria-label="Bring {{t.label}} into focus" style="border: 0; background: transparent; color: inherit; font: inherit; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer;">
+<span style="display: flex; align-items: center; gap: 5px; font-size: 11px;"><span style="{{t.dot}}"></span>{{t.label}}</span>
+<dc-import name="Phone" w="{{t.pw}}" tint="{{t.tint}}" state="{{t.state}}" hint-size="110px,231px"></dc-import>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 10px; border-top: 1px solid #ffffff1a; flex-shrink: 0; color: #aeb7c6;">
+<div role="radiogroup" aria-label="Input" style="display: flex; padding: 2px; border-radius: 9px; background: #00000061;">
+<button role="radio" aria-checked="true" style="height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: #ffffff17; color: #eceff4; font: inherit;">Watch</button>
+<button role="radio" aria-checked="false" style="height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: transparent; color: #aeb7c6; font: inherit;">Control</button>
+</div>
+<span style="flex-grow: 1;"></span>
+<button aria-label="Back" style="width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M11 3L4.5 8 11 13z"/></svg></button>
+<button aria-label="Home" style="width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/></svg></button>
+<button aria-label="Rotate" style="width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg></button>
+<button aria-label="Screenshot" style="width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="12" height="9" rx="2"/><circle cx="8" cy="8.5" r="2.2"/><path d="M6 4l1-1.5h2L10 4"/></svg></button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{rail}}" hint-placeholder-val="{{ false }}">
+<div style="width: 52px; flex-shrink: 0; border-left: 1px solid #ffffff1a; background: #00000033; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0;">
+<button aria-label="Show emulators" style="width: 36px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: #aeb7c6; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4L6 8l4 4"/></svg></button>
+<sc-for list="{{devs}}" as="d" hint-placeholder-count="2">
+<button aria-label="Show {{d.label}}" style="position: relative; width: 36px; height: 40px; border-radius: 8px; border: 0; background: #ffffff0f; display: flex; align-items: center; justify-content: center;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="{{d.tint}}" stroke-width="1.5"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7 12h2"/></svg><span style="{{d.railDot}}"></span></button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"count":{"editor":"enum","options":["1","2","3","rail"],"default":"1"},"w":{"editor":"int","default":1312},"h":{"editor":"int","default":680},"$preview":{"width":1312,"height":680}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const count = String(this.props.count ?? '1');
+    const W = Number(this.props.w ?? 1312), H = Number(this.props.h ?? 680);
+    const rail = count === 'rail';
+    const n = rail ? 2 : Math.min(3, Math.max(1, Number(count) || 1));
+    const all = [
+      { label: 'Pixel 8', serial: '5554', meta: 'API 35 · 60 fps', tint: '#8fbcbb', state: 'live' },
+      { label: 'Pixel 4a', serial: '5556', meta: 'API 30 · 30 fps', tint: '#ebcb8b', state: 'live' },
+      { label: 'Small phone', serial: '5558', meta: 'API 28 · booting', tint: '#b48ead', state: 'booting' }
+    ];
+    const dot = (d) => `width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: ${d.state === 'live' ? '#a3be8c' : '#ebcb8b'};`;
+    const devs = all.slice(0, n).map(d => ({ ...d, dot: dot(d),
+      railDot: `position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: ${d.state === 'live' ? '#a3be8c' : '#ebcb8b'};` }));
+    const stageH = H - 36 - 36 - 48 - 32;
+    const maxDock = Math.floor(W * 0.4);
+    const fit = (cap, extra) => Math.max(80, Math.min(cap, Math.floor((stageH - extra) / 2.1)));
+    let dockW = 52, phones = [], focus = {}, thumbs = [];
+    if (n === 1) { const pw = Math.min(fit(320, 52), maxDock - 96); phones = [{ ...devs[0], pw }]; dockW = pw + 96; }
+    if (n === 2) { const pw = Math.min(fit(260, 52), Math.floor((maxDock - 88) / 2)); phones = devs.map(d => ({ ...d, pw })); dockW = 2 * pw + 88; }
+    if (n === 3) {
+      const pw = Math.min(fit(300, 52), maxDock - 200);
+      const th = Math.floor((pw * 2.1 - 16 - 48) / 2 / 2.1);
+      focus = { ...devs[0], pw }; thumbs = devs.slice(1).map(d => ({ ...d, pw: th }));
+      dockW = pw + th + 80;
+    }
+    return {
+      root: `width: ${W}px; height: ${H}px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: 12px; background: #2e3440; border: 1px solid #ffffff1a; box-shadow: 0 24px 48px #00000040; overflow: hidden; color: #eceff4; font-family: Inter, system-ui, sans-serif; font-size: 12px;`,
+      dockStyle: `width: ${dockW}px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid #ffffff1a; background: #00000033;`,
+      chipLabel: n === 1 ? '1 emulator' : `${n} emulators`,
+      dockOpen: !rail, rail, side: !rail && n < 3, three: !rail && n === 3, many: n > 1,
+      phones, focus, thumbs, devs
+    };
+  }
+}
+</script>
+</body>
+</html>

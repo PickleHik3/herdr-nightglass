@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Top chrome, before and after</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0e1016}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width: 1200px; height: 580px; box-sizing: border-box; padding: 40px 48px; background: #0e1016; color: #eceef2; font-family: Inter, system-ui, sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 28px;">
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600;">Four rows of chrome become two</h1>
+<p style="margin: 0; font-size: 14px; color: #a8adba; max-width: 820px;">Tabs move into the title bar, and the attention strip becomes a chip beside the search field. The terminal starts about 50px higher and the window has one horizon instead of four.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px;">
+<!-- BEFORE -->
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<div style="display: flex; align-items: baseline; gap: 10px;"><span style="font-size: 15px; font-weight: 600;">Today</span><span class="mono" style="color: #a8adba;">≈ 132px before the first terminal line</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 12px; background: #ffffff08; border: 1px solid #ffffff1a;">
+<div style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: #ffffff0d;"><span style="flex-grow: 1;"></span><span style="width: 200px; height: 20px; border-radius: 10px; background: #00000061; border: 1px solid #ffffff1a;"></span><span style="flex-grow: 1;"></span><span style="color: #a8adba;">Files · Changes · ⚙ · — ▢ ✕</span></div>
+<div style="height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: #ffffff0d;"><span style="color: #a8adba;">Board</span><span style="padding: 2px 8px; border-radius: 6px; background: #ffffff17;">Herdr changelog mods an…</span><span style="color: #a8adba;">+</span></div>
+<div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: #ffffff0d;"><span style="color: #5fd38d;">✓</span><span>Nothing needs you</span><span class="mono" style="margin-left: auto; color: #a8adba;">4 working · 4 idle</span></div>
+<div style="height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: #ffffff0d;"><span>~/Projects/herdr-nightglass</span><span class="mono" style="color: #a8adba;">main</span><span class="mono" style="padding: 0 5px; border-radius: 4px; background: #f0708a; color: #0f1012;">t142</span><span style="margin-left: auto; color: #a8adba;">server · Claude Code</span></div>
+<div style="height: 48px; border-radius: 8px; border: 1px dashed #ffffff26; display: flex; align-items: center; justify-content: center; color: #a8adba;">terminal</div>
+</div>
+<ul style="margin: 0; padding-left: 18px; color: #a8adba; font-size: 13px; line-height: 1.6;">
+<li>The title bar is mostly empty space around a centred search.</li>
+<li>The status strip spans the full width to say one short sentence.</li>
+<li>Three full-width horizons stack before the pane even starts.</li>
+</ul>
+</div>
+
+<!-- AFTER -->
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<div style="display: flex; align-items: baseline; gap: 10px;"><span style="font-size: 15px; font-weight: 600;">Proposed</span><span class="mono" style="color: #5fd38d;">≈ 84px · 48px back to the terminal</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 12px; background: #ffffff08; border: 1px solid #5fd38d59;">
+<div style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; background: #ffffff0d;"><span style="padding: 2px 6px; border-radius: 6px; background: #00000061; color: #a8adba;">Board <span style="color: #eceef2; padding: 1px 6px; border-radius: 5px; background: #ffffff17;">● Herdr chang…</span> +</span><span style="flex-grow: 1; height: 20px; border-radius: 10px; background: #00000061; border: 1px solid #ffffff1a;"></span><span style="padding: 2px 8px; border-radius: 10px; border: 1px solid #ffffff1a;"><span style="color: #5fd38d;">✓</span> Nothing needs you <span class="mono" style="color: #a8adba;">4 · 4</span></span><span style="color: #a8adba;">Files · ⚙ · ✕</span></div>
+<div style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: #ffffff0d;"><span class="mono" style="padding: 0 5px; border-radius: 4px; background: #f0708a; color: #0f1012;">t142</span><span>~/Projects/herdr-nightglass</span><span class="mono" style="color: #a8adba;">main</span><span style="margin-left: auto; color: #a8adba;">server · Claude Code · ⋯</span></div>
+<div style="height: 110px; border-radius: 8px; border: 1px dashed #5fd38d59; display: flex; align-items: center; justify-content: center; color: #a8adba;">terminal</div>
+</div>
+<ul style="margin: 0; padding-left: 18px; color: #a8adba; font-size: 13px; line-height: 1.6;">
+<li>Tabs live in a well on the left of the title bar, as in a browser.</li>
+<li>Attention is a chip: calm says “Nothing needs you”, otherwise it names the agent and its id.</li>
+<li>The id tag leads the pane header, so the pane and its sidebar row share one mark.</li>
+</ul>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":580}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

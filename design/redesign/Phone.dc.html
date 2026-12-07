@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emulator screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="{{frame}}">
+<div style="{{screen}}">
+<sc-if value="{{live}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; justify-content: space-between; padding: 0.7em 1.3em 0; font-size: 0.62em; color: #c9ced8;"><span>10:42</span><span>100%</span></div>
+<div style="padding: 2.4em 1.3em 0; color: #eef0f4;">
+<div style="font-size: 2.7em; font-weight: 300; line-height: 1;">10:42</div>
+<div style="font-size: 0.72em; color: #b3b8c6; margin-top: 0.5em;">Monday, December 7</div>
+</div>
+<div style="flex-grow: 1;"></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1em; padding: 0 1.3em;">
+<sc-for list="{{apps}}" as="a" hint-placeholder-count="8"><span style="{{a}}"></span></sc-for>
+</div>
+<div style="margin: 1.4em 1.3em 1.1em; height: 2.3em; border-radius: 1.15em; background: #ffffff1f;"></div>
+<div style="align-self: center; width: 30%; height: 0.25em; border-radius: 0.2em; background: #ffffff8c; margin-bottom: 0.6em;"></div>
+</sc-if>
+<sc-if value="{{booting}}" hint-placeholder-val="{{ false }}">
+<div style="flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9em; color: #c9ced8;">
+<span style="font-size: 0.85em;">Booting</span>
+<div style="width: 50%; height: 0.3em; border-radius: 0.2em; background: #ffffff1f; overflow: hidden;"><div style="{{bar}}"></div></div>
+</div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"w":{"editor":"int","default":260,"min":80,"max":420},"tint":{"editor":"color","default":"#4fd1b8"},"state":{"editor":"enum","options":["live","booting"],"default":"live"},"$preview":{"width":260,"height":546}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const w = Number(this.props.w ?? 260);
+    const tint = this.props.tint ?? '#4fd1b8';
+    const state = this.props.state ?? 'live';
+    const h = Math.round(w * 2.1);
+    const icon = (c) => `aspect-ratio: 1; border-radius: 0.75em; background: ${c};`;
+    return {
+      live: state === 'live',
+      booting: state === 'booting',
+      frame: `width: ${w}px; height: ${h}px; box-sizing: border-box; padding: ${Math.max(2, Math.round(w * 0.025))}px; border-radius: ${Math.round(w * 0.12)}px; background: #000000; border: 1px solid #ffffff26; font-family: Inter, system-ui, sans-serif; font-size: ${(w / 20).toFixed(2)}px; box-shadow: 0 12px 28px #00000073;`,
+      screen: `width: 100%; height: 100%; border-radius: ${Math.round(w * 0.1)}px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(${tint}1f, ${tint}1f), #101318;`,
+      bar: `width: 45%; height: 100%; background: ${tint};`,
+      apps: [icon(tint), icon('#ffffff2e'), icon('#e0af68'), icon('#6e9bff'), icon('#ffffff1f'), icon(tint + '8c'), icon('#9ece6a'), icon('#ffffff2e')]
+    };
+  }
+}
+</script>
+</body>
+</html>
