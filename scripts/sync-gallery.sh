@@ -27,7 +27,7 @@ build() {
 }
 
 build nightglass nightglass nightglass nightglass-toast nightglass-emu
-build nightglass-phone nightglass-phone nightglass-phone nightglass nightglass-toast
+build nightglass-phone nightglass-phone nightglass-phone nightglass nightglass-toast nightglass-emu
 
 rc=0
 for out in nightglass nightglass-phone; do
