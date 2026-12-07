@@ -29,7 +29,10 @@ const SDK_ADB = "~/Android/Sdk/platform-tools/adb";
 export const SLOTS = {
   emu: { serial: "emulator-5554", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
   emu2: { serial: "emulator-5556", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
-  office: { serial: "127.0.0.1:5555", on: null, ssh: null, adb: "~/.local/bin/adb" },
+  // The office laptop's Windows-side emulator, through its CachyOS WSL (no Herdr machine there): every adb command and
+  // the stream go over ssh from the app's machine, so that needs an `office-win` ssh alias. scrcpy and python3 there
+  // give the exact-frame stream (stream.sh).
+  office: { serial: "127.0.0.1:5555", on: null, ssh: "office-win", adb: "~/.local/bin/adb" },
 };
 
 // Prints the machine's clock (so expiry is judged on its own clock) and every lease file. Hidden files are skipped.
