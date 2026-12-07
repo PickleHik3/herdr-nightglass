@@ -24,27 +24,32 @@ function summary(snap) {
 // The title bar's one attention chip, 28 high whatever it says (the bar never changes height). Calm: nothing
 // needs you, with the working / idle counts. Otherwise the first agent by today's order (waiting first, then
 // newest), by title and id; a small "+N" counts the others, since one chip can't list them. Click opens it.
-export function attentionChip(snap) {
+// A narrower bar (header.js headerTier) drops the counts (tier 1), then the words: the calm chip is its icon, the
+// other the agent's mark and id (tier 3); the tooltip says the rest.
+export function attentionChip(snap, tier = 0) {
   const att = attention(snap);
   const base = h_flex().id("tn-chip").h(28).flex_none().max_w(340).gap(8).items_center().rounded(14)
     .on_mouse_down("left", stop);
   if (!att.length) {
+    if (tier >= 3) return base.w(28).justify_center().bg(C.glass).border(1).border_color(C.rim)
+      .tooltip(`Nothing needs you · ${summary(snap)}`).child(ico("check-circle", 14, C.green));
     return base.pl(10).pr(12).bg(C.glass).border(1).border_color(C.rim)
+      .when(tier >= 1, el => el.tooltip(summary(snap)))
       .child(ico("check-circle", 14, C.green))
       .child(div().flex_none().whitespace_nowrap().text_size(12).text_color(C.fg).child("Nothing needs you"))
-      .child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap)));
+      .when(tier < 1, el => el.child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap))));
   }
   const r = att[0], more = att.length - 1;
   const waiting = r.kind === "waiting";
   const tint = waiting ? C.red : C.green;
-  const tip = [`${waiting ? "Waiting on you" : "Finished"} · ${r.machineName} › ${r.spaceName}`, r.report || r.program?.name || "",
+  const tip = [tier >= 3 ? r.title : "", `${waiting ? "Waiting on you" : "Finished"} · ${r.machineName} › ${r.spaceName}`, r.report || r.program?.name || "",
     more > 0 ? `${more} more need${more === 1 ? "s" : ""} you` : ""].filter(Boolean).join("\n");
   return base.pl(10).pr(6).bg(alpha(tint, waiting ? 0.16 : 0.12)).border(1).border_color(alpha(tint, waiting ? 0.45 : 0.35))
     .cursor_pointer().hover(s => s.bg(alpha(tint, waiting ? 0.24 : 0.18)).border_color(alpha(tint, waiting ? 0.6 : 0.5)))
     .tooltip(tip)
     .on_click(() => { run("agent.focus", { terminal: r.address }); if (boardShown()) showTerminals(); })
     .child(waiting ? mark("waiting") : ico("check", 14, C.green))
-    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.fg).child(r.title))
+    .when(tier < 3, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.fg).child(r.title)))
     .child(div().flex_none().px(6).py(1).rounded(5).bg(waiting ? C.red : machineColor(r.machine)).font_family(MONO).text_size(10.5)
       .font_medium().text_color(C.ink).child(r.short))
     .when(more > 0, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)));
@@ -63,13 +68,16 @@ function tabLabel(t) {
   const folder = p.cwd ? p.cwd.replace(/\/+$/, "").split("/").pop() || "/" : "";
   return title || p.program?.name || folder || t.name;
 }
-export function tabsWell(snap) {
+// A tab never shrinks below TAB_MIN: when they don't fit, the well scrolls. From tier 4 (header.js headerTier) the
+// Board pill is its icon.
+export const TAB_MIN = 104;
+export function tabsWell(snap, tier = 0) {
   const sp = spaces().find(s => s.active);
   // While the board shows, no tab is the shown one, and picking any tab (the active one too) goes back to the terminals.
   const board = boardShown();
   const tab = (t) => {
     const on = t.active && !board;
-    return h_flex().id(`tn-tab-${t.id}`).h(28).min_w(0).max_w(260).flex_shrink(1).pl(10).pr(6).gap(8).items_center().rounded(8)
+    return h_flex().id(`tn-tab-${t.id}`).h(28).min_w(TAB_MIN).max_w(260).flex_shrink(1).pl(10).pr(6).gap(8).items_center().rounded(8)
       .bg(on ? C.raised : CLEAR)
       .when(on, el => el.shadow_md())
       .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised))
@@ -94,7 +102,7 @@ export function tabsWell(snap) {
   const tabs = (sp?.tabs ?? []).filter(t => !t.settled || t.active);
   return h_flex().id("tn-tabs").min_w(0).flex_shrink(1).h(30).p(2).gap(2).items_center().rounded(10).bg(C.well).overflow_x_scroll()
     .on_mouse_down("left", stop) // the bar drags the window from its empty areas, not from the well
-    .when(boardEnabled(), el => el.child(boardPill(snap)).child(div().w(1).h(16).flex_none().mx(3).bg(C.rim)))
+    .when(boardEnabled(), el => el.child(boardPill(snap, tier >= 4)).child(div().w(1).h(16).flex_none().mx(3).bg(C.rim)))
     .children(tabs.map(tab))
     .child(h_flex().id("tn-tab-new").size(28).flex_none().justify_center().items_center().rounded(8)
       .cursor_pointer().hover(s => s.bg(C.raised)).tooltip("New tab")
