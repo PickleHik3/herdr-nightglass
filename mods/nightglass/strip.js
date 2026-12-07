@@ -129,7 +129,7 @@ export function renderPane() {
     .bg(C.glassSolid).border_b(1).border_color(C.rim);
   if (!p) return root;
   if (!p.terminal) {
-    return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(p.title || p.mod || "Mod"));
+    return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child((typeof p.name === "string" && p.name.trim()) || p.title || p.mod || "Mod"));
   }
   const addr = short(p.terminal);
   // The pane's machine, through the snapshot row of its terminal (local when unknown).
