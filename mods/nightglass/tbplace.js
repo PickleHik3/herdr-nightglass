@@ -9,9 +9,15 @@
 // the terminal (the pane goes, the labels with it), focuses the `from` pane and gives the terminal a pane again with
 // terminal.keep {place}. When no window runs this, the adopted pane stays where it is.
 //
+// The invariant every tick re-checks from what it observes, in every window: a live terminal carrying `ng.place`
+// must end up with a pane. `done` means "observed with a pane" and is written only in a tick that sees one, never from
+// a command's outcome; a placement that ends without a pane (keeps failed, anchor closed, owner window gone) leaves the
+// terminal eligible. Beside the anchor is the normal path; with no anchor pane the reconcile step gives it a tab.
+//
 // The claim is the terminal's own `ng.placed` label, as hdw.js does for workers (every window on every device runs
-// this): `<window>:<ms>` a claim, `<window>:<ms>:done` placed or given up, `<window>:<ms>:2` a takeover of a stale claim (one this window
-// saw unchanged for STALE_MS). A terminal with a done or takeover value is never claimed again.
+// this): `<window>:<ms>` a claim, `<window>:<ms>:done` observed with a pane. A claim this window saw unchanged for
+// STALE_MS belongs to a window that is gone and may be claimed again (the label read back decides between windows); a
+// window's own claim of a placement that ended without a pane is retried after RETRY_MS.
 
 const GROW = { right: "left", left: "right", down: "up", up: "down" }; // the border that grows the new pane
 const CONFIRM_MS = 1000;   // after its write, a window reads the label back no sooner than this ...
@@ -19,12 +25,13 @@ const CLAIM_WAIT_MS = 3000; // ... and gives up when no value shows by this
 const WAIT_MS = 8000;      // park and keep finish in the background: wait this long for the pane to go / come
 const STALE_MS = 60000;    // a claim unchanged this long (on this window's clock) belongs to a window that is gone
 const FOCUS_WAIT_MS = 15000; // a focus request waits this long for its pane to show up here
-const RETRY_MS = 30000;    // a failed label write: try that terminal again after this
+const RETRY_MS = 30000;    // a failed label write, or a placement that ended without a pane: try that terminal again after this
+const NOPANE_MS = 3000;    // a terminal with no pane and no anchor is given a tab only after this long without one (the app adopts new ones at once)
 const SIZE_STEPS = 6;      // resize steps toward the asked size
 const CELL_PX = { cols: 9, rows: 17 }; // first guess for the px of a cell, learned from the first step
 
 export const newWindowId = () => Math.random().toString(36).slice(2, 10) || "w";
-export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, handled: {}, focusSeen: {}, stale: {}, retry: {}, booted: false });
+export const newTbState = (id = newWindowId()) => ({ id, claim: null, pending: null, handled: {}, focusSeen: {}, stale: {}, nopane: {}, retry: {}, booted: false });
 
 const machineOf = (addr) => { const i = String(addr).indexOf("/"); return i < 0 ? null : addr.slice(0, i); };
 const qualify = (addr, id) => { const m = machineOf(addr); return m && !String(id).includes("/") ? `${m}/${id}` : id; };
@@ -77,7 +84,7 @@ export function tbTick(state, api, now) {
       acted = true;
     } else if (now - state.focusSeen[t.address].since >= FOCUS_WAIT_MS) state.handled[t.address] = v;
   }
-  state.booted = true;
+  if (terms.length) state.booted = true; // an empty first snapshot (the core still connecting) is not a start yet
 
   const cl = state.claim;
   if (cl) {
@@ -94,39 +101,44 @@ export function tbTick(state, api, now) {
     state.claim = null;
     const req = parsePlace(t.labels["ng.place"]);
     const fromPane = req && paneBy.get(qualify(t.address, req.from));
-    if (!req || !fromPane) { done(t.address); return true; }
-    const foc = api.focused();
     const had = paneBy.get(t.address);
-    state.pending = { address: t.address, value: cl.value, req, from: fromPane.terminal, fromPane: fromPane.pane, since: now,
-      focus: foc ? { pane: foc.pane, terminal: foc.terminal } : null, moved: false,
+    if (had && !fromPane) { done(t.address); return true; } // it has a pane and there is nothing to place it beside
+    // No anchor (and no pane): a tab of its own, so the browser is never left without one.
+    state.pending = { address: t.address, value: cl.value, req: req ?? { direction: "right", size: null }, from: fromPane?.terminal ?? null,
+      fromPane: fromPane?.pane ?? null, since: now, focus: null, moved: false, tab: !fromPane,
       stage: had ? "park" : "keep", sent: false, steps: 0, probe: null, perCell: null, last: null };
     return true;
   }
 
-  // Watch claims for staleness (a window that closed or reloaded mid-placement): a claim this window has seen unchanged
-  // for STALE_MS is taken over once (`:2`); a takeover is never taken over.
+  // Watch claims for staleness (a window that closed or reloaded mid-placement) and terminals without a pane.
   for (const t of terms) {
     const v = t.labels?.["ng.placed"];
-    const s = state.stale[t.address];
+    const sv = state.stale[t.address];
     if (!v || !live(t)) delete state.stale[t.address];
-    else if (!s || s.value !== v) state.stale[t.address] = { value: v, since: now };
+    else if (!sv || sv.value !== v) state.stale[t.address] = { value: v, since: now };
+    if (!live(t) || paneBy.has(t.address)) delete state.nopane[t.address];
+    else state.nopane[t.address] ??= now;
   }
-  const claimable = (t) => {
-    const v = t.labels?.["ng.placed"];
-    if (!v) return "";
-    const [, , kind] = v.split(":"), s = state.stale[t.address];
-    return !kind && s && now - s.since >= STALE_MS ? ":2" : null;
-  };
   const ready = new Map((api.machines?.() ?? []).map(m => [m.name ?? null, m.layout]));
   for (const t of terms) {
     if (!live(t) || !t.labels?.["ng.place"]) continue;
-    const kind = claimable(t);
-    if (kind === null) continue;
+    const v = t.labels["ng.placed"];
+    const [wid, , kind] = v ? v.split(":") : [];
+    if (kind === "done") continue;
     if (now < (state.retry[t.address] ?? 0)) continue;
     if ((ready.get(machineOf(t.address)) ?? "ready") !== "ready") continue;
+    const sv = state.stale[t.address];
+    if (v && wid !== state.id && !(sv && now - sv.since >= STALE_MS)) continue; // another window's live claim
+    if (v && paneBy.has(t.address)) { // a claim with nobody working on it and a pane seen: that is done
+      done(t.address);
+      state.retry[t.address] = now + 5000;
+      continue;
+    }
     const req = parsePlace(t.labels["ng.place"]);
-    if (!req || !paneBy.has(qualify(t.address, req.from))) continue; // not this window's to place: no pane for `from`
-    const value = `${state.id}:${now}${kind}`;
+    const anchor = req && paneBy.has(qualify(t.address, req.from));
+    if (!anchor && paneBy.has(t.address)) continue; // not this window's to place: no pane for `from`
+    if (!anchor && !paneBy.has(t.address) && now - (state.nopane[t.address] ?? now) < NOPANE_MS) continue;
+    const value = `${state.id}:${now}`;
     state.claim = write(t.address, `ng.placed=${value}`);
     state.claim.value = value;
     return true;
@@ -142,7 +154,8 @@ function step(state, pend, api, terms, panes, paneBy, now, done) {
   const t = terms.find(x => x.address === address);
   if (!t || !live(t) || t.labels?.["ng.placed"] !== pend.value) { state.pending = null; return false; }
   const finish = () => {
-    done(address);
+    // done only for a pane seen in this tick; without one the terminal stays eligible and is retried.
+    if (paneBy.has(address)) done(address); else state.retry[address] = now + RETRY_MS;
     // Focus goes back only if the person has not moved it since: it is still on a pane this placement put it on.
     const f = pend.focus, now_ = api.focused()?.pane;
     if (pend.moved && f && (now_ === pend.fromPane || now_ === paneBy.get(address)?.pane)) {
@@ -163,14 +176,20 @@ function step(state, pend, api, terms, panes, paneBy, now, done) {
   }
   if (pend.stage === "keep") {
     if (!pend.sent) {
-      if (!panes.some(x => x.pane === pend.fromPane)) {
+      if (pend.tab || !panes.some(x => x.pane === pend.fromPane)) {
         // The agent's pane is gone. Parked and not placed: a tab of its own is the visible fallback; with a pane: leave it.
         if (p) return finish();
         api.run("terminal.keep", { terminal: address, place: "tab" });
         pend.fallback = true; pend.sent = true; pend.at = now;
         return true;
       }
-      if (api.focused()?.pane !== pend.fromPane) { api.run("pane.focus", { pane: pend.fromPane }); pend.moved = true; }
+      // The focus to give back is decided here, after the park, from where it is now.
+      const foc = api.focused();
+      if (foc?.pane !== pend.fromPane) {
+        pend.focus = foc ? { pane: foc.pane, terminal: foc.terminal } : null;
+        api.run("pane.focus", { pane: pend.fromPane });
+        pend.moved = true;
+      }
       api.run("terminal.keep", { terminal: address, place: req.direction === "left" ? "right" : req.direction === "up" ? "down" : req.direction });
       pend.sent = true; pend.at = now;
       return true;
