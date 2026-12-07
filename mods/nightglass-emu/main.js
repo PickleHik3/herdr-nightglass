@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -31,15 +31,6 @@ const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z 
 const boardOn = () => {
   const find = (n) => n?.id === "main-stack" ? n : (n?.children ?? []).map(find).find(Boolean) ?? null;
   return find(call("layout"))?.active === "board";
-};
-const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-// The adb program for a shell on its machine: a leading ~/ is that machine's home.
-const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
-// One adb command for a slot, as a shell line to run with exec's `on: cfg.on`. A slot with `ssh` but no Herdr machine
-// (`on` null, the office laptop) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
-const adbLine = (cfg, serial, args) => {
-  const cmd = `${adbSh(cfg.adb)} -s ${q(serial)} ${args}`;
-  return cfg.on == null && cfg.ssh ? `ssh -o BatchMode=yes -o ConnectTimeout=5 ${q(cfg.ssh)} ${q(`sh -c ${q(cmd)}`)}` : cmd;
 };
 const alpha = (hex, a) => /^#[0-9a-f]{6}/i.test(hex ?? "") ? hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0") : hex;
 

@@ -43,6 +43,21 @@ export function slotFor(slot, host) {
   return s && s.local && host && s.local === host ? { ...s, ssh: null } : s;
 }
 
+// One word for a POSIX shell, single-quoted.
+export const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// One word for the login shell that ssh hands a remote command to, which may be fish (omen and office-win log in with
+// fish). Inside single quotes fish reads \' and \\ as escapes and sh does not, so q's '\'' breaks there. Here ' and \
+// go in double quotes instead, which both shells read the same.
+const qLogin = (s) => `'${String(s).replace(/[\\']/g, (c) => (c === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
+// The adb program for a shell on its machine: a leading ~/ is that machine's home.
+const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
+// One adb command for a slot, as a shell line to run with exec's `on: cfg.on`. A slot with `ssh` but no Herdr machine
+// (`on` null, the office laptop) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
+export const adbLine = (cfg, serial, args) => {
+  const cmd = `${adbSh(cfg.adb)} -s ${q(serial)} ${args}`;
+  return cfg.on == null && cfg.ssh ? `ssh -o BatchMode=yes -o ConnectTimeout=5 ${q(cfg.ssh)} ${q(`sh -c ${qLogin(cmd)}`)}` : cmd;
+};
+
 // Prints the machine's clock (so expiry is judged on its own clock) and every lease file. Hidden files are skipped.
 export const LEASE_SCRIPT = 'echo "now=$(date +%s)"; for f in "$HOME/.local/state/ad/leases"/*; do [ -f "$f" ] || continue; echo "@lease ${f##*/}"; cat "$f"; echo; done';
 

@@ -8,15 +8,15 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
 import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
-const eq = (name, got, want) => {
+const eq = (name, got, want, why) => {
   const g = JSON.stringify(got), w = JSON.stringify(want);
   if (g === w) console.log("ok  ", name);
-  else { fails++; console.log("FAIL", name, "\n  got ", g, "\n  want", w); }
+  else { fails++; console.log("FAIL", name, "\n  got ", g, "\n  want", w, why ? `\n  ${why}` : ""); }
 };
 const here = new URL("..", import.meta.url).pathname;
 eq("leases.js copies are byte-identical",
@@ -40,6 +40,24 @@ eq("slotFor: the office emulator over ssh from other machines, its adb directly 
   [slotFor("office", "Omencachy").ssh, slotFor("office", null).ssh, slotFor("office", "LTP-922").ssh, slotFor("office", "LTP-922").on,
     slotFor("emu", "LTP-922") === SLOTS.emu, slotFor("nope", "x")],
   ["office-win", "office-win", null, null, true, undefined]);
+// adbLine over ssh: the remote login shell may be fish (office-win's is), which reads \' and \\ inside single quotes
+// as escapes. A fake ssh hands the remote command to fish (when installed) and to sh; adb (a stand-in printing its
+// arguments) must get the same words from both, quotes and backslashes intact.
+{
+  const t = mkdtempSync(`${tmpdir()}/ng-adbline-`);
+  mkdirSync(`${t}/bin`);
+  writeFileSync(`${t}/bin/ssh`, '#!/bin/sh\nfor a; do last=$a; done\nexec "$NG_LOGIN" -c "$last"\n'); chmodSync(`${t}/bin/ssh`, 0o755);
+  writeFileSync(`${t}/adb`, '#!/bin/sh\nfor a; do printf "%s\\n" "$a"; done\n'); chmodSync(`${t}/adb`, 0o755);
+  const script = "echo size=$(wm size | sed 's/.*: //'); echo 'a\\b' \\\\ \"q\"";
+  const want = ["-s", "127.0.0.1:5555", "shell", script];
+  const fish = spawnSync("sh", ["-c", "command -v fish"]).stdout.toString().trim();
+  for (const login of ["sh", ...(fish ? [fish] : [])]) {
+    const line = adbLine({ ssh: "office-win", on: null, adb: `${t}/adb` }, "127.0.0.1:5555", `shell ${q(script)}`);
+    const r = spawnSync("sh", ["-c", line], { env: { ...process.env, PATH: `${t}/bin:${process.env.PATH}`, NG_LOGIN: login } });
+    eq(`adbLine over ssh to a ${login.split("/").pop()} login shell: adb gets the words intact`, r.stdout.toString().split("\n").slice(0, -1), want, r.stderr.toString());
+  }
+  if (!fish) console.log("skip  adbLine through fish: fish is not installed here");
+}
 // The lease machine is whichever known name the app has ("server" on one desktop, "amal-build" on another).
 {
   const got = [useLeaseMachine(undefined), useLeaseMachine([{ name: null }, { name: "macmini" }])];
