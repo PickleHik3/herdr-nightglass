@@ -1,12 +1,12 @@
 # Nightglass
 
-A dark "glass" Herdr window for people who run agents on several machines. A wallpaper (near-black `#0e1016` with faint dot grid, three arcs and a diagonal line, 2560x1600) sits behind everything; the sidebar, title bar and pane headers are half-transparent glass boxes over it, the terminal is 82% opaque, and the whole window is tinted by the colour you gave the machine you are looking at. The left sidebar lists machines, their spaces and every agent with its status; one title bar above the terminal holds the tabs and says what needs you, and a Board shows every agent in four columns.
+A dark "glass" Herdr window for people who run agents on several machines. A wallpaper (near-black `#0e1016` with faint dot grid, three arcs and a diagonal line, 2560x1600) sits behind everything; the sidebar, title bar and pane headers are half-transparent glass boxes over it, the terminal is 82% opaque, and the whole window is tinted by the colour you gave the machine you are looking at. That is the Night theme; eight more come from terminal palettes (Storm, Moon, Frost, Frappé, Forest, Dune, Ash, Dawn) with solid panels on the palette's own colours, and every one keeps the machine tint. The left sidebar lists machines, their spaces and every agent with its status; one title bar above the terminal holds the tabs and says what needs you, and a Board shows every agent in four columns.
 
 ![Nightglass](preview.png)
 
 ## What you see
 
-Window: `titlebar: none`, 8 px padding and 8 px gaps everywhere, wallpaper `mods/nightglass/wallpaper.png` (`cover`). UI font Inter, terminal font JetBrains Mono, size 13 (neither is bundled). Terminal padding 14 px vertical, 22 px horizontal, terminal opacity 0.82. Base theme `nightglass`: canvas `#0e1016`, chrome `#0c0d12`, surface `#0d0e13`, text `#eceef2`, muted `#a8adba`, accent `#e6e7eb`, working/done `#5fd38d`, blocked `#f0708a`, amber `#e0af68`, teal `#4fd1b8`.
+Window: `titlebar: none`, 8 px padding and 8 px gaps everywhere, wallpaper `mods/nightglass/wallpaper.png` (`cover`; the dot grid and line art on a transparent image, so the theme's canvas shows behind it). UI font Inter, terminal font JetBrains Mono, size 13 (neither is bundled). Terminal padding 14 px vertical, 22 px horizontal, terminal opacity 0.82. Base theme `nightglass`: canvas `#0e1016`, chrome `#0c0d12`, surface `#0d0e13`, text `#eceef2`, muted `#a8adba`, accent `#e6e7eb`, working/done `#5fd38d`, blocked `#f0708a`, amber `#e0af68`, teal `#4fd1b8`.
 
 Left to right:
 
@@ -22,7 +22,21 @@ Board, in the main stack in place of the terminals, 8 px gaps: a 30 px row of ma
 
 Machine glyph: the machine's icon (a monitor for this computer, a server otherwise) in its colour on a tile of the same colour at 18%. It is the one machine mark on sidebar tiles, board cards and filter chips; status keeps its own marks.
 
-Machine colours (eight schemes, each a theme): Blue `#6e9bff`, Frost `#52c6f0`, Teal `#4fd1b8`, Forest `#86d46a`, Dune `#e5b45c`, Ember `#f58f5c`, Rose `#f0708a`, Aurora `#a98bf5`. A machine with no pick is Blue. The All view uses the neutral `nightglass-storm`.
+Themes: nine palettes, one picked for the whole app. Night is the look above. The other eight follow a terminal palette (`design/redesign/Themes.dc.html`): the pane and terminal background is the palette's own background, the sidebar and title bar are solid on its chrome, the window behind on its canvas, and status, text and rim colours are the palette's.
+
+| Palette | From | Canvas | Chrome | Pane | Machine colours |
+|---|---|---|---|---|---|
+| Night | (Glass) | `#0e1016` | `#0c0d12` | `#0d0e13` | Blue `#6e9bff`, Frost `#52c6f0`, Teal `#4fd1b8`, Forest `#86d46a`, Dune `#e5b45c`, Ember `#f58f5c`, Rose `#f0708a`, Aurora `#a98bf5` |
+| Storm | Tokyo Night Storm | `#1a1b26` | `#1f2335` | `#24283b` | `#1abc9c`, `#bb9af7`, `#7aa2f7`, `#f7768e`, `#7dcfff` |
+| Moon | Rosé Pine Moon | `#191724` | `#2a273f` | `#232136` | `#9ccfd8`, `#c4a7e7`, `#f6c177`, `#eb6f92`, `#3e8fb0` |
+| Frost | Nord | `#242933` | `#3b4252` | `#2e3440` | `#8fbcbb`, `#b48ead`, `#81a1c1`, `#bf616a`, `#88c0d0` |
+| Frappé | Catppuccin Frappé | `#232634` | `#292c3c` | `#303446` | `#81c8be`, `#ca9ee6`, `#8caaee`, `#e78284`, `#99d1db` |
+| Forest | Everforest Dark | `#1e2326` | `#272e33` | `#2d353b` | `#83c092`, `#d699b6`, `#7fbbb3`, `#e67e80`, `#e69875` |
+| Dune | Gruvbox Dark Soft | `#1d2021` | `#282828` | `#32302f` | `#8ec07c`, `#d3869b`, `#83a598`, `#fb4934`, `#fe8019` |
+| Ash | Zenburn | `#2b2b2b` | `#383838` | `#3f3f3f` | `#93e0e3`, `#dc8cc3`, `#94bff3`, `#dca3a3`, `#dfaf8f` |
+| Dawn (light) | Rosé Pine Dawn | `#dfdad9` | `#fffaf3` | `#faf4ed` | `#56949f`, `#907aa9`, `#286983`, `#b4637a`, `#d7827e` |
+
+Each palette has a neutral theme `nightglass-<palette>-all` (the All view and the board) and one theme per machine colour, `nightglass-<palette>-<n>`: its canvas and chrome moved 5% and 6% toward that colour, with the colour as the accent. A machine's colour is a position in the list, so it keeps its place when you switch palettes (Night's sixth to eighth colours wrap to the first three of a five-colour palette). A machine with no pick gets the first colour no other machine uses, this computer first.
 
 ## How it behaves
 
@@ -34,9 +48,9 @@ Status marks (10 px slot) on rows, tabs and cards:
 - offline machine: a 7 x 2 px bar, the tile at 62% opacity, a wifi-off icon, "last seen 4m" on its capsules, and an amber note under the machine tiles: "<name> is unreachable" and "their N agents show the last known state", with an x that hides it until the set of unreachable machines changes (kept in the shared key `nightglass.offlineDismissed`). Their agents keep their last known state, drawn dimmed.
 
 Clicks and hovers:
-- Click a machine tile: shows that machine's spaces and selects the space last visited there (or the empty view "No spaces on <machine>" with a "New space" button). Click All: a card per machine (tinted in its colour) with all its spaces. Right-click a tile: a popup of the eight colour swatches; the pick is stored under the shared key `nightglass.colors`.
+- Click a machine tile: shows that machine's spaces and selects the space last visited there (or the empty view "No spaces on <machine>" with a "New space" button). Click All: a card per machine (tinted in its colour) with all its spaces. Right-click a tile: a 252 px popup with the nine palette names (three rows of 22 px chips, each with a small square of the palette) and below them that machine's colours in the current palette (22 px swatches). A palette pick applies at once and keeps the popup open; it is stored under the shared key `nightglass.palette` (the palette's id). A colour pick closes the popup and is stored under `nightglass.colors` (machine -> Night's colour at that position, the format older copies read).
 - Focused row: solid machine colour, dark text, semibold. Click a row: `agent.focus` for agents, otherwise `space.select`, `tab.select`, `pane.focus`. Right-click a row: the shipped `menu` popup for that pane. Rows keep a fixed height (30 px; 44 px for the focused row and for a waiting row, which show the "now" line); elsewhere the "now" line is the row's tooltip (hidden while the pointer is over the close button). Hover a row: a 30 px red close button laid over the row's right end fades in (opacity, 120 ms ease-out, no delay; 90 ms out) while the terminal chip under it fades out, and runs `pane.close` (or `terminal.kill`); hovering a space header does the same with the branch under it, for `space.close`. Nothing moves on hover.
-- The window takes the focused space's machine theme (checked every 500 ms, `app.theme`). Focus moving to another machine (through a card or the palette) switches the sidebar to it.
+- The window takes the picked palette's theme for the focused space's machine (checked every 500 ms, `app.theme`), or its `-all` theme on the board and in All with nothing focused. Focus moving to another machine (through a card or the palette) switches the sidebar to it.
 - `+` opens a popup listing each connected machine with New space (`space.new`), New terminal tab (`tab.new`) and Agent, whose flyout lists the agents installed on that machine (`tab.new` or `space.new` with that agent's argv). The collapse button runs `layout.resize` sidebar to 56 px, expand to 264.
 - Tabs: click selects (`tab.select`), middle click and the close button close (`tab.close`), double-click renames (`tab.rename`, the app asks for the name), right-click opens the shipped `menu` popup for that tab (Rename, Close and the rest).
 - Attention chip: click opens the agent it names (`agent.focus`, and back to the terminals if the board shows); the first by waiting then time; hovering shows where it runs, its last report and how many more want you. Tab pills: click `tab.select`; each has a muted x, red under the pointer (`tab.close`); `+` is `tab.new`. The Board pill toggles the board (`layout.select` of `main-stack` to `board` or `main`); picking a tab (the active one too), a sidebar row, the chip or any focus change while the board shows goes back to the terminals.
@@ -68,7 +82,7 @@ Other behaviour on newer apps:
 
 `mods/nightglass-toast/`: replaces the shipped `toast` mod through the root `toast` key; on this layout it draws the stock look (340 x 72 px box, `popover` fill, status dot, title 13 px semibold, body 12 px muted; click runs the action and closes) and eases in. Its phone capsule only appears when the layout has an `inbox` node (the phone layout).
 
-`themes/nightglass.json`, `nightglass-{blue,frost,lagoon,forest,dune,ember,sakura,aurora,storm}.json`: all ten are used.
+`themes/nightglass.json` (the layout's default, Night's neutral base) and 57 more: `nightglass-night-{all,1..8}.json` and `nightglass-{storm,moon,frost,frappe,forest,dune,ash,dawn}-{all,1..5}.json`. All are used. `scripts/gen-themes.py` writes them from one table, which also writes the `PALETTES` block of `lib.js`.
 
 Shipped mods used, not bundled: `files`, `changes` (the right column) and `menu` (right-click and `...` popups).
 
@@ -81,12 +95,16 @@ Programs it runs (`exec`): `git --no-optional-locks status --porcelain` in the f
 - Loads on herdr-app 0.1.16 or newer (root keys `toast` and `preview`). Bare side panels, the Settings > Look options and the palette entry need 0.1.19 or newer (0.1.18 for the fade alone), and pane names need 0.1.17; on an older app they are left out and the rest works as before. One difference: older than 0.1.19 ignores `bare`, so the desktop side panel shows the Files or Changes panel's own frame inside the layout's surface. The palette entry comes with the separate `layout-cycle` mod, which the gallery folders do not include: install that mod too. The mod reads `layoutOptions` through a namespace import, so an app without it still loads the mod; the options then stay at their defaults. `layout-cycle` is not part of this folder.
 - Run `herdr-app check` on `nightglass` and `nightglass-toast`, then `layout.switch {name: "nightglass"}`.
 - Tell the person before installing: the mod runs programs (`exec`: git, sh, wl-copy / xclip / clip.exe, and with usage `ai-usage-tui`; and `hc`, Herdr's own CLI, to read waiting agents' screens for the board) on this computer and on every connected machine. It does not use the network itself.
-- It reads outside its own folder: Herdr's live state (spaces, terminals, machines), the person's key bindings (`keys()`) for the palette hint, the app settings (`settings()`, for the zoom), the text on screen of each waiting agent's terminal (`hc read`), the files of the folders it runs git in, `/proc` on machines, and, with usage on, `icons/claude.svg` and `icons/codex.svg` in the Herdr home (not part of this folder; without them the usage tool icons draw blank). It stores `open`, `visited`, `panels`, `usageOpen` in localStorage and `nightglass.colors`, `nightglass.empty`, `nightglass.usage`, `nightglass.dismissed`, `nightglass.offlineDismissed`, `nightglass.questions`, `new-menu.agents` as shared state, and it reads and clears `nightglass-phone.zoomBefore`. It can change the person's zoom setting (see the Zoom note above).
-- It changes the app theme: `app.theme` is run whenever the focused machine's scheme changes, so the person's saved theme setting ends up one of the `nightglass*` themes. All ten theme files must be installed.
+- It reads outside its own folder: Herdr's live state (spaces, terminals, machines), the person's key bindings (`keys()`) for the palette hint, the app settings (`settings()`, for the zoom), the text on screen of each waiting agent's terminal (`hc read`), the files of the folders it runs git in, `/proc` on machines, and, with usage on, `icons/claude.svg` and `icons/codex.svg` in the Herdr home (not part of this folder; without them the usage tool icons draw blank). It stores `open`, `visited`, `panels`, `usageOpen` in localStorage and `nightglass.palette`, `nightglass.colors`, `nightglass.empty`, `nightglass.usage`, `nightglass.dismissed`, `nightglass.offlineDismissed`, `nightglass.questions`, `new-menu.agents` as shared state, and it reads and clears `nightglass-phone.zoomBefore`. It can change the person's zoom setting (see the Zoom note above).
+- It changes the app theme: `app.theme` is run whenever the palette or the focused machine's colour changes, so the person's saved theme setting ends up one of the `nightglass*` themes. All 58 theme files must be installed, and all of them show in Settings' theme list.
+- Updating from a copy older than the palettes: delete the old `themes/nightglass-{blue,frost,lagoon,forest,dune,ember,sakura,aurora,storm}.json`. Night's are now `nightglass-night-*`, and stored colour picks keep working.
+- Dawn is a light theme. `app.theme` sets only the half of the layout's theme that matches the name's lightness, so Dawn shows only while the appearance is light (Settings > Look, or the system's). With Dawn picked the mod also sends Night's theme for the same machine, so a dark appearance shows Night, tinted the same; the colour popup then says "Dawn shows while the appearance is light". The other way round, a dark palette picked under a light appearance sets only the dark half.
+- On Dawn the pane focus line (`#ffffff40` in the layout) barely shows on the light pane.
+- The tokens and machine colours follow the theme on screen (known by its text colour). After a theme picked in Settings, the mod draws the Night look.
 - Usage is off by default. Add a `usage` prop to the sidebar block's props: `"props": { "role": "sidebar", "usage": "server" }` polls `~/.local/bin/ai-usage-tui --json` on the machine named `server` every 120 s (20 s until the first answer; that tool calls the Anthropic usage endpoints) and shows the usage wells and list above the stats; `"usage": true` means `USAGE_MACHINE` in `data.js`, which is `"amal-build"`, so name the machine instead. The machine must be connected and `ai-usage-tui` installed there. Without the prop nothing is polled and the dock is only the stats.
 - Stats need `/proc` and `nproc` (Linux machines); elsewhere the dock says "stats unavailable".
 - The wallpaper is referenced as `mods/nightglass/wallpaper.png`; renaming the mod folder breaks it, as do the icon paths (`mods/nightglass/...` in `lib.js`). The ring arcs are pre-drawn in 5% steps.
-- Popups (New, agents, spaces, colours) are filled at 50% glass and the app draws no backdrop blur behind overlays, so they are see-through.
+- On Night, popups (New, agents, spaces, colours) are filled at 50% glass and the app draws no backdrop blur behind overlays, so they are see-through. The other palettes fill them solid.
 - The sidebar measures its own width; under zoom the measured size can differ from layout px, so tiles and bars are sized by flex, not measured widths.
 - The title bar is 40 px in the layout and keeps that height. A layout saved before the strip went away may still hold a `strip` block: the mod hides it (`layout.hide`) and renders nothing in it.
 - The mod does not bind keys and ships no `keys.json`.
@@ -98,7 +116,7 @@ Programs it runs (`exec`): `git --no-optional-locks status --porcelain` in the f
 - The sidebar lists All and every connected machine; clicking a machine lists its spaces and agent rows; a waiting agent's row pulses red for about 10 s and the title bar's chip names it (red), and clicking the chip focuses that agent.
 - The Board pill opens four columns with every agent, a waiting card quotes what the agent asks, and picking a tab or a chip returns to the terminals; Dismiss moves a finished agent to Idle.
 - An unreachable machine shows the dismissable note under the tiles, not a banner in the title bar.
-- Right-clicking a machine tile and picking a swatch re-tints the whole window.
+- Right-clicking a machine tile and picking a swatch re-tints the whole window. Picking a palette there switches the whole window to it, and the swatches show that palette's colours.
 - Files and Changes open the 368 px right column; Changes shows `+N` when the focused folder has uncommitted files.
 - The dock shows cpu, ram and disk bars for a Linux machine within a few seconds.
 - The collapse button turns the sidebar into the 56 px rail and expand brings it back.

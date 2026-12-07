@@ -7,6 +7,7 @@ Two dark glass layouts for [Herdr](https://herdr.dev): one for the desk, one for
 - **Desktop:** every machine and agent in the sidebar, one title bar holding the tabs, search and a chip for what needs you, and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
 - **Phone:** an inbox of the agents that need you; answer a permission prompt with one tap or open the terminal at full height.
 - **One colour per machine:** a machine's glyph and colour mark it on tiles, rows, cards and the window tint.
+- **Nine themes:** Night, the glass look, and eight built from terminal palettes (Storm, Moon, Frost, Frappé, Forest, Dune, Ash and the light Dawn). Pick one in a machine's colour popup; each keeps the machine tint.
 
 ## Install
 
@@ -18,7 +19,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/Pick
 
 For the phone layout, use `herdr.dev/layouts/PickleHik3/nightglass-phone` instead.
 
-To install by hand, copy the `layouts/`, `mods/` and `themes/` folders from `nightglass/` (or from `nightglass-phone/`) into `~/.config/herdr-app/`. Then run `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). The desktop layout loads on herdr-app 0.1.16 or newer, and the phone layout where it did before. Bare side panels, the Settings > Look options and the palette entry need 0.1.19 or newer (0.1.18 for the fade alone), and pane names need 0.1.17; on an older app they are left out and the rest works as before. One difference: older than 0.1.19 ignores `bare`, so the desktop side panel shows the Files or Changes panel's own frame inside the layout's surface. The palette entry comes with the separate `layout-cycle` mod, which the gallery folders do not include: install that mod too. Updating an older copy: copy `layouts/nightglass.json` again (or add its `board` block to your `main-stack`) to get the Board pill.
+To install by hand, copy the `layouts/`, `mods/` and `themes/` folders from `nightglass/` (or from `nightglass-phone/`) into `~/.config/herdr-app/`. Then run `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). The desktop layout loads on herdr-app 0.1.16 or newer, and the phone layout where it did before. Bare side panels, the Settings > Look options and the palette entry need 0.1.19 or newer (0.1.18 for the fade alone), and pane names need 0.1.17; on an older app they are left out and the rest works as before. One difference: older than 0.1.19 ignores `bare`, so the desktop side panel shows the Files or Changes panel's own frame inside the layout's surface. The palette entry comes with the separate `layout-cycle` mod, which the gallery folders do not include: install that mod too. Updating an older copy: copy `layouts/nightglass.json` again (or add its `board` block to your `main-stack`) to get the Board pill. From a copy older than the themes, also delete the old `themes/nightglass-{blue,frost,lagoon,forest,dune,ember,sakura,aurora,storm}.json`; your machine colours carry over.
 
 **Usage rings (optional).** Usage rings are off by default. To show them, add `"usage": "<machine>"` to the props of the sidebar block (desktop) or the inbox block (phone), naming the machine that runs `~/.local/bin/ai-usage-tui`.
 
@@ -43,7 +44,8 @@ The store's build of Herdr also puts notifications at the top of the terminal an
 The root `layouts/`, `mods/` and `themes/` folders are the source. `nightglass/` and `nightglass-phone/` are the copies the gallery installs from, each with a `RECIPE.md` that describes the layout in full. To keep them in step:
 - After any change, run `scripts/sync-gallery.sh`. `--check` reports drift.
 - Run `node scripts/check-phone.mjs` to check the phone mod. It fails if the phone mod's copies of `lib.js` and `data.js` drift from the desktop mod's.
+- The palettes live in one table in `scripts/gen-themes.py`. Running it rewrites every `themes/nightglass*.json`, the `PALETTES` block of `mods/nightglass/lib.js`, and that file's copies in the phone and toast mods.
 
 The design files are in `design/`.
 
-MIT licence. The palette started from Tokyo Night by enkia. The Board follows the idea of the `board` layout in [jkuepker/herdr-layouts](https://github.com/jkuepker/herdr-layouts) (MIT), rebuilt on Herdr's own agent states.
+MIT licence. The Night palette started from Tokyo Night by enkia; the other eight follow Tokyo Night Storm, Rosé Pine Moon and Dawn, Nord, Catppuccin Frappé, Everforest, Gruvbox and Zenburn. The Board follows the idea of the `board` layout in [jkuepker/herdr-layouts](https://github.com/jkuepker/herdr-layouts) (MIT), rebuilt on Herdr's own agent states.

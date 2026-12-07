@@ -17,7 +17,7 @@ import { prefetchAgents } from "./newmenu.js";
 import { renderDbar, renderSheetHead, showInbox } from "./detail.js";
 import { renderComposer, initComposer } from "./composer.js";
 import { snapshot, ALL } from "./data.js";
-import { machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
+import { schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["usage", "colors"];
@@ -122,18 +122,20 @@ export default class NightglassPhone extends View {
       if (v[sp.machine] !== id) { v[sp.machine] = id; try { localStorage.setItem("visited", JSON.stringify(v)); } catch { /* storage unavailable */ } }
     }
   }
-  // The whole window wears the focused space's machine scheme. The inbox on All machines shows every machine, so it
-  // wears the neutral Storm scheme; an opened terminal (the detail view) wears its own machine's, from All too.
-  // Checked every tick, so a color picked for the focused machine applies at once. app.theme sets the layout's theme.
+  // The whole window wears the picked palette, tinted toward the focused space's machine colour. The inbox on All
+  // machines shows every machine, so it wears the palette's neutral theme; an opened terminal (the detail view) wears
+  // its own machine's, from All too. Checked every tick, so a palette or colour picked applies at once.
+  // app.theme sets the layout's theme.
   applyScheme(snap) {
     const sp = snap.foc && snap.spaces.find(s => s.id === snap.foc.space);
     const key = sp?.machine;
     const neutral = this.openKey(snap) === ALL && !detailOpen();
     if (key == null && !neutral) return;
-    const theme = neutral ? ALL_THEME : machineScheme(key).theme;
-    if (theme === this.appliedTheme) return;
-    this.appliedTheme = theme;
-    run("app.theme", { name: theme });
+    const names = schemeThemes(neutral ? null : key);
+    const sig = names.join("|");
+    if (sig === this.appliedTheme) return;
+    this.appliedTheme = sig;
+    for (const name of names) run("app.theme", { name });
   }
   setOpen(key) {
     this.openState = { set: true, key };

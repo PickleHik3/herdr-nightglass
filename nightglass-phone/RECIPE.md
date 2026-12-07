@@ -1,12 +1,12 @@
 # Nightglass Phone
 
-The Nightglass glass look for Herdr on a portrait phone screen. It opens on an inbox of the agents that need you: a header row, a sideways row of machine tiles, and a Needs you / All agents switch. A card answers a permission prompt or a question with one tap; Open shows that terminal at full height with a message box and a Files / Changes sheet. It is drawn for a 412 px wide screen, shares the wallpaper, icons and ten colour themes of the desktop Nightglass layout (so this folder carries `mods/nightglass/` too), and was tested on herdr-app 0.1.13 in Termux on Android.
+The Nightglass glass look for Herdr on a portrait phone screen. It opens on an inbox of the agents that need you: a header row, a sideways row of machine tiles, and a Needs you / All agents switch. A card answers a permission prompt or a question with one tap; Open shows that terminal at full height with a message box and a Files / Changes sheet. It is drawn for a 412 px wide screen, shares the wallpaper, icons and themes (nine palettes, each tinted per machine colour) of the desktop Nightglass layout (so this folder carries `mods/nightglass/` too), and was tested on herdr-app 0.1.13 in Termux on Android.
 
 ![Nightglass Phone](preview.png)
 
 ## What you see
 
-Window: `titlebar: none`, not resizable, wallpaper `mods/nightglass/wallpaper.png` (`cover`; near-black `#0e1016` with a faint dot grid), UI font Inter, terminal font JetBrains Mono at size 8 (neither is bundled), terminal padding 10 px vertical and 12 px horizontal, terminal opacity 0.82. Base theme `nightglass`: canvas `#0e1016`, chrome `#0c0d12`, surface `#0d0e13`, text `#eceef2`, muted `#a8adba`, accent `#e6e7eb`, working/done `#5fd38d`, blocked `#f0708a`, amber `#e0af68`, teal `#4fd1b8`. Body text is 13 px. Every size below is in designed px at zoom 1.
+Window: `titlebar: none`, not resizable, wallpaper `mods/nightglass/wallpaper.png` (`cover`; a faint dot grid on a transparent image, so the theme's canvas, near-black `#0e1016` on Night, shows behind it), UI font Inter, terminal font JetBrains Mono at size 8 (neither is bundled), terminal padding 10 px vertical and 12 px horizontal, terminal opacity 0.82. Base theme `nightglass`: canvas `#0e1016`, chrome `#0c0d12`, surface `#0d0e13`, text `#eceef2`, muted `#a8adba`, accent `#e6e7eb`, working/done `#5fd38d`, blocked `#f0708a`, amber `#e0af68`, teal `#4fd1b8`. Body text is 13 px. Every size below is in designed px at zoom 1.
 
 The home view (the `inbox` block fills the screen), top to bottom:
 
@@ -20,14 +20,14 @@ The home view (the `inbox` block fills the screen), top to bottom:
 
 The detail view (after Open or a tap on a row), top to bottom: a 60 px bar (an `Inbox` back button, agent name and terminal number, Files and Changes buttons), the terminal at full height in a 12 px radius pane with a 1 px border and a `#ffffff40` focus border, a Files / Changes sheet when open (a 52 px head over the shipped `files` or `changes` mod; the sheet has weight 1.5 against the terminal's 1), and a 44 px composer (prompt field and send button) bound to that terminal.
 
-Machine colours (eight schemes, each a theme): Blue `#6e9bff`, Frost `#52c6f0`, Teal `#4fd1b8`, Forest `#86d46a`, Dune `#e5b45c`, Ember `#f58f5c`, Rose `#f0708a`, Aurora `#a98bf5`. A machine with no pick is Blue; the All view uses the neutral `nightglass-storm`.
+Themes and machine colours are the desktop layout's (see its RECIPE): nine palettes, Night (this glass look, eight machine colours: Blue `#6e9bff`, Frost `#52c6f0`, Teal `#4fd1b8`, Forest `#86d46a`, Dune `#e5b45c`, Ember `#f58f5c`, Rose `#f0708a`, Aurora `#a98bf5`) and Storm, Moon, Frost, Frappé, Forest, Dune, Ash and Dawn (from terminal palettes, five machine colours each, solid panels). A machine's colour is a position in the list, so it keeps its place across palettes. A machine with no pick gets the first colour no other machine uses; the All view uses the palette's neutral `nightglass-<palette>-all`.
 
 Toasts (through `nightglass-toast`): a one-line capsule, 380 x 32 px, at the top of the terminal, 6 px gap, two at most; it eases in, lifting 6 px over 200 ms. The usage and colour popups ease in too (opacity 160 ms, a 4 px drop).
 
 ## How it behaves
 
-- Tap a machine tile: filters everything to that machine. Tap All machines: all of them. Tap the selected machine's tile again: a popup of the eight colour swatches; the pick is stored under the shared key `nightglass.colors`.
-- The window takes the focused machine's theme (`app.theme`, checked every 500 ms), or `nightglass-storm` in the All view.
+- Tap a machine tile: filters everything to that machine. Tap All machines: all of them. Tap the selected machine's tile again: a 312 px popup with the nine palette names (three rows of 32 px chips) and below them that machine's colours in the current palette (32 px swatches). A palette tap applies at once and keeps the popup open (shared key `nightglass.palette`, the same as the desktop's); a colour tap closes it (shared key `nightglass.colors`).
+- The window takes the picked palette's theme for the focused machine (`app.theme`, checked every 500 ms), or the palette's `-all` theme in the All view.
 - Tapping a collapsed card expands it.
 - Answers: the card reads the screen with `hc read` (only the card shown, every 2.5 s, last 60 lines) and finds a numbered dialog (`1. Yes`, `2. Yes, and don't ask again`, `3. No`). Yes / Always / No and a question's rows press the digit with `hc keys <terminal> <n>`. A failure raises a warning toast ("Not answered: t3").
 - Open: `agent.focus` (or `space.select`, `tab.select`, `pane.focus` for a plain terminal), hides the inbox and shows the bar, terminal and composer. Back (`layout.show` of the inbox) returns. Files and Changes in the bar open the sheet (`layout.select` and `layout.show`; `layout.hide` to close).
@@ -47,7 +47,7 @@ Toasts (through `nightglass-toast`): a one-line capsule, 380 x 32 px, at the top
 
 `mods/nightglass/`: the desktop mod, shipped whole because the phone mod draws its icons and the wallpaper from `mods/nightglass/` (`M = "mods/nightglass"` in `lib.js`). This layout uses only its SVG icons and `wallpaper.png` (and `herdr.png`); its own roles are not used. `mods/nightglass-toast/`: the toast mod the root `toast` key selects; on this layout (it has an `inbox` node) it draws the 32 px capsule.
 
-`themes/nightglass.json`, `nightglass-{blue,frost,lagoon,forest,dune,ember,sakura,aurora,storm}.json`: all ten are used.
+`themes/nightglass.json` (the layout's default) and 57 more: `nightglass-night-{all,1..8}.json` and `nightglass-{storm,moon,frost,frappe,forest,dune,ash,dawn}-{all,1..5}.json`. All are used.
 
 Shipped mods used, not bundled: `files`, `changes` (the sheet and the `+` rows). Not part of this folder: `layout-cycle`, a separate mod in the source repo.
 
@@ -61,8 +61,9 @@ Shipped mods used, not bundled: `files`, `changes` (the sheet and the `+` rows).
 - While the window is hidden or minimised, the polls (changes, usage, stats, the card preview) and the 30 s redraws skip their tick; they run again when it shows.
 - Tested on herdr-app 0.1.13 (Termux on Android). The root keys `toast`, `toasts` and `preview` come from newer apps (the desktop layout needs 0.1.16 for `toast` and `preview`); whether 0.1.13 honours them was not confirmed, and a code comment says older apps ignore `toasts`. Not tested on other versions or on a desktop.
 - Tell the person before installing: the mod runs programs (`exec`) on this device and on every connected machine, and `hc` (Herdr's own CLI) to read and type into terminals. Programs: `git --no-optional-locks status --porcelain` in the focused space's folder; a `sh -c` script (`awk` over `/proc/stat`, `/proc/meminfo`, `/proc/uptime`, plus `df` and `nproc`) every 15 s per machine; `hc read <terminal>` every 2.5 s for the card shown; `hc keys <terminal> <n>` when you tap an answer; `hc send <terminal> <text>` when you send a message; and, only with the usage prop, `sh -c '"$HOME/.local/bin/ai-usage-tui" --json'`. Answers and messages are typed into live agents: check the terminal chip before sending. The mod does not use the network itself.
-- It reads outside its own folder: Herdr's live state, the person's key bindings (`keys()`) for the palette hint, the app settings (`settings()`, for the zoom), the text on screen of the terminal a card shows (`hc read`), the files of the folders it runs git in, `/proc` on machines, and, with usage on, `icons/claude.svg` and `icons/codex.svg` in the Herdr home (not part of this folder; without them the usage icons draw blank). It stores `open`, `visited` and `dismissed` in localStorage, and `nightglass.colors`, `nightglass.usage`, `new-menu.agents` and `nightglass-phone.*` keys (among them `dismissed` and `zoomBefore`) as shared state.
-- It changes the app theme: `app.theme` runs whenever the focused machine's scheme changes, so the saved theme ends up one of the `nightglass*` themes. All ten theme files must be installed.
+- It reads outside its own folder: Herdr's live state, the person's key bindings (`keys()`) for the palette hint, the app settings (`settings()`, for the zoom), the text on screen of the terminal a card shows (`hc read`), the files of the folders it runs git in, `/proc` on machines, and, with usage on, `icons/claude.svg` and `icons/codex.svg` in the Herdr home (not part of this folder; without them the usage icons draw blank). It stores `open`, `visited` and `dismissed` in localStorage, and `nightglass.palette`, `nightglass.colors`, `nightglass.usage`, `new-menu.agents` and `nightglass-phone.*` keys (among them `dismissed` and `zoomBefore`) as shared state.
+- It changes the app theme: `app.theme` runs whenever the palette or the focused machine's colour changes, so the saved theme ends up one of the `nightglass*` themes. All 58 theme files must be installed. Updating from a copy older than the palettes: delete the old `themes/nightglass-{blue,frost,lagoon,forest,dune,ember,sakura,aurora,storm}.json`.
+- Dawn is light: it shows only while the appearance is light. With a dark appearance the window shows Night instead, tinted the same, and the colour popup says so.
 - Usage is off by default. Add `"usage": "<machine>"` to the `inbox` block's props: it polls `~/.local/bin/ai-usage-tui --json` on that machine every 120 s (that tool calls the Anthropic usage endpoints) and shows rings per tool in the header, with a popup of accounts on tap. `"usage": true` means `USAGE_MACHINE` in `data.js`, which is `"amal-build"`, so name the machine instead. The machine must be connected and `ai-usage-tui` installed there.
 - CPU stays blank on Android: apps cannot read `/proc/stat` (nor `/proc/uptime`) there, so the cpu ring is empty; ram and disk work where `/proc/meminfo` and `df` do. Machines without `/proc` or `nproc` show no stats.
 - Popups are filled at glass opacity and the app draws no backdrop blur behind overlays, so they are see-through. On 0.1.13 every scroll area under the pointer takes the wheel, so a card's question text is inline, not a scroll box, and only the page scrolls.
@@ -73,7 +74,7 @@ Shipped mods used, not bundled: `files`, `changes` (the sheet and the `+` rows).
 
 - `herdr-app check` passes for `nightglass-phone`, `nightglass` and `nightglass-toast`, and `layout.switch {name: "nightglass-phone"}` shows the inbox over the wallpaper.
 - The app zoom ends at about window width / 412 and stays there.
-- The machine tiles list All machines and every connected machine; tapping one filters the lists; tapping the selected tile again opens the swatches and a pick re-tints the window.
+- The machine tiles list All machines and every connected machine; tapping one filters the lists; tapping the selected tile again opens the palettes and swatches; a colour re-tints the window and a palette switches the whole window to it.
 - A waiting agent shows as a card under Needs you (red tint, machine glyph first); Yes / Always / No answer a permission prompt, and a question has one row per option.
 - Open shows the bar, the terminal and the composer; a sent message reaches that terminal; the Inbox button returns.
 - Files and Changes open the sheet under the terminal.
