@@ -46,8 +46,10 @@ stop() {
   trap '' TERM
   trap - EXIT INT
   kill 0 2>/dev/null
-  if [ "$via" != - ]; then # the remote side goes too: that pid only, never by name
-    ssh -o BatchMode=yes -o ConnectTimeout=3 "$via" "sh -c 'p=\$(cat ~/.ng-emu-$tag.pid 2>/dev/null) && kill \$p 2>/dev/null; rm -f ~/.ng-emu-$tag.pid'" </dev/null >/dev/null 2>&1 &
+  if [ "$via" != - ]; then # the remote side goes too: the recorded pids only, never by name
+    # ~/.ng-emu-<tag>.pid: screenrecord's adb; ~/.ng-emu-<tag>-<n>.pid: each scrcpy.sh attempt's own shell. A pid is
+    # killed only while its command line is still ours (a pid left in a stale file may belong to something else now).
+    ssh -o BatchMode=yes -o ConnectTimeout=3 "$via" "sh -c 'for f in ~/.ng-emu-$tag.pid ~/.ng-emu-$tag-*.pid; do p=\$(cat \$f 2>/dev/null) && grep -aqE \"nightglass-emu|screenrecord\" /proc/\$p/cmdline 2>/dev/null && kill \$p 2>/dev/null; rm -f \$f; done'" </dev/null >/dev/null 2>&1 &
   fi
   wait # ffmpeg may write one last frame as it goes
   if [ -e "$dir/error" ]; then rm -f "$dir"/f-*.jpg "$dir"/latest "$dir"/.latest "$dir"/pid # the dock reads `error`
@@ -90,12 +92,18 @@ rec() {
 # other way round), and the JPEG encoder can't.
 # When ffmpeg ends (it died, or was killed), `ffmpeg.done` appears and the loop below stops everything: no ssh
 # session is opened again for a stream nothing reads.
-# Three quick failures of a recording session in a row (ssh unreachable, no device): the reason goes to `error` and it
-# all stops.
+# Three failures of a recording session in a row: the reason goes to `error` and it all stops. screenrecord: a session
+# that ends with an error within NG_QUICK_S (10 s) of starting (ssh unreachable, no device). scrcpy: any session that
+# ends with an error, however long it took: annexb.py exits 0 only once a whole frame went out, so a server that never
+# sends one (it times out after 20 s) counts too.
+quick=${NG_QUICK_S:-10}
 ( nf=0
   while :; do
-    s=$(date +%s); rec 2>>rec.err; r=$?
-    if [ "$r" -ne 0 ] && [ $(($(date +%s) - s)) -lt 10 ]; then : > rec.fail; nf=$((nf + 1)); else nf=0; fi
+    was=$src s=$(date +%s); rec 2>>rec.err; r=$?
+    q=; [ $(($(date +%s) - s)) -lt "$quick" ] && q=1
+    # rec.fail (the heartbeat pauses) only for a quick failure: a slow one keeps the heartbeat, so the dock doesn't
+    # restart the stream (and its count) before the third failure has written `error`.
+    if [ "$r" -ne 0 ] && { [ "$was" = scrcpy ] || [ -n "$q" ]; }; then [ -n "$q" ] && : > rec.fail; nf=$((nf + 1)); else nf=0; fi
     if [ "$nf" -ge 3 ]; then
       last=; [ -s rec.err ] && while IFS= read -r l; do [ -n "$l" ] && last=$l; done < rec.err
       echo "Screen recording failed${last:+: $last}" > error

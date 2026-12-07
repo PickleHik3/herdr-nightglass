@@ -142,7 +142,8 @@ export const startDue = (d, now, idle) => !idle && streamDue(d, now) === "start"
 // The frames on screen, oldest first, drawn stacked in one box with the newest on top. A new path's image loads
 // asynchronously and draws nothing until it has, so the frames before it stay underneath: no dark flash between
 // frames. gpui-kit's image() has no load or readiness signal (gpui-kit.d.ts: `image(path): NativeElement`, nothing
-// else), so the stack can't keep "the last loaded one"; 6 deep covers a burst of 5 frames still loading.
+// else), so the stack can't keep "the last loaded one": it evicts by arrival. 6 deep covers a burst of 5 frames still
+// loading; a longer burst of slow loads can still show the dark box. Known limit, kept until gpui-kit has a signal.
 // In place, no allocation.
 export const STACK = 6;
 export function pushFrame(stack, path, max = STACK) {
