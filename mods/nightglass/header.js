@@ -1,13 +1,12 @@
-// nightglass: the title bar (tabs, search pill, attention chip, panel toggles, window buttons) and the usage parts.
+// nightglass: what the sidebar role polls and remembers for the rest of the window: the git change count (the pane
+// headers' Changes button reads it), the Files / Changes panel per space, and the Claude usage parts of the dock.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, closeOverlay, props, spaces, panes, machines, focused, layout, window, shared, setShared, exec, settings } from "herdr";
-import { windowHidden, C, MONO, CLEAR, alpha, dur, ico, ring, level, stop, findNode, anchorBelowRight, setPressed, getPressed, bindingOf } from "./lib.js";
-import { snapshot, USAGE_MACHINE, parseUsageJson } from "./data.js";
-import { tabsWell, attentionChip, TAB_MIN } from "./strip.js";
-import { boardEnabled } from "./board.js";
+import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
+import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode } from "./lib.js";
+import { USAGE_MACHINE, parseUsageJson } from "./data.js";
 
-const MOD = "nightglass";
+export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, shared with the pane headers
 const USAGE_KEY = "nightglass.usage";
 const USAGE_W = 392;
 const ROW_H = 54;
@@ -23,7 +22,7 @@ export function pollChanges(view, cx) {
   const f = focused();
   const sp = f && spaces().find(s => s.id === f.space);
   const cwd = sp && (f.cwd || place(sp));
-  if (!sp || !cwd) { if (view.changes) { view.changes = 0; cx.notify(); } return; }
+  if (!sp || !cwd) { if (view.changes) { view.changes = 0; setShared(CHANGES_KEY, 0); cx.notify(); } return; }
   const key = `${sp.machine}|${cwd}`, now = Date.now();
   if (view.chBusy || (key === view.chKey && now - view.chAt < 10000)) return;
   view.chKey = key; view.chAt = now; view.chBusy = true;
@@ -34,7 +33,7 @@ export function pollChanges(view, cx) {
       n = r.code === 0 ? r.stdout.split("\n").filter(Boolean).length : 0;
     } catch { n = 0; }
     view.chBusy = false;
-    if (n !== view.changes) { view.changes = n; cx.notify(); }
+    if (n !== view.changes) { view.changes = n; setShared(CHANGES_KEY, n); cx.notify(); }
   });
 }
 // Opt-in: the sidebar block's prop "usage" is a machine name, or true for USAGE_MACHINE; no prop, no polling and no usage UI.
@@ -67,7 +66,7 @@ export function pollUsage(view, cx) {
 }
 
 // ---- Files / Changes panel, remembered per space (as dynamic-board does) ----
-function syncPanel(view, space, panel, body, enabled) {
+export function syncPanel(view, space, panel, body, enabled) {
   if (!space || !panel) return;
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { stored = {}; }
@@ -94,108 +93,17 @@ function syncPanel(view, space, panel, body, enabled) {
   view.panels[space.id] = now;
   try { localStorage.setItem("panels", JSON.stringify(view.panels)); } catch { /* storage unavailable */ }
 }
-function panelButtons(view, tier) {
+// Called from the sidebar's render (one per window): keeps the panel as the shown space last had it.
+export function syncPanels(view) {
   const root = layout();
   const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-  if (!panel || !body) return [];
-  syncPanel(view, spaces().find(s => s.active), panel, body, ["files", "changes"]);
-  const btn = (id, label, icon, extra) => {
-    const on = !panel.hidden && body.active === id;
-    const b = h_flex().id(`tn-panel-${id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(8)
-      .when(tier >= 3, el => el.tooltip(label)); // tier 3: the icon (and the count) without the word
-    // No fill at rest; the on-state is the raised tint with primary text.
-    return b.bg(on ? C.raised : CLEAR)
-      .text_size(12).text_color(on ? C.fg : C.muted)
-      .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised))
-      .on_mouse_down("left", stop)
-      .on_click(() => {
-        if (on) run("layout.hide", { id: "panel" });
-        else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-      })
-      .child(ico(icon, 13, on ? C.fg : C.muted)).when(tier < 3, el => el.child(div().child(label)))
-      .when(!!extra, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.amber).child(extra)));
-  };
-  return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", view.changes > 0 ? `+${view.changes}` : "")];
-}
-
-function windowButtons() {
-  const btn = (id, icon, action, danger) => h_flex().id(id).w(28).h(28).flex_none().justify_center().items_center().rounded(8)
-    .cursor_pointer().hover(s => s.bg(danger ? C.red : C.raised))
-    .on_mouse_down("left", stop).on_click(action).child(ico(icon, 12, C.muted));
-  return [
-    btn("tn-win-min", "win-min", () => run("window.minimize")),
-    btn("tn-win-max", "win-max", () => run("window.maximize")),
-    btn("tn-win-close", "win-close", () => run("window.close"), true),
-  ];
+  if (panel && body) syncPanel(view, spaces().find(s => s.active), panel, body, ["files", "changes"]);
 }
 
 const toolIcon = (tool, size) => image(`icons/${tool === "codex" ? "codex" : "claude"}.svg`).size(size).flex_none();
 const UROW = 62; // one account row in the expanded usage list
 const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
 const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
-
-// How much the bar leaves out at its width w (layout px), so that nothing is crushed or overlaps: 0 everything;
-// 1 the chip without its counts and a short search pill; 2 search as an icon; 3 Files / Changes and the chip as icons;
-// 4 the Board pill as an icon, room for one tab; 5 no search button (its shortcut still opens it) and no Files /
-// Changes buttons. The widths are each tier's parts at rest (gaps and padding included),
-// with room for the tabs well: Board, up to two tabs at TAB_MIN (one from tier 4), "+". The tier comes from the
-// block's width alone (the layout sets it), never from what the bar shows, so it can't flip back and forth.
-const TIER_PARTS = [800, 605, 435, 290, 290, 165]; // the right side, the chip and the search pill, without the window buttons
-export function headerTier(w, nTabs, win, board) {
-  if (!(w > 0)) return 0;
-  for (let t = 0; t < TIER_PARTS.length; t++) {
-    const well = 4 + (board ? (t >= 4 ? 30 : 76) + 7 : 0) + Math.max(1, Math.min(nTabs, t >= 4 ? 1 : 2)) * (TAB_MIN + 2) + 28;
-    if (TIER_PARTS[t] + (win ? 102 : 0) + well <= w) return t;
-  }
-  return TIER_PARTS.length - 1;
-}
-
-// One 40 px bar, the same whatever the tabs or the attention say: the tabs well (it scrolls when its tabs don't fit),
-// the search pill centered in the room left over, the attention chip, then the panel buttons and the window buttons.
-// A narrower bar shows less (headerTier). The block drags the window (layout window_drag) from its empty areas; every
-// control stops its press.
-export function renderHeader(view) {
-  const snap = snapshot();
-  // Stable sample: the lowest terminal address, so the pill's text doesn't change with focus.
-  const sample = snap.rows.map(r => r.short).filter(Boolean)
-    .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
-  const key = bindingOf("app.palette");
-  const win = !!window()?.buttons;
-  const sp = spaces().find(s => s.active);
-  const nTabs = (sp?.tabs ?? []).filter(t => !t.settled || t.active).length;
-  const tier = headerTier(view.headerW, nTabs, win, boardEnabled());
-  const hint = `Jump to an agent, ${sample}, or a command`;
-  const keyEl = () => div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key);
-  const search = tier >= 2
-    ? h_flex().id("tn-search").size(30).flex_none().justify_center().items_center().rounded(15)
-      .bg(C.well).border(1).border_color(C.rim).cursor_pointer().hover(s => s.bg(C.raised))
-      .tooltip(key ? `${hint} (${key})` : hint)
-      .on_mouse_down("left", stop).on_click(() => run("app.palette"))
-      .child(ico("search", 13, C.muted))
-    : h_flex().id("tn-search").w_full().max_w(340).min_w(0).h(30).pl(12).pr(6).gap(8).items_center().rounded(15).overflow_hidden()
-      .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer()
-      .when(tier >= 1, el => el.tooltip(hint))
-      .on_mouse_down("left", stop).on_click(() => run("app.palette"))
-      .child(ico("search", 13, C.muted))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().child(tier >= 1 ? "Search" : hint))
-      .when(!!key, el => el.child(keyEl().ml(8)));
-  return h_flex().id("tn-header").size_full().pl(2).pr(4).gap(12).items_center().overflow_hidden()
-    // The tier needs the bar's width in layout px: the measured one divided by the app zoom.
-    .on_size_change((size, cx) => {
-      const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
-      const w = size.width / z;
-      if (Math.abs((view.headerW ?? 0) - w) >= 1) { view.headerW = w; cx.notify(); }
-    })
-    .child(tabsWell(snap, tier))
-    .child(h_flex().flex_1().min_w(tier >= 5 ? 0 : tier >= 2 ? 30 : tier >= 1 ? 200 : 260).justify_center().when(tier < 5, el => el.child(search)))
-    .child(attentionChip(snap, tier))
-    .child(h_flex().flex_none().gap(2).items_center()
-      .when(tier < 5, el => el.children(panelButtons(view, tier)))
-      .child(h_flex().id("tn-settings").size(28).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
-        .hover(s => s.bg(C.raised)).tooltip("Settings")
-        .on_mouse_down("left", stop).on_click(() => run("app.settings")).child(ico("settings", 15, C.muted)))
-      .when(win, el => el.child(div().w(1).h(16).flex_none().mx(6).bg(C.rim)).children(windowButtons())));
-}
 
 // ---- Claude usage (sidebar dock) ----
 // Returns { head, panel } or null. head is the collapsed row: one pill per tool (icon + rings),

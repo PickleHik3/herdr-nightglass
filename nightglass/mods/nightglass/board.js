@@ -1,5 +1,5 @@
 // nightglass: the board. One screen of every agent on every machine in four columns (Needs you, Working, Done, Idle),
-// shown in the main stack in place of the terminals: the title bar's Board pill opens it, a tab (or opening an agent) goes
+// shown in the main stack in place of the terminals: the sidebar's Board button opens it, a tab (or opening an agent) goes
 // back. A waiting card quotes what the agent asks (data.js pollQuestions); a finished one can be dismissed into Idle.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
 import { div } from "gpui-kit";
@@ -11,7 +11,7 @@ import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 // ---- shown or not: the main stack's active child ----
 export const boardShown = () => findNode(layout(), "main-stack")?.active === "board";
 export const hasBoard = () => !!findNode(layout(), "board");
-// The layout option "board" (Settings > Look) turns the Board pill off; an app without options leaves it on.
+// The layout option "board" (Settings > Look) turns the Board button off; an app without options leaves it on.
 export const boardEnabled = () => hasBoard() && layoutOption("board") !== false;
 export const showBoard = () => run("layout.select", { stack: "main-stack", child: "board" });
 export const showTerminals = () => run("layout.select", { stack: "main-stack", child: "main" });
@@ -131,18 +131,4 @@ export function renderBoard(view) {
     .child(chips(view, snap))
     .child(div().flex().flex_row().w_full().flex_1().min_h(0).gap(8)
       .children(["waiting", "working", "done", "idle"].map(k => column(k, cols[k]))));
-}
-
-// The title bar's Board pill: before the tabs, with the count of agents waiting on you.
-// compact (a narrow title bar): the icon and the waiting count, without the word.
-export function boardPill(snap, compact = false) {
-  const on = boardShown();
-  const n = snap.rows.filter(r => r.agent && r.kind === "waiting").length;
-  return h_flex().id("tn-board-pill").h(28).flex_none().pl(compact ? 7 : 10).pr(n ? 6 : compact ? 7 : 10).gap(6).items_center().rounded(8)
-    .bg(on ? C.raised : CLEAR).when(on, el => el.shadow_md())
-    .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(on ? "Back to the terminals" : "Every agent on one board")
-    .on_click((_e, cx) => { if (on) showTerminals(); else showBoard(); cx.notify(); })
-    .child(ico("board", 13, on ? C.fg : C.muted))
-    .when(!compact, el => el.child(div().text_size(12).when(on, el => el.font_medium()).text_color(on ? C.fg : C.muted).child("Board")))
-    .when(n > 0, el => el.child(div().px(5).rounded(5).bg(C.red).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(String(n))));
 }

@@ -55,7 +55,7 @@ export function parsePlace(v) {
   return { direction, from, size: size && n > 0 && n < 1 ? n : null };
 }
 
-// One step, every second from the title bar (main.js). `api`: { run, terminals, panes, focused, machines,
+// One step, every second from the sidebar (main.js). `api`: { run, terminals, panes, focused, machines,
 // label(address, "key=value") -> Promise, get(address) -> Promise<hc get json> }. One claim or one placement at a time.
 export function tbTick(state, api, now) {
   const terms = api.terminals() ?? [];

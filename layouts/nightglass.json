@@ -54,7 +54,7 @@
     "board": {
       "kind": "switch",
       "label": "Board",
-      "description": "The Board pill in the title bar and the board view.",
+      "description": "The Board button in the sidebar and the board view.",
       "default": true
     }
   },
@@ -96,6 +96,7 @@
           },
           "min": 56,
           "max": 480,
+          "window_drag": true,
           "content": {
             "mod": "nightglass",
             "props": {
@@ -109,20 +110,6 @@
           "gap": 8,
           "resizable": false,
           "children": [
-            {
-              "id": "header",
-              "type": "block",
-              "size": {
-                "px": 40
-              },
-              "window_drag": true,
-              "content": {
-                "mod": "nightglass",
-                "props": {
-                  "role": "header"
-                }
-              }
-            },
             {
               "id": "work-body",
               "type": "row",

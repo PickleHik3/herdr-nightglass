@@ -1,5 +1,5 @@
 // nightglass: opens the emulator dock (mods/nightglass-emu) beside an agent that leased an Android emulator.
-// The title bar's timer runs emuTick every second (main.js, desktop only). Every 5 s it reads the leases on the lease
+// The sidebar's timer runs emuTick every second (main.js, desktop only). Every 5 s it reads the leases on the lease
 // machine (leases.js); for each live lease whose terminal has a pane and no dock in that pane's tab yet, it splits that
 // pane to the right with the dock. The dock sizes itself and closes its own pane when the leases end.
 // No imports from Herdr: its calls come in as `api`, so node can test this file (scripts/check-emu.mjs).
@@ -182,7 +182,7 @@ function restoreFocus(api, f, panes) {
   else if (!f.pane && f.terminal) api.run("pane.focus", { terminal: f.terminal });
 }
 
-// The title bar's hook (main.js): a 1 s timer, idle while the window is hidden. `h`: Herdr's { run, panes, terminals,
+// The sidebar's hook (main.js): a 1 s timer, idle while the window is hidden. `h`: Herdr's { run, panes, terminals,
 // focused, machines, exec, hc, shared, setShared }, lib.js windowHidden as `hidden` and `busy` (see emuTick). Returns
 // the state, for emuBusy.
 export function startEmuLauncher(cx, h) {
