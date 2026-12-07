@@ -273,8 +273,11 @@ declare module "gpui-kit" {
     | "right_center"
     ;
 
-  /** Which pointer button opens a `Popover`. */
-  export type MouseButton = "left" | "right" | "middle";
+  /**
+   * A pointer button, for `on_mouse_down`, `on_mouse_up` and which one opens
+   * a `Popover`. HERDR: `back` and `forward` are the mouse's side buttons.
+   */
+  export type MouseButton = "left" | "right" | "middle" | "back" | "forward";
 
   /**
    * The script-side context for one host call.
@@ -476,6 +479,8 @@ declare module "gpui-kit" {
     local_position: Point;
     bounds: import("gpui-shell").ElementBounds;
     modifiers: Modifiers;
+    /** Left, right, or middle when the move reports one of those buttons as held. */
+    pressed_button?: MouseButton;
   }
 
   /**
@@ -515,6 +520,17 @@ declare module "gpui-kit" {
      * Omitted, the binding is global.
      */
     context?: string;
+  }
+
+  /** What an `on_pinch` handler receives. */
+  export interface PinchEvent {
+    /** The change in scale for this step: 0.1 is 10% larger, negative is smaller. */
+    delta: number;
+    touch_phase: "started" | "moved" | "ended" | "cancelled";
+    position: Point;
+    local_position?: Point;
+    bounds?: import("gpui-shell").ElementBounds;
+    modifiers: Modifiers;
   }
 
   /** What an `on_scroll_wheel` handler receives. */
@@ -720,6 +736,13 @@ declare module "gpui-kit" {
     on_click<Self extends Element>(this: Self, handler: (event: ClickEvent, cx: Context) => void): Self;
     /** GPUI `InteractiveElement::on_mouse_move`, delivered while this element is hovered. */
     on_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
+    /**
+     * Every pointer move in the window, wherever the pointer is, with positions
+     * against this element's box. For a drag that should keep following the
+     * pointer after it leaves the element it started on. Passive observer.
+     * Use on div, h_flex, or v_flex.
+     */
+    on_window_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
     /** div/h_flex/v_flex: initial size and changed layout size, in logical pixels.
      * Runs after layout, even without pointer movement. Use a stable id. */
     on_size_change<Self extends Element>(this: Self, handler: (size: { width: number; height: number }, cx: Context) => void): Self;
@@ -771,6 +794,14 @@ declare module "gpui-kit" {
       handler: (event: MouseButtonEvent, cx: Context) => void,
     ): Self;
     /**
+     * Passively observes releases of `button` anywhere in the window, including
+     * releases handled by terminals. Use on div, h_flex, or v_flex.
+     */
+    on_window_mouse_up<Self extends Element>(this: Self,
+      button: MouseButton,
+      handler: (event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /**
      * GPUI `InteractiveElement::on_mouse_down_out`: a press anywhere *outside*
      * this element, delivered during the capture phase.
      *
@@ -779,6 +810,12 @@ declare module "gpui-kit" {
      * for any button.
      */
     on_mouse_down_out<Self extends Element>(this: Self, handler: (event: MouseButtonEvent, cx: Context) => void): Self;
+    /**
+     * Makes a plain layout element a native file/folder drag source. Paths are
+     * absolute on `on` (a host-owned machine name); omitted/null means local.
+     * The payload keeps its source machine, and an ordinary click still works.
+     */
+    drag_paths<Self extends Element>(this: Self, paths: string[], options?: { on?: string | null }): Self;
     /** Files dropped from outside the app, as absolute paths. Use on a plain layout element. */
     on_drop<Self extends Element>(this: Self, handler: (event: { paths: string[] }, cx: Context) => void): Self;
     /**
@@ -790,6 +827,11 @@ declare module "gpui-kit" {
      * the gesture drives something else — a zoom, a value, a custom viewport.
      */
     on_scroll_wheel<Self extends Element>(this: Self, handler: (event: ScrollWheelEvent, cx: Context) => void): Self;
+    /**
+     * GPUI `InteractiveElement::on_pinch`: a two-finger trackpad pinch over
+     * this element, on platforms that report one.
+     */
+    on_pinch<Self extends Element>(this: Self, handler: (event: PinchEvent, cx: Context) => void): Self;
     /**
      * `handler(event, cx)` when the named action is dispatched to this element
      * or to something inside it.
@@ -1032,6 +1074,11 @@ declare module "gpui-kit" {
      * Optional. Without one the list keeps a position of its own, filed under
      * the id it was built with — which is the same place a `Scrollbar` named
      * after that id looks, so the bar works either way.
+     *
+     * `list` and `uniform_list` always keep their own position: a handle
+     * passed to them is ignored (the app logs a warning), so pair a
+     * `Scrollbar` of the same name instead. `v_virtual_list` and
+     * `h_virtual_list` use the handle.
      */
     track_scroll<Self extends Element>(this: Self, handle: import("gpui-base").VirtualListScrollHandle | import("gpui-base").ScrollHandle): Self;
     /**
@@ -1436,7 +1483,7 @@ declare module "gpui-kit" {
     /** Sets the width. */
     w<Self extends Element>(this: Self, value: Length): Self;
 
-    // The 3146 no-argument style methods, generated from GPUI's reflection
+    // The 3148 no-argument style methods, generated from GPUI's reflection
     // table. A name here is a name the runtime dispatches, and the
     // documentation is GPUI's own.
     /**
@@ -2917,6 +2964,10 @@ declare module "gpui-kit" {
      * [Docs](https://tailwindcss.com/docs/cursor)
      */
     cursor_w_resize<Self extends Element>(this: Self): Self;
+    /** Draws a debug border around this element. */
+    debug<Self extends Element>(this: Self): Self;
+    /** Draws a debug border on all conforming elements below this element. */
+    debug_below<Self extends Element>(this: Self): Self;
     debug_blue<Self extends Element>(this: Self): Self;
     debug_green<Self extends Element>(this: Self): Self;
     debug_pink<Self extends Element>(this: Self): Self;
@@ -20299,6 +20350,11 @@ declare module "gpui-kit" {
   /**
    * GPUI's own lazy list: rows of any height, measured as they are drawn.
    *
+   * Exported from `gpui-kit`, where `div` is — not from `gpui-base`. The
+   * `gpui-base` pair is `v_virtual_list` / `h_virtual_list`. Like every lazy
+   * list, it needs a definite height from its container: a `flex_1()` chain
+   * with no explicit height anywhere lays out at zero and draws nothing.
+   *
    * Where `v_virtual_list` places rows by the sizes the script states, `list`
    * asks nothing about size. `render(index, cx)` is called for each item that
    * is on screen, from inside layout as a virtual list's renderer is, and the
@@ -20347,6 +20403,10 @@ declare module "gpui-kit" {
   /**
    * GPUI's own uniform list: one row is measured and every row takes its
    * height.
+   *
+   * Exported from `gpui-kit`, same as `list`; the `gpui-base` pair is
+   * `v_virtual_list` / `h_virtual_list`. It needs a definite height from its
+   * container too.
    *
    * The same contract as `v_virtual_list` with a single size, without the
    * size: the first row (or the one `with_item_to_measure_index` names) is
@@ -20698,12 +20758,43 @@ declare module "gpui-base" {
   export const Checkbox: ComponentType;
   /** A controlled switch. No styling. */
   export const Switch: ComponentType;
+  /** HERDR: a settled selection in a TextView. */
+  export interface TextViewSelection {
+    /** The selected text in this view, trimmed as when copying it. */
+    text: string;
+    /**
+     * UTF-16 offsets into the Markdown source the selection came from, so
+     * `markdown.slice(range.start, range.end)` includes any markup inside it.
+     * Absent in HTML or when the selection doesn't map to the current source.
+     */
+    range?: InputRange;
+    /** Where the selection ended, in logical window pixels. Absent for select-all. */
+    position?: import("gpui-kit").Point;
+  }
   /** Rich HTML or Markdown text. CSS in HTML is not supported. */
   export interface TextViewElement extends NativeElement {
     /** Overrides TextView's default URL opening and reports the resolved URL. */
     on_link_click(handler: (url: string, cx: Context) => void): this;
+    /**
+     * HERDR: called when a selection settles (the pointer is released, a
+     * double or triple click, select-all), and with `null` when a reported
+     * selection is cleared. Whitespace alone reports as `null`.
+     */
+    on_selection_change(handler: (selection: TextViewSelection | null, cx: Context) => void): this;
+    /**
+     * HERDR: paints `color` behind the text rendered from `[start, end)`,
+     * UTF-16 offsets into the Markdown source, like `selection.range`. Chain once
+     * per range; later ones paint over earlier ones. Markdown only.
+     */
+    highlight_range(start: number, end: number, color: Color): this;
     selectable(value?: boolean): this;
     scrollable(value?: boolean): this;
+    /**
+     * Whether raw HTML in Markdown renders as HTML (the default). `false`
+     * shows HTML tags and blocks as literal text. Markdown autolinks outside
+     * the HTML stay clickable. Applies to `TextView.markdown`.
+     */
+    raw_html(value?: boolean): this;
   }
   export const TextView: {
     html(id: string, html: string): TextViewElement;
@@ -21291,8 +21382,28 @@ declare module "gpui-base" {
     render: (range: ItemRange, cx: Context) => Element[],
   ): NativeElement;
 
+  /**
+   * Where a scroll area is, read from its handle. Lengths are in the pixels a
+   * script writes, so a row written `.h(30)` moves `offset()` by 30 at any zoom.
+   * Values are the last layout's, kept while the area is hidden; a `scroll_to_*`
+   * request shows here once it has run. Event positions and `on_size_change` sizes
+   * are window px: divide them by `settings().zoom` before mixing them with these.
+   * Read in an event handler or a task after layout. All zero before the first frame.
+   */
+  export interface ScrollPosition {
+    /** How far the content has scrolled from its start: `{ x: 0, y: 0 }` there, never negative. */
+    offset(): import("gpui-kit").Point;
+    /** The scrollable extent, including padding and at least as large as the viewport. */
+    content_size(): import("gpui-kit").Size;
+    /**
+     * The size of the part on screen. The area is at its end when
+     * `offset().y + viewport_size().height >= content_size().height - 1`.
+     */
+    viewport_size(): import("gpui-kit").Size;
+  }
+
   /** A plain scroll area's position. Create in init() and attach with track_scroll. */
-  export interface ScrollHandle {
+  export interface ScrollHandle extends ScrollPosition {
     /** Reveal the zero-based direct child with the smallest scroll needed.
      * Works on plain overflow_*_scroll and overflow_*_scrollbar elements.
      * Requests are consumed once, after layout; already visible children stay put.
@@ -21310,14 +21421,19 @@ declare module "gpui-base" {
    * it. Create it in `init()` and hand it to the list with `track_scroll`.
    *
    * A list without one still scrolls, and a `Scrollbar` named after the list
-   * still drives it; this is only needed to scroll it from code.
+   * still drives it; this is only needed to scroll it from code, or to read
+   * where it is.
    */
-  export interface VirtualListScrollHandle {
+  export interface VirtualListScrollHandle extends ScrollPosition {
     /**
      * Puts the item at `index` on screen before the next frame. `"top"` (the
      * default) brings it to the near edge, `"center"` to the middle.
      */
     scroll_to_item(index: number, strategy?: "top" | "center"): void;
+    /**
+     * Puts the last item on screen before the next frame: the last of the items
+     * that frame draws, so it can be called in `init()` or right after adding items.
+     */
     scroll_to_bottom(): void;
     /** Releases the handle. Using it afterwards throws. */
     release(): boolean;
@@ -21348,6 +21464,8 @@ declare module "gpui-base" {
     replace_with_token(token: InlineToken): void;
     replace_range_with_token(range: InputRange, token: InlineToken): void;
     set_selected_range(range: InputRange): void;
+    /** The selection (UTF-16 offsets); start equals end at a plain cursor. */
+    selected_range(): InputRange;
     replace(text: string): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
@@ -21373,6 +21491,12 @@ declare module "gpui-base" {
     set_loading(loading: boolean): void;
     /** Moves the keyboard onto the input. */
     focus(): void;
+    /**
+     * Gives up the keyboard if the input has focus. The state stays usable
+     * and receives its usual `blur` event as focus moves away.
+     */
+    blur(): void;
+    /** Frees the state; it can't be read or drawn afterwards. Not a blur. */
     release(): boolean;
   }
 
@@ -21417,6 +21541,8 @@ declare module "gpui-base" {
     replace_with_token(token: InlineToken): void;
     replace_range_with_token(range: InputRange, token: InlineToken): void;
     set_selected_range(range: InputRange): void;
+    /** The selection (UTF-16 offsets); start equals end at a plain cursor. */
+    selected_range(): InputRange;
     replace(text: string): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
@@ -21431,6 +21557,12 @@ declare module "gpui-base" {
     set_soft_wrap(wrap: boolean): void;
     /** Moves the keyboard onto the textarea. */
     focus(): void;
+    /**
+     * Gives up the keyboard if the textarea has focus. The state stays usable
+     * and receives its usual `blur` event as focus moves away.
+     */
+    blur(): void;
+    /** Frees the state; it can't be read or drawn afterwards. Not a blur. */
     release(): boolean;
   }
 
@@ -21446,7 +21578,24 @@ declare module "gpui-base" {
     value(): string;
     /** Programmatic replacement works even in readonly mode. */
     set_value(value: string): void;
+    /** The selection (UTF-16 offsets); start equals end at a plain cursor. */
+    selected_range(): InputRange;
+    set_selected_range(range: InputRange): void;
+    /** Replaces the selection with `text`, as typing would (one undo step). */
+    replace(text: string): void;
     on(event: "change" | "submit" | "focus" | "blur" | "paste_other", handler: (event: InputEvent, cx: Context) => void): boolean;
+    /** Changes the indent once the file's style is known. `hard_tabs` defaults to false. */
+    set_tab_size(tab_size: number, hard_tabs?: boolean): void;
+    /** Moves the keyboard onto the editor. */
+    focus(): void;
+    /**
+     * Gives up the keyboard if the editor has focus. The state stays usable
+     * and receives its usual `blur` event as focus moves away.
+     */
+    blur(): void;
+    /** Wraps long lines instead of scrolling sideways, keeping the text and selection. */
+    set_soft_wrap(wrap: boolean): void;
+    /** Frees the state; it can't be read or drawn afterwards. Not a blur. */
     release(): boolean;
   }
   export const EditorState: {
@@ -21465,9 +21614,20 @@ declare module "gpui-base" {
       readonly?: boolean;
       /** Defaults to false. */
       soft_wrap?: boolean;
+      /** Spaces per indent and spacing of the indent guides, from 1 to 16 whole columns.
+       * Defaults to 2. The text renderer chooses the displayed width of tab characters. */
+      tab_size?: number;
+      /** Tab inserts a `\t` instead of spaces. Defaults to false. */
+      hard_tabs?: boolean;
       /** Semantic colors: keyword, string, comment, function, type, number,
        * constant, variable, operator, punctuation, boolean, string.escape.
-       * Values are concrete hex colors; unspecified UI colors follow the theme. */
+       * Markdown ("markdown" or "md") adds heading, strong, emphasis, code,
+       * quote, list and link. Unset heading, strong and list use keyword's color,
+       * code uses string, quote uses comment, and link URLs use function.
+       * Headings and strong text are bold. Emphasis is italic and inherits
+       * the editor foreground unless given its own color.
+       * Values are concrete hex colors. Built-in syntax colors use a dark palette.
+       * Unspecified editor UI colors follow the theme. */
       syntax?: Record<string, string>;
     }) => EditorState;
   };
@@ -22201,430 +22361,6 @@ interface ShellFetchOptions {
 }
 declare function fetch(url: string, options?: ShellFetchOptions): Promise<ShellFetchResponse>;
 declare const process: typeof import("process").default;
-
-declare module "herdr" {
-  // The `herdr` module: what a mod may ask of Herdr and the user's machine.
-  // Generated by Herdr; do not edit.
-
-  export interface ExecResult {
-    code: number;
-    stdout: string;
-    stderr: string;
-  }
-
-  /** Runs a program with the user's real environment (HOME, PATH, auth). 8 MiB output.
-   *  `timeout`: milliseconds, defaults to 30,000, capped at 600,000 (10 minutes).
-   *  `on`: on that machine (a space's `machine`) through herdr-core, its home by default.
-   *  Rejects when it can't start (not installed, no such folder, the machine is unreachable). */
-  export function exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null; timeout?: number }): Promise<ExecResult>;
-
-  /** Runs `hc` (herdr-core) with the given arguments. Add "--json" for machine output. */
-  export function hc(args: string[]): Promise<ExecResult>;
-
-  /** The user's home directory. */
-  export function home(): string;
-  /** The app's folder (`~/.config/herdr-app`, or `$HERDR_APP_HOME`): settings.json, keys.json, layouts/. */
-  export function appHome(): string;
-
-  /** Reads UTF-8 text (up to 1 MiB), or null if absent. Runs off the UI thread.
-   *  `on`: from that machine (a space's `machine`). */
-  export function readTextFile(path: string, options?: { on?: string | null }): Promise<string | null>;
-  /** Writes UTF-8 text only if it still matches expected (null creates a new file).
-   * Rejects on a stale snapshot; existing files are replaced atomically. */
-  export function writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
-
-  /** The agents people can start from a menu (entries with `run` in programs.json), most picked
-   *  first, and whether each is installed: asked of the shell agents start in (on another machine,
-   *  `on`, its login/interactive shell when supported), at most once a minute per machine.
-   *  Rejects if the check fails; failed checks are not cached. Start one with its `run` as `argv`. */
-  export function knownAgents(options?: { on?: string | null }): Promise<(Program & { run: string[]; installed: boolean })[]>;
-
-  /** Opens the system's folder picker (this machine). Resolves with the chosen folder, or null
-   *  when the person cancels. `prompt`: the confirm button's text (default "Open"). */
-  export function pickFolder(options?: { prompt?: string }): Promise<string | null>;
-
-  /** Plays "done" or "blocked" (the attention sounds, or the files settings.json names), or an MP3
-   *  file (absolute, or relative to ~/.config/herdr-app). */
-  export function playSound(sound: string): null;
-
-  /**
-   * Runs a command, the same ones keys.json binds (`herdr-app commands` lists them all with their
-   * arguments). Structural commands fail while their machine's layout is unavailable.
-   * Mod props are stored as given, never machine-qualified. Most commands apply right after
-   * the call returns; terminal.keep/park finish in the background and toast on failure.
-   * A rename without a name is asked for;
-   * "" gives the space or tab Herdr's automatic name again. The main ones:
-   * Spaces: space.new {name?, folder?, tab?, argv?, task?, machine?}, space.close {id?}, space.rename {id?, name},
-   *   space.move {id, index}, space.select {index | id}, space.next, space.prev.
-   * Tabs: tab.new {name?, space?, folder?, argv?, task?} (argv: an agent, task: its first message)
-   *   or {name?, space?, mod, props?} (a tab whose only pane is a mod),
-   *   tab.close {id?}, tab.rename {id?, name}, tab.move {id, index}, tab.select {index | id},
-   *   tab.next, tab.prev.
-   * Panes: pane.split {direction: "right" | "down", pane?}, pane.close {pane?}, pane.zoom {pane?},
-   *   pane.focus {pane | terminal}, pane.go {direction}, pane.swap {pane?, direction | target}.
-   *   Pane menus get target { pane, terminal }.
-   * Terminals: terminal.open {argv?, folder?, place?: "tab" | "right" | "down"}, terminal.kill {terminal},
-   *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a sub-agent, gets one),
-   *   terminal.park {terminal} (its pane goes, it keeps running; the menu's "Send back"),
-   *   terminal.peek {terminal} (peek over the tab, with keep-as-tab and close),
-   *   terminal.show {terminal?, pane?} (shown in the pane for now, in place of its own), terminal.copy, terminal.paste,
-   *   terminal.right_click {to: "program" | "menu", terminal?} (right-clicks to a program that takes the mouse; Shift: the menu).
-   *   terminal.scroll {lines | pages | to: "top" | "bottom", terminal?} (Herdr's view of the history: negative goes up; pages may be fractional).
-   * Agents: agent.next, agent.prev (the agents list's order), agent.focus {terminal} (sub-agents too).
-   * Layout (the shown layout's nodes by id): layout.toggle|show|hide {id}, layout.resize {id, px | weight},
-   *   layout.select {stack, child}, layout.set {layout} (personal trees; shipped layouts: click/look fields only), layout.switch {name?} (no name: the next one).
-   *   layout.clone {name, as?} duplicates and switches; mod.clone {name, as?} duplicates a mod.
-   *   Layout clones copy the look and clicks as-is. Layout looks win; settings fill unset fields; theme picks override both.
-   *   Mod clones rewrite their own asset prefixes and self-opening overlay names.
-   *   Default clone name: <name>-copy; an existing name is refused. Clones record cloned_from: {name, version}.
-   *   Shipped layouts/mods are replaced at start; edits move to <name>-edited.
-   *   Herdr (main) inherits settings; Herdr 98 and Terminals bring their own look. Clone to change shipped looks beyond theme picks.
-   *   layout.reset {name?} resets a shipped layout and its clicks.
-   * App: mod.open {name}, overlay.close {id?}, app.help, app.reset, app.theme {name}, app.zoom_in|zoom_out|zoom_reset.
-   * Mods: "<mod>.<command>" delivers <command> to that mod's nextCommand().
-   */
-  export function run(name: string, args?: Record<string, unknown>): null;
-
-  export type Status = "working" | "blocked" | "done" | "idle";
-
-  /** A named piece of work in a space: shared through that machine's core doc.
-   * Remote space/tab/pane ids have a machine/ prefix; labels on that machine omit it.
-   * Selection, focus, zoom and settled state belong to this screen only. */
-  export interface TabInfo {
-    id: string;
-    /** Position in its space, from 1. */
-    index: number;
-    /** Its name, or its position ("2") when nobody named it. */
-    name: string;
-    /** Someone named it (tab.rename, tab.new {name}). */
-    named: boolean;
-    /** The one its space shows. */
-    active: boolean;
-    /** Most urgent agent status in it, or null. */
-    status: Status | null;
-    panes: number;
-    zoomed: boolean;
-    /** Put away on this screen (tab.settle): lists hide it or fold it; it keeps running and comes back
-     *  when shown or when an agent in it needs the person. */
-    settled: boolean;
-    /** ms since the epoch, or null. */
-    settled_at: number | null;
-    /** When something in it last changed state (null: nothing since the app started). */
-    changed_at: number | null;
-    /** Since when an agent in it has been working, or null. */
-    working_since: number | null;
-  }
-
-  export interface SpaceInfo {
-    id: string;
-    index: number;
-    /** Its name, or where its first terminal is now (repo, else folder, "~" at home)
-     *  when nobody named it. */
-    name: string;
-    /** Someone named it (space.rename, space.new {name}). */
-    named: boolean;
-    /** Where its new terminals start (on its machine; empty: that machine's home). */
-    folder: string;
-    /** The machine it lives on (`hc machine ls`), null for this one. */
-    machine: string | null;
-    /** The git branch of the terminal it shows first, if any. */
-    branch: string | null;
-    /** The shown space. */
-    active: boolean;
-    /** Most urgent agent status in it (blocked > done > working > idle), or null. */
-    status: Status | null;
-    tabs: TabInfo[];
-  }
-
-  /** Machines' layout documents on this connection. Null names this computer.
-   * Loading ends after the first read, including failures; unavailable includes offline cores. */
-  export function machines(): { name: string | null; layout: "loading" | "ready" | "unavailable" }[];
-
-  /** Spaces in order. Mods re-render when they change. */
-  export function spaces(): SpaceInfo[];
-
-  /** How a terminal shows, from the app's program table (programs.json): the agent's own
-   *  report, else the program it runs. Draw `icon` with `svg(icon)` in a color when `tint`
-   *  (a one-color glyph), else `image(icon)`. `tile` / `color`: a colored tile with the glyph
-   *  on it, for layouts that want one. */
-  export interface Program {
-    /** The table's key, e.g. "claude", "nvim", "shell", "program" (not listed), "agent". */
-    key: string;
-    /** For people: "Claude Code", "Neovim", "zsh", or the process name. */
-    name: string;
-    /** A path in the home folder, e.g. "icons/nvim.svg". */
-    icon: string | null;
-    tint: boolean;
-    tile: string | null;
-    color: string | null;
-    shell: boolean;
-    agent: boolean;
-  }
-
-  export interface AgentInfo {
-    address: string;
-    pane: string;
-    space: string;
-    space_name: string;
-    tab: string;
-    tab_index: number;
-    tab_name: string;
-    /** "done" means it finished while you weren't looking; it becomes "idle" once you look
-     *  (here or on another Herdr client). */
-    status: Status;
-    /** What the agent reported (OSC 7501 `app`), e.g. "claude-code", "pi", "codex". */
-    app: string | null;
-    program: Program;
-    /** The terminal's title. */
-    title: string;
-    /** Higher = changed more recently. */
-    seq: number;
-    /** Pinned with `terminal.pin`, on any Herdr client. */
-    pinned: boolean;
-    focused: boolean;
-  }
-
-  /** Terminals whose program reports a status (agents), in space, tab, pane order. Live. */
-  export function agents(): AgentInfo[];
-
-  export interface PaneInfo {
-    pane: string;
-    /** null for a mod pane (`pane.split {mod}`): then `mod` names it, and only
-     *  pane, mod, tab, title, focused and zoomed are set. */
-    terminal: string | null;
-    mod?: string;
-    tab: string;
-    /** The terminal's title (what the program set), or the mod's name. */
-    title: string;
-    /** Its live folder, and the git branch there. */
-    cwd: string | null;
-    branch: string | null;
-    /** Agent status if the program reports one, else null. */
-    status: Status | null;
-    app: string | null;
-    program: Program;
-    focused: boolean;
-    zoomed: boolean;
-    /** The app's top-center grip can rearrange this pane. False when zoomed or alone. */
-    movable: boolean;
-  }
-
-  /** Every pane in every tab. A pane header mod finds its own with
-   *  `panes().find((p) => p.pane === props().pane)`. Live. */
-  export function panes(): PaneInfo[];
-
-  /** Sets agent.next / agent.prev order to match the list a mod displays.
-   *  Call when rendering the list. In memory only; missing agents are ignored, new agents
-   *  are appended in model order. Without a supplied order, navigation uses model order. */
-  export function setAgentOrder(addresses: string[]): null;
-
-  /** Every core terminal as `hc ls --json` describes it (address, argv, name, template, parent,
-   *  labels, state, ...), with `status` as a plain word, the agent's report in `report`, and
-   *  `program` (see Program). Parent addresses use the same machine names as `address`;
-   *  parents on this computer use bare terminal IDs. Parents that cannot be mapped
-   *  stay as the core reported them. Live. */
-  export function terminals(): any[];
-
-  /** Actual terminal/pane focus. `space` and `tab` are the current window context.
-   *  Clicking a visible layout terminal block, or pane.focus {terminal}, focuses that block:
-   *  `terminal` and `cwd` describe it; `pane` and `shown` are null, not its source pane.
-   *  Implicit pane split/close/zoom/go/swap and terminal.show fail in that case, as do
-   *  terminal.open/keep with place right/down. An explicit pane id targets a model pane.
-   *  A terminal in a window (openOverlay with a layout) that has the keyboard is reported
-   *  the same way (`pane` and `shown` null); implicit pane commands still act on the
-   *  focused pane under the window.
-   *  pane.focus {terminal} prefers the first visible layout terminal block, then a model pane.
-   *  `shown`: terminal.show replacement, if any. `agent`: the agent an agent block shows.
-   *  `terminal` is null for mod panes. Live. */
-  export function focused(): { space: string; tab: string; pane: string | null; terminal: string | null; shown: string | null; agent: string | null; cwd: string | null } | null;
-
-  /** The shown layout (layouts/<name>.json). Its name is shared("layout").
-   *  Root `terminal_menu?: string` chooses a terminal right-click menu mod (default: "menu").
-   *  Unknown names warn and fall back to "menu". This replaces the menu, not its items.
-   *  Opens a pointer popup with mod.json overlay width/height (default 220×260). */
-  export function layout(): unknown;
-
-  /** The names of every layout in layouts/ (main first). */
-  export function layouts(): string[];
-
-  /** Every command the app runs: its name, arguments and what it does (as `herdr-app commands`).
-   *  Mods' own `<mod>.<command>`s aren't listed. */
-  export function commands(): { name: string; args: { name: string; required: boolean }[]; about: string }[];
-
-  /** The window, for layouts that draw their own title bar (`"titlebar": "none"`). `buttons`:
-   *  the system draws no window buttons, so draw them (`window.minimize`, `window.maximize`,
-   *  `window.close`); on macOS the traffic lights always stay. Live. */
-  export function window(): {
-    platform: "linux" | "macos" | "windows";
-    titlebar: "system" | "none";
-    buttons: boolean;
-    maximized: boolean;
-    fullscreen: boolean;
-    active: boolean;
-  };
-
-  /** For a floating mod: where it sits now. `vertical` on the left/right edges, horizontal on
-   *  top/bottom; while dragged, where it would land. `hovered` is true while the pointer is on it
-   *  (or it's dragged); a `peek` drawer is open then. Null for mods that don't float. */
-  export function placement(): {
-    edge: "top" | "right" | "bottom" | "left";
-    align: "start" | "center" | "end";
-    vertical: boolean;
-    hovered: boolean;
-    dragging: boolean;
-  } | null;
-
-  /** Every theme color by name: background (the terminals'), surface, canvas (behind cards),
-   *  chrome (sidebars and bars), popover, raised, hover, selected, border, input, foreground,
-   *  muted, dim, accent, accent_foreground, solid and solid_foreground (a primary button: ink on
-   *  paper, paper on ink), selection, working, blocked, done, idle, unknown, ansi0..ansi15.
-   *  Light and dark themes name the same colors, so a mod that uses them follows both. */
-  export function theme(): Record<string, string>;
-
-  /** Every theme `app.theme` can use (presets, then `themes/*.json`), each with its colors and
-   *  whether it's light. */
-  export function themes(): { name: string; light: boolean; colors: Record<string, string> }[];
-
-  /** The font families on this machine, by name. */
-  export function fonts(): string[];
-
-  /** Herdr's and herdr-core's versions and what's waiting. `app.updates`: false for a build from
-   *  source (it never updates). `core.managed`: the package manager that owns the core (homebrew,
-   *  nix, mise), which the app never updates. `checked`: unix seconds of the last successful
-   *  check; null before success or after a failed check.
-   *  `checks`: anything is checked at all (not in a build from source); `checking`: looking now
-   *  (`app.check_updates` starts a look). */
-  export function updates(): {
-    app: { version: string; ready: string | null; updates: boolean };
-    notes: { version: string; date: string; items: { headline: string; detail: string; fixed: boolean; media: { path: string; width: number; height: number }[] }[]; spotlight: boolean }[];
-    core: { version: string | null; managed: string | null; ready: string | null; updating: boolean; error: string | null };
-    checked: number | null;
-    checks: boolean;
-    checking: boolean;
-  };
-
-  /** Record only spotlight versions actually shown expanded, never collapsed headlines. */
-  export function presentUpdateNotes(versions: string[]): null;
-
-  /** Anonymous usage data (one report per day, never terminal content). `enabled`: collecting now;
-   *  `setting`: settings.json's `telemetry`; `off_because`: an env var that turns it off for this run
-   *  (DO_NOT_TRACK, HERDR_TELEMETRY, CI); `sends`: false for a build from source (it never sends).
-   *  `draft`: today's report so far; `queued`: finished days waiting to go, exactly as they'll be
-   *  sent; `last_sent`: the last one the server took (`at`: unix seconds). Null until it starts. */
-  export function telemetry(): {
-    enabled: boolean;
-    setting: boolean;
-    off_because: string | null;
-    sends: boolean;
-    endpoint: string;
-    draft: Record<string, unknown> | null;
-    queued: Record<string, unknown>[];
-    last_sent: { at: number; report: Record<string, unknown> } | null;
-  } | null;
-
-  /** The explicit feedback draft. Sending is restricted to the app-owned feedback frame. */
-  export function feedbackPreview(message: string, email: string, images?: number): { body: import("gpui-kit").HostValue; available: boolean };
-  /** The clipboard's image, kept for the form (`path` for `image()`); null when it holds none. Frame-only. */
-  export function feedbackPasteImage(): { path: string } | { error: string } | null;
-  /** Picks image files (at most 3), each kept like a pasted one. Frame-only. */
-  export function feedbackPickImages(): Promise<({ path: string } | { error: string })[]>;
-  /** Attaches dropped image paths (at most 3), using the picker's conversion and limits. Frame-only. */
-  export function feedbackAttachImages(paths: string[]): ({ path: string } | { error: string })[];
-  /** Drops the form's kept screenshots. Frame-only. */
-  export function feedbackClearImages(): null;
-  export function sendFeedback(body: import("gpui-kit").HostValue, images?: string[]): Promise<string | null>;
-
-  /** What the app runs with: the shown layout's look (theme name, fonts, sizes, terminal
-   *  padding and opacity) with the person's zoom and sounds. */
-  export function settings(): Record<string, unknown>;
-
-  /** Every key binding: { section, keys, action }. */
-  export function keys(): { section: string; keys: string; action: string }[];
-
-  export interface OverlaySpec {
-    /** One mod, or `layout`. */
-    mod?: string;
-    props?: Record<string, unknown>;
-    /** Blocks as in layouts/*.json (`{ terminal: "t7" }` blocks too), instead of `mod`. Its mods get
-     *  `props().overlay`. Esc goes to its terminals (agents use it), so give it a way to close.
-     *  Closes itself when its terminal ends. */
-    layout?: unknown;
-    /** dialog: centered, dims the window. popup: at `at` (default: the pointer).
-     *  window: stays open until closed (no dimming, a click beside it doesn't close it, Esc goes to
-     *  the mod); dragged by any press the mod doesn't stop (`cx.stop_propagation()` on its controls'
-     *  mouse down) and stays where dropped; the one pressed last is on top; at `at` (its top left),
-     *  else centered; as big as its content unless width/height. It doesn't take the keyboard
-     *  when it opens (a mod may focus itself). A layout switch closes windows. */
-    kind?: "dialog" | "popup" | "window";
-    /** A dialog a click beside it doesn't close (Esc and its own buttons still do). */
-    modal?: boolean;
-    /** "none": no border, rounded corners, shadow or background around it; the mod draws its own. */
-    frame?: "none";
-    /** A window's name: it remembers where it was dropped and opens there next time; opening the
-     *  same key again replaces the open one, in its place. */
-    key?: string;
-    /** With `key`: the window also reopens on the next start (and when its layout shows again),
-     *  until it's closed. Only the window comes back: a mod keeps its own state (`shared`). */
-    keep?: boolean;
-    /** px, or up to 1: a share of the window. */
-    width?: number;
-    height?: number;
-    at?: "pointer" | { x: number; y: number };
-  }
-
-  /** Shows a mod (or a layout) above everything. Returns its id. The mod gets `props().overlay` = that id. */
-  export function openOverlay(spec: OverlaySpec): string;
-
-  /** Closes an overlay (mods close themselves with closeOverlay(props().overlay)). Esc closes the top
-   *  dialog or popup. A kept window closed this way stays closed. */
-  export function closeOverlay(id: string): null;
-
-  /** Posts a notification. Shown by the `toast` mod (replaceable), which runs `action` when clicked.
-   *  Herdr posts one itself when an agent needs you or finished while you weren't looking. Returns its id. */
-  export function notify(n: {
-    title: string;
-    body?: string;
-    level?: "info" | "success" | "warning" | "error";
-    timeout?: number;
-    icon?: string;
-    action?: { name: string; args?: Record<string, unknown> };
-  }): string;
-
-  /** The props this copy of the mod was given in the layout (or overlay).
-   *  A layout's terminal_menu mod gets {tab: "pane", target: {pane: string, terminal: string}, overlay: string}.
-   *  Target names the clicked pane/terminal, not necessarily the focused one; pass it to actions.
-   *  Close the popup with closeOverlay(props().overlay). */
-  /** Size is not a prop: root div/h_flex/v_flex.on_size_change reports logical px.
-   * The exported View may implement async close(cx) for bounded final cleanup. */
-  export function props(): any;
-
-  /** Reads a value every mod can see (persisted). */
-  export function shared(key: string): unknown;
-
-  /** Sets a shared value; every mod re-renders so it can react. */
-  export function setShared(key: string, value: unknown): null;
-
-  /**
-   * Waits for the next key command for this mod ("alt-s": "<mod>:<command>" in keys.json).
-   * With "focusable": true in mod.json, pane.go can move onto this copy and send "focus".
-   * Focus your own handle then (this.handle.focus()) and handle keys with on_key_down.
-   * The copy gets "focus" again when a popup over it closes. Leave with pane.go.
-   *   cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); ...; cx.notify(); } });
-   */
-  export function nextCommand(): Promise<string>;
-
-  /**
-   * Waits for changes under a folder and returns absolute paths in batches.
-   * On Linux, Git-ignored directories and Git's object database are skipped; trees
-   * above 4096 non-ignored directories reject the watch, so use a timer fallback.
-   * macOS and Windows watch recursively, including ignored directories.
-   * Pending paths are bounded: a batch containing the root means refresh everything.
-   * Shared by every mod. Files also refreshes on its 10-second timer.
-   *   cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } });
-   * Watch what you show, not a whole home folder (node_modules is a lot of events).
-   */
-  export function watchFolder(path: string): Promise<string[]>;
-}
 
 /**
  * The window the script is drawing into. A global: nothing to import, and

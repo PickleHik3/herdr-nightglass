@@ -18,7 +18,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/Pick
 
 For the phone layout, use `herdr.dev/layouts/PickleHik3/nightglass-phone` instead.
 
-To install by hand, copy the `layouts/`, `mods/` and `themes/` folders from `nightglass/` (or from `nightglass-phone/`) into `~/.config/herdr-app/`. Then run `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). The desktop layout needs herdr-app 0.1.16 or newer. Updating an older copy: copy `layouts/nightglass.json` again (or add its `board` block to your `main-stack`) to get the Board pill.
+To install by hand, copy the `layouts/`, `mods/` and `themes/` folders from `nightglass/` (or from `nightglass-phone/`) into `~/.config/herdr-app/`. Then run `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). The desktop layout loads on herdr-app 0.1.16 or newer, and the phone layout where it did before. Bare side panels, the pane fade, the Settings > Look options, pane names and the palette entry need 0.1.19 or newer (0.1.18 for the fade alone); on an older app they are left out and the rest looks and works as before. Updating an older copy: copy `layouts/nightglass.json` again (or add its `board` block to your `main-stack`) to get the Board pill.
 
 **Usage rings (optional).** Usage rings are off by default. To show them, add `"usage": "<machine>"` to the props of the sidebar block (desktop) or the inbox block (phone), naming the machine that runs `~/.local/bin/ai-usage-tui`.
 

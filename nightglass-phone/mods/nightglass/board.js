@@ -5,12 +5,14 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, shared, setShared, layout } from "herdr";
-import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph } from "./lib.js";
+import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 
 // ---- shown or not: the main stack's active child ----
 export const boardShown = () => findNode(layout(), "main-stack")?.active === "board";
 export const hasBoard = () => !!findNode(layout(), "board");
+// The layout option "board" (Settings > Look) turns the Board pill off; an app without options leaves it on.
+export const boardEnabled = () => hasBoard() && layoutOption("board") !== false;
 export const showBoard = () => run("layout.select", { stack: "main-stack", child: "board" });
 export const showTerminals = () => run("layout.select", { stack: "main-stack", child: "main" });
 

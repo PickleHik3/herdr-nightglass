@@ -2,6 +2,19 @@
 import { svg, image, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, keys, window, layout, shared, machines } from "herdr";
+// layoutOptions arrived in herdr-app 0.1.18; a named import of it would stop the whole mod loading on an older app.
+// Through the namespace a missing export is just undefined.
+import * as herdr from "herdr";
+
+// The active layout's option `key`, or undefined: an app without layoutOptions, a layout that does not declare it, or
+// no window (herdr-app check). Callers treat undefined as "the layout's own way".
+export function layoutOption(key) {
+  try { return typeof herdr.layoutOptions === "function" ? herdr.layoutOptions()?.[key] : undefined; } catch { return undefined; }
+}
+// True only when the app says the window is not presented. Older apps (undefined) and herdr-app check (null) never pause.
+// Timers keep running while a window is hidden: poll timers skip their tick on this, render reads it so the view
+// draws again when the window comes back.
+export const windowHidden = () => window()?.visible === false;
 
 export const M = "mods/nightglass";
 export const MONO = "JetBrains Mono";

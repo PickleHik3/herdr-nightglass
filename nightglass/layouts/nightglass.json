@@ -1,5 +1,30 @@
 {
   "id": "root",
+  "title": "Nightglass",
+  "options": {
+    "fade": {
+      "kind": "choice",
+      "label": "Fade other panes",
+      "description": "How much the panes you are not in dim.",
+      "default": "light",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "light", "label": "Light" },
+        { "value": "strong", "label": "Strong" }
+      ],
+      "set": {
+        "off": { "main": { "content": { "pane": { "veil": 0 } } } },
+        "light": { "main": { "content": { "pane": { "veil": 0.25 } } } },
+        "strong": { "main": { "content": { "pane": { "veil": 0.45 } } } }
+      }
+    },
+    "board": {
+      "kind": "switch",
+      "label": "Board",
+      "description": "The Board pill in the strip and the board view.",
+      "default": true
+    }
+  },
   "toast": "nightglass-toast",
   "type": "row",
   "titlebar": "none",
@@ -93,6 +118,7 @@
                       "radius": 12,
                       "background": "surface",
                       "lone": true,
+                      "veil": 0.25,
                       "border": {
                         "width": 1,
                         "color": "border"
@@ -151,19 +177,24 @@
                   "id": "panel-body",
                   "type": "stack",
                   "active": "files",
+                  "radius": 12,
+                  "background": "surface",
+                  "border": { "width": 1, "color": "border" },
                   "children": [
                     {
                       "id": "files",
                       "type": "block",
                       "content": {
-                        "mod": "files"
+                        "mod": "files",
+                        "props": { "bare": true }
                       }
                     },
                     {
                       "id": "changes",
                       "type": "block",
                       "content": {
-                        "mod": "changes"
+                        "mod": "changes",
+                        "props": { "bare": true }
                       }
                     }
                   ]

@@ -14,7 +14,7 @@ import { renderStrip, renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
-import { nodePx, machineScheme, ALL_THEME, pulsing, enter, startEnter } from "./lib.js";
+import { nodePx, machineScheme, ALL_THEME, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["newmenu", "agentmenu", "spaces", "colors"];
@@ -30,6 +30,17 @@ function restoreZoom() {
   for (let i = 0; i < Math.abs(n); i++) run(n > 0 ? "app.zoom_in" : "app.zoom_out", {});
 }
 
+// A timer tick that does nothing while the window is hidden (windows keep their timers running; lib.js windowHidden).
+// The first tick after it shows again gets `back` = true, so a poll can skip its own spacing and refresh at once.
+function live(view, fn) {
+  return (cx) => {
+    if (windowHidden()) { view.slept = true; return; }
+    const back = view.slept === true;
+    view.slept = false;
+    fn(cx, back);
+  };
+}
+
 export default class Nightglass extends View {
   init(_p, cx) {
     const role = props()?.role;
@@ -41,20 +52,20 @@ export default class Nightglass extends View {
     if (role === "sidebar") {
       restoreZoom();
       this.pollStats(cx, true);
-      cx.timer.every(3000, (cx) => this.pollStats(cx));
-      cx.timer.every(30000, (cx) => cx.notify()); // elapsed times
+      cx.timer.every(3000, live(this, (cx, back) => this.pollStats(cx, back)));
+      cx.timer.every(30000, live(this, (cx) => cx.notify())); // elapsed times
       cx.timer.every(500, (cx) => this.watchFocus(cx));
       this.usageM = usageMachine(); // opt-in: block prop "usage" (read here: timers run outside props())
       if (this.usageM) {
         pollUsage(this, cx);
-        cx.timer.every(5000, (cx) => pollUsage(this, cx));
+        cx.timer.every(5000, live(this, (cx) => pollUsage(this, cx)));
       }
     }
     if (role === "header") {
       pollChanges(this, cx);
-      cx.timer.every(2000, (cx) => pollChanges(this, cx));
+      cx.timer.every(2000, live(this, (cx) => pollChanges(this, cx)));
     }
-    if (role === "strip") cx.timer.every(30000, (cx) => cx.notify());
+    if (role === "strip") cx.timer.every(30000, live(this, (cx) => cx.notify()));
     // hdw workers without a pane get one in a "workers N" tab (hdw.js). The strip runs it: one per window, desktop only.
     // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
     // start (in memory only, so a restarted window never takes an earlier run's claim for its own).
@@ -70,12 +81,14 @@ export default class Nightglass extends View {
     // re-renders every 30 s for the timers.
     if (role === "board") {
       pollQuestions(cx, snapshot().rows);
-      cx.timer.every(5000, (cx) => pollQuestions(cx, snapshot().rows));
-      cx.timer.every(30000, (cx) => cx.notify());
+      cx.timer.every(5000, live(this, (cx) => pollQuestions(cx, snapshot().rows)));
+      cx.timer.every(30000, live(this, (cx) => cx.notify()));
     }
     if (["sidebar", "strip", "pane", "spaces", "board"].includes(role)) {
       cx.timer.every(1000, (cx) => {
         const on = pulsing(), b = boardShown(); // the strip also follows the board opening or closing
+        // The layout option "board" went off while the board shows: back to the terminals.
+        if (role === "strip" && b && layoutOption("board") === false) showTerminals();
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
@@ -189,6 +202,7 @@ export default class Nightglass extends View {
   // Every role gets the design's 13 px body size as its base, so text without its own size
   // never falls back to Herdr's larger UI default.
   render() {
+    windowHidden(); // read here so the view draws again when the window shows (the poll timers pause while it is hidden)
     const el = this.renderRole().text_size(13);
     return POPUPS.includes(props()?.role) ? enter(el, this.shown, -4) : el;
   }
