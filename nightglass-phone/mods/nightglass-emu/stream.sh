@@ -3,14 +3,20 @@
 #   stream.sh <dir> <serial> <ssh host, or - for this machine> <adb> <WxH>
 # Started detached (setsid) by the dock, which stops it by killing its process group. It also stops by itself when
 # <dir>/alive has not been touched for 15 s (the dock went without stopping it).
-# adb screenrecord sends h264 (and stops after 3 minutes, so it runs in a loop); ffmpeg writes each frame as
-# <dir>/f-<n>.jpg, atomically; the loop below writes the newest <n> to <dir>/latest and keeps the last 5 frames.
-# Heartbeat: adb screenrecord sends a frame only when the screen changes (a quiet screen sends nothing), so a frame
-# counter can't tell a dead stream from a still screen. stream.sh writes the time to `hb` every second while it runs, but
-# not for 15 s after a screenrecord session ended with an error within 10 s of starting (`rec.fail`: ssh unreachable, no
+# The source: scrcpy's server on the device (scrcpy.sh, with annexb.py), which sends each frame as one packet with its
+# size, so a delimiter goes exactly after each frame and ffmpeg writes it at once. It needs scrcpy (the server jar and
+# `scrcpy --version`) and python3 where adb runs: the lease machine, or this one for `-`. Without them: adb screenrecord as it comes, with no delimiters (there a pause inside a frame can't be told from the
+# end of one), so the last frame of a screen change shows only when the next change starts. NG_SOURCE=screenrecord
+# forces that (tests). Either source runs in a loop (screenrecord stops after 3 minutes).
+# ffmpeg writes each frame as <dir>/f-<n>.jpg, atomically; the loop below writes the newest <n> to <dir>/latest and
+# keeps the last 30 frames.
+# Heartbeat: the device sends a frame only when the screen changes (a quiet screen sends nothing), so a frame counter
+# can't tell a dead stream from a still screen. stream.sh writes the time to `hb` every second while it runs, but not
+# for 15 s after a recording session ended with an error within 10 s of starting (`rec.fail`: ssh unreachable, no
 # device). The dock restarts a stream whose frames and `hb` have both been still for 10 s.
-# The remote adb's pid is kept in ~/.ng-emu-<folder name>.pid on the lease machine and killed (only that pid) on stop.
-# A remote stream's flush (flush.py) runs on the lease machine, beside adb; a local one's here.
+# Remote stop: a pid is kept in ~/.ng-emu-<folder name>.pid on the lease machine and killed (only that pid) on stop:
+# scrcpy.sh's own (it then ends the server on the device and removes its forward, by the pid and port it recorded),
+# or adb's for screenrecord (the device's screenrecord ends with it).
 # Linux only (setsid in the dock, GNU stat here).
 # The dock's folder is hidden (.frames): the app reloads a mod when a file in it is saved, but not a hidden one.
 dir=$1 serial=$2 via=$3 adb=$4 size=$5
@@ -40,7 +46,7 @@ stop() {
   trap '' TERM
   trap - EXIT INT
   kill 0 2>/dev/null
-  if [ "$via" != - ]; then # the remote adb (and so the device's screenrecord) goes too: that pid only, never by name
+  if [ "$via" != - ]; then # the remote side goes too: that pid only, never by name
     ssh -o BatchMode=yes -o ConnectTimeout=3 "$via" "sh -c 'p=\$(cat ~/.ng-emu-$tag.pid 2>/dev/null) && kill \$p 2>/dev/null; rm -f ~/.ng-emu-$tag.pid'" </dev/null >/dev/null 2>&1 &
   fi
   wait # ffmpeg may write one last frame as it goes
@@ -50,33 +56,42 @@ stop() {
 }
 trap stop EXIT INT TERM HUP
 
+# scrcpy: the machine where adb runs needs scrcpy (its server jar and version) and python3; scrcpy.sh checks and
+# exits 42 without them, and the stream goes on with screenrecord. scrcpy.sh and annexb.py go inline (base64), so
+# nothing of ours is installed there.
+src=scrcpy
+[ "${NG_SOURCE:-}" = screenrecord ] && src=screenrecord
+max=${size%x*}
+[ "${size#*x}" -gt "$max" ] && max=${size#*x}
+[ "$src" = scrcpy ] && { sb64=$(base64 -w0 "$here/scrcpy.sh") hb64=$(base64 -w0 "$here/annexb.py") || src=screenrecord; }
+
 rec() {
+  if [ "$src" = scrcpy ]; then
+    if [ "$via" = - ]; then
+      sh -c "$(echo "$sb64" | base64 -d)" ng "$tag" "$adb" "$serial" "$max" "$hb64" </dev/null
+    else
+      ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$via" \
+        "sh -c 'sh -c \"\$(echo $sb64 | base64 -d)\" ng $tag $adb $serial $max $hb64'" </dev/null
+    fi
+    r=$?
+    [ "$r" = 42 ] && { src=screenrecord; return 0; } # no scrcpy or python3 where adb runs
+    return "$r"
+  fi
   if [ "$via" = - ]; then
     "$adb" -s "$serial" exec-out screenrecord --output-format=h264 --size "$size" --bit-rate 3000000 - </dev/null
   else
-    # The flush runs there, beside adb, where each frame arrives whole: here, a pause of the network inside a frame
-    # would put the delimiter in the middle of it (a corrupt picture until the next keyframe). flush.py goes inline
-    # (base64), so nothing is installed there; without python3 there, the stream goes through as it is.
-    # The pid file holds adb's pid: killing it ends the device's screenrecord, and the flush ends with it.
+    # The pid file holds adb's pid: killing it ends the device's screenrecord.
     ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$via" \
-      "sh -c '{ $adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 - & echo \$! > ~/.ng-emu-$tag.pid; wait; } | if command -v python3 >/dev/null 2>&1; then python3 -u -c \"\$(echo $fb64 | base64 -d)\"; else cat; fi'" </dev/null
+      "sh -c '$adb -s $serial exec-out screenrecord --output-format=h264 --size $size --bit-rate 3000000 - & echo \$! > ~/.ng-emu-$tag.pid; wait'" </dev/null
   fi
 }
-# flush.py (or flush.pl) ends each frame as soon as it has arrived (see there); with neither python3 nor perl, the last
-# frame of a screen change shows only when the next change starts. NG_FLUSH=python3|perl|cat picks one (for tests).
-fl=${NG_FLUSH:-}
-[ -n "$fl" ] || for fl in python3 perl cat; do command -v "$fl" >/dev/null 2>&1 && break; done
-fb64=$(base64 -w0 "$here/flush.py")
-[ "$via" = - ] || fl=cat # a remote stream is flushed on the lease machine (rec)
-case $fl in
-  python3) flush() { python3 -u "$here/flush.py"; } ;;
-  perl) flush() { perl "$here/flush.pl"; } ;;
-  *) flush() { cat; } ;;
-esac
 # Decode on one thread, low delay, with no probing: frame threads, reordering and probing each hold frames back.
+# Scaled to the size asked: scrcpy's frames change size when the device turns (until the dock restarts the stream the
+# other way round), and the JPEG encoder can't.
 # When ffmpeg ends (it died, or was killed), `ffmpeg.done` appears and the loop below stops everything: no ssh
 # session is opened again for a stream nothing reads.
-# Three quick failures of screenrecord in a row (ssh unreachable, no device): the reason goes to `error` and it all stops.
+# Three quick failures of a recording session in a row (ssh unreachable, no device): the reason goes to `error` and it
+# all stops.
 ( nf=0
   while :; do
     s=$(date +%s); rec 2>>rec.err; r=$?
@@ -87,9 +102,9 @@ esac
       exit 0
     fi
     sleep 0.5
-  done ) 2>/dev/null | flush |
+  done ) 2>/dev/null |
   { ffmpeg -nostdin -loglevel fatal -threads 1 -flags low_delay -probesize 32 -analyzeduration 0 -f h264 -i - \
-    -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log; : > ffmpeg.done; } &
+    -vf "scale=${size%x*}:${size#*x}" -pix_fmt yuvj420p -q:v 6 -atomic_writing 1 f-%d.jpg 2>ffmpeg.log; : > ffmpeg.done; } &
 
 n=0 gone=1 i=29
 while :; do
