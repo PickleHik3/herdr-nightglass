@@ -514,7 +514,7 @@ function attentionRow(view, snap) {
   if (!att.length) {
     return base.pl(10).pr(10).bg(C.well).border(1).border_color(C.rim).tooltip(attentionTip(snap, att))
       .child(ico("check-circle", 14, C.green))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child("Nothing needs you"))
+      .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child("All clear"))
       .when(wide, el => el.child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap))));
   }
   const r = att[0], more = att.length - 1;
