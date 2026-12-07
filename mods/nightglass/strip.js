@@ -1,113 +1,48 @@
-// nightglass: what the title bar holds besides its buttons (the tabs well and the attention chip), the pane
-// header and the empty view (a machine with no spaces). header.js lays them out.
+// nightglass: the pane header (with the Files / Changes toggles of the focused pane), the empty view (a machine
+// with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, spaces, terminals } from "herdr";
-import { C, MONO, CLEAR, alpha, mix, revealMotion, dur, ico, prog, mark, stop, nodePx, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
-import { snapshot, short, LOCAL, mArg, mname, mkey } from "./data.js";
-import { boardPill, boardShown, boardEnabled, showTerminals } from "./board.js";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals, layout } from "herdr";
+import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, findNode, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
+import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
+import { CHANGES_KEY } from "./header.js";
 import { hdwColor } from "./hdw.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 
 // Agents that want you: waiting first, then finished; the most recent first within each.
-const attention = (snap) => snap.rows.filter(r => r.agent && (r.kind === "waiting" || r.kind === "done"))
+export const attention = (snap) => snap.rows.filter(r => r.agent && (r.kind === "waiting" || r.kind === "done"))
   .sort((a, b) => (a.kind === "waiting" ? 0 : 1) - (b.kind === "waiting" ? 0 : 1) || a.ms - b.ms);
 
-function summary(snap) {
+export function summary(snap) {
   const live = snap.rows.filter(r => r.kind !== "offline");
   const w = live.filter(r => r.kind === "working").length;
   const i = live.filter(r => r.kind === "idle").length;
   return `${w} working · ${i} idle`;
 }
 
-// The title bar's one attention chip, 28 high whatever it says (the bar never changes height). Calm: nothing
-// needs you, with the working / idle counts. Otherwise the first agent by today's order (waiting first, then
-// newest), by title and id; a small "+N" counts the others, since one chip can't list them. Click opens it.
-// A narrower bar (header.js headerTier) drops the counts (tier 1), then the words: the calm chip is its icon, the
-// other the agent's mark and id (tier 3); the tooltip says the rest.
-export function attentionChip(snap, tier = 0) {
-  const att = attention(snap);
-  const base = h_flex().id("tn-chip").h(28).flex_none().max_w(340).gap(8).items_center().rounded(14)
-    .on_mouse_down("left", stop);
-  if (!att.length) {
-    if (tier >= 3) return base.w(28).justify_center().bg(C.glass).border(1).border_color(C.rim)
-      .tooltip(`Nothing needs you · ${summary(snap)}`).child(ico("check-circle", 14, C.green));
-    return base.pl(10).pr(12).bg(C.glass).border(1).border_color(C.rim)
-      .when(tier >= 1, el => el.tooltip(summary(snap)))
-      .child(ico("check-circle", 14, C.green))
-      .child(div().flex_none().whitespace_nowrap().text_size(12).text_color(C.fg).child("Nothing needs you"))
-      .when(tier < 1, el => el.child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap))));
-  }
-  const r = att[0], more = att.length - 1;
-  const waiting = r.kind === "waiting";
-  const tint = waiting ? C.red : C.green;
-  const tip = [tier >= 3 ? r.title : "", `${waiting ? "Waiting on you" : "Finished"} · ${r.machineName} › ${r.spaceName}`, r.report || r.program?.name || "",
-    more > 0 ? `${more} more need${more === 1 ? "s" : ""} you` : ""].filter(Boolean).join("\n");
-  return base.pl(10).pr(6).bg(alpha(tint, waiting ? 0.16 : 0.12)).border(1).border_color(alpha(tint, waiting ? 0.45 : 0.35))
-    .cursor_pointer().hover(s => s.bg(alpha(tint, waiting ? 0.24 : 0.18)).border_color(alpha(tint, waiting ? 0.6 : 0.5)))
-    .tooltip(tip)
-    .on_click(() => { run("agent.focus", { terminal: r.address }); if (boardShown()) showTerminals(); })
-    .child(waiting ? mark("waiting") : ico("check", 14, C.green))
-    .when(tier < 3, el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.fg).child(r.title)))
-    .child(div().flex_none().px(6).py(1).rounded(5).bg(waiting ? C.red : machineColor(r.machine)).font_family(MONO).text_size(10.5)
-      .font_medium().text_color(C.ink).child(r.short))
-    .when(more > 0, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)));
+// The Files / Changes toggles of the focused pane's header. The panel is one per window (layout node "panel"); the
+// sidebar role keeps it per space (header.js syncPanels) and counts the git changes (CHANGES_KEY).
+function panelToggles() {
+  const root = layout();
+  const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+  if (!panel || !body) return [];
+  const changes = Number(shared(CHANGES_KEY)) || 0;
+  const btn = (id, label, icon, extra) => {
+    const on = !panel.hidden && body.active === id;
+    return h_flex().id(`tn-panel-${id}`).h(26).px(extra ? 7 : 0).min_w(26).gap(5).flex_none().justify_center().items_center().rounded(8)
+      .bg(on ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(label)
+      .on_mouse_down("left", stop)
+      .on_click(() => {
+        if (on) run("layout.hide", { id: "panel" });
+        else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+      })
+      .child(ico(icon, 13, on ? C.fg : C.muted))
+      .when(!!extra, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.amber).child(extra)));
+  };
+  return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", changes > 0 ? `+${changes}` : "")];
 }
 
-// ---- tabs well: the Board pill, the shown space's tabs (Ctrl+Shift+T makes one) and "+" ----
-const TAB_KIND = { blocked: "waiting", working: "working", done: "done", idle: "idle" };
-// A tab nobody named is called by its position ("1", "2"): show what runs in it instead. The focused pane (else
-// the first): the title its program set (Claude Code: the session title), else the program, else the folder.
-function tabLabel(t) {
-  if (t.named !== false && !/^\d+$/.test(String(t.name))) return t.name;
-  const ps = panes().filter(p => p.tab === t.id && p.terminal);
-  const p = ps.find(x => x.focused) ?? ps[0];
-  if (!p) return t.name;
-  const title = String(p.title ?? "").replace(/^[^\p{L}\p{N}~/.]+/u, "").trim(); // drop spinner / status glyphs
-  const folder = p.cwd ? p.cwd.replace(/\/+$/, "").split("/").pop() || "/" : "";
-  return title || p.program?.name || folder || t.name;
-}
-// A tab never shrinks below TAB_MIN: when they don't fit, the well scrolls. From tier 4 (header.js headerTier) the
-// Board pill is its icon.
-export const TAB_MIN = 104;
-export function tabsWell(snap, tier = 0) {
-  const sp = spaces().find(s => s.active);
-  // While the board shows, no tab is the shown one, and picking any tab (the active one too) goes back to the terminals.
-  const board = boardShown();
-  const tab = (t) => {
-    const on = t.active && !board;
-    return h_flex().id(`tn-tab-${t.id}`).h(28).min_w(TAB_MIN).max_w(260).flex_shrink(1).pl(10).pr(6).gap(8).items_center().rounded(8)
-      .bg(on ? C.raised : CLEAR)
-      .when(on, el => el.shadow_md())
-      .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised))
-      .on_click(() => { if (board) showTerminals(); if (!t.active) run("tab.select", { id: t.id }); })
-      // Double-click renames the tab and right-click opens Herdr's tab menu (Rename, Close, ...), as Herdr's own tab bar does.
-      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (e.click_count === 2) run("tab.rename", { id: t.id }); }) // the bar drags the window; a tab must not
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.id, space: sp.id } } }); })
-      // Middle click closes the tab, as in a browser (on release, like the close button's click).
-      .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: t.id }); })
-      .child(mark(t.status ? TAB_KIND[t.status] ?? "idle" : "idle"))
-      .child(div().min_w(0).truncate().text_size(12).when(on, el => el.font_medium()).text_color(on ? C.fg : C.muted).child(tabLabel(t)))
-      .when(t.panes > 1, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`×${t.panes}`)))
-      // Close, always shown (muted; red under the pointer). It used to appear on hover by widening the tab, which
-      // pushed "+" sideways under the pointer, so aiming at "+" closed a tab. Nothing in the bar moves on hover.
-      // tab.close asks first when it would close the space's last tab.
-      .child(h_flex().id(`tn-tab-xs-${t.id}`).w(18).h(18).flex_none().overflow_hidden().items_center()
-        .child(h_flex().id(`tn-tab-x-${t.id}`).size(18).flex_none().justify_center().items_center()
-          .rounded(5).cursor_pointer().hover(s => s.bg(alpha(C.red, 0.25))).tooltip("Close tab")
-          .on_mouse_down("left", stop).on_click(() => run("tab.close", { id: t.id }))
-          .child(ico("win-close", 9, C.muted))));
-  };
-  const tabs = (sp?.tabs ?? []).filter(t => !t.settled || t.active);
-  return h_flex().id("tn-tabs").min_w(0).flex_shrink(1).h(30).p(2).gap(2).items_center().rounded(10).bg(C.well).overflow_x_scroll()
-    .on_mouse_down("left", stop) // the bar drags the window from its empty areas, not from the well
-    .when(boardEnabled(), el => el.child(boardPill(snap, tier >= 4)).child(div().w(1).h(16).flex_none().mx(3).bg(C.rim)))
-    .children(tabs.map(tab))
-    .child(h_flex().id("tn-tab-new").size(28).flex_none().justify_center().items_center().rounded(8)
-      .cursor_pointer().hover(s => s.bg(C.raised)).tooltip("New tab")
-      .on_click(() => run("tab.new", {})).child(ico("plus", 13, C.muted)));
-}
 // ---- pane header ----
 export function renderPane() {
   const id = props()?.pane;
@@ -159,6 +94,7 @@ export function renderPane() {
     .child(div().w(1).h(14).flex_none().bg(C.rim))
     .child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(C.muted)
       .child(prog(p.program, 12, C.muted)).child(div().child(p.program?.name ?? "")))
+    .when(!!p.focused, el => el.child(h_flex().flex_none().gap(2).items_center().children(panelToggles())))
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); setPressed(anchorBelowRight(e, 220)); })

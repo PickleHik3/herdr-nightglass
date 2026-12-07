@@ -1,15 +1,17 @@
 // nightglass: one multi-role mod for the "nightglass" layout.
-//   sidebar  machines, folder capsules, system stats (and the 56 px rail below 160 px wide)
-//   header   the one title bar: tabs (with the Board pill), search pill, attention chip, Files / Changes, settings,
-//            window buttons; places hdw workers (hdw.js)
+//   sidebar  everything the window's chrome holds: the toggle, search, Board, the attention chip, machines, folder
+//            capsules (new tab per space, a row's right-click is its tab's menu), system stats, Settings, window
+//            buttons (and the 56 px rail below 160 px wide); it also places hdw workers (hdw.js) and keeps the
+//            Files / Changes panel. There is no title bar; the sidebar block drags the window (layout window_drag).
+//   header   a title bar saved by an older version (hidden once; it draws nothing and starts nothing)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
-//   pane     the pane header
+//   pane     the pane header (with the Files / Changes buttons of the focused pane)
 //   newmenu, agentmenu, spaces          popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
 import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
-import { renderHeader, pollChanges, pollUsage, usageMachine } from "./header.js";
+import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
@@ -58,21 +60,18 @@ export default class Nightglass extends View {
       cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
       cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
       cx.timer.every(500, (cx) => this.watchFocus(cx));
+      pollChanges(this, cx); // the focused space's git changes, shared with the pane headers' Changes button
+      cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
       this.usageM = usageMachine(); // opt-in: block prop "usage" (read here: timers run outside props())
       if (this.usageM) {
         pollUsage(this, cx);
         cx.timer.every(5000, live((cx) => pollUsage(this, cx)));
       }
     }
-    if (role === "header") {
-      pollChanges(this, cx);
-      cx.timer.every(2000, live((cx) => pollChanges(this, cx)));
-      cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times in the attention chip
-    }
-    // hdw workers without a pane get one in a "workers N" tab (hdw.js). The title bar runs it: one per window, desktop only.
+    // hdw workers without a pane get one in a "workers N" tab (hdw.js). The sidebar runs it: one per window, desktop only (the phone layout has no sidebar block).
     // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
     // start (in memory only, so a restarted window never takes an earlier run's claim for its own).
-    if (role === "header") {
+    if (role === "sidebar") {
       try { localStorage.removeItem("hdwPlaced"); } catch { /* the old per-device memory; the label replaces it */ }
       const hdw = newPlaceState();
       // The two placers (hdw workers, terminal-browser panes in tbplace.js) both focus an anchor and keep beside it:
@@ -95,16 +94,19 @@ export default class Nightglass extends View {
       cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
       cx.timer.every(30000, live((cx) => cx.notify()));
     }
-    if (["sidebar", "header", "pane", "spaces", "board"].includes(role)) {
+    if (["sidebar", "pane", "spaces", "board"].includes(role)) {
       cx.timer.every(1000, (cx) => {
-        const on = pulsing(), b = boardShown(); // the title bar also follows the board opening or closing
-        // The layout option "board" went off while the board shows: back to the terminals.
-        if (role === "header" && b && layoutOption("board") === false) showTerminals();
-        // A layout saved before the strip went away still has its block: hide it (an empty 82 px bar otherwise).
-        // Once per window, so an app that refuses the command is not asked every second.
-        if (role === "header" && !this.stripHideTried) {
-          const st = findNode(layout(), "strip");
-          if (st && !st.hidden) { this.stripHideTried = true; run("layout.hide", { id: "strip" }); }
+        const on = pulsing(), b = boardShown(); // the sidebar also follows the board opening or closing
+        if (role === "sidebar") {
+          // The layout option "board" went off while the board shows: back to the terminals.
+          if (b && layoutOption("board") === false) showTerminals();
+          // A layout saved before the strip went away (or before the title bar did) still has its block: hide it (an
+          // empty bar otherwise). Once per window, so an app that refuses the command is not asked every second.
+          for (const id of ["strip", "header"]) {
+            if (this.hideTried?.[id]) continue;
+            const node = findNode(layout(), id);
+            if (node && !node.hidden) { (this.hideTried ??= {})[id] = true; run("layout.hide", { id }); }
+          }
         }
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
@@ -229,8 +231,8 @@ export default class Nightglass extends View {
   renderRole() {
     switch (props()?.role) {
       case "sidebar": return renderSidebar(this);
-      case "header": return renderHeader(this);
-      case "strip": return div(); // gone from the layout; a copy saved by an older version may still show it (hidden by the header)
+      case "header": // gone from the layout; a copy saved by an older version may still show it (the sidebar hides it)
+      case "strip": return div();
       case "board": return renderBoard(this);
       case "pane": return renderPane();
       case "empty": return renderEmpty();
