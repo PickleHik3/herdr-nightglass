@@ -1,0 +1,120 @@
+// Tests for tools/herdr-tb/herdr-tb.mjs, over its socket and the protocol terminal-browser speaks (no Herdr needed):
+//   node scripts/check-herdr-tb.mjs
+// hc is a fake script that records its arguments. getCurrentPane uses the real /proc for one case (a child started
+// with HC_TERMINAL_ID) and a fake process table for the rest (the test itself may run inside an hc terminal, so the
+// case without the variable needs a chain that ends before it).
+import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { serve, createHandler, METHODS, terminalOf } from "../tools/herdr-tb/herdr-tb.mjs";
+
+let fails = 0;
+const eq = (name, got, want) => {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) console.log("ok  ", name);
+  else { fails++; console.log("FAIL", name, "\n  got ", g, "\n  want", w); }
+};
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-tb-"));
+const log = path.join(dir, "hc.log");
+const fakeHc = path.join(dir, "hc");
+fs.writeFileSync(fakeHc, `#!/usr/bin/env node
+import fs from "node:fs";
+const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
+const T = {
+  t142: { labels: { "herdr.space": "sp1", "herdr.tab": "tb1" }, state: "live", cwd: "/agent", foreground: { argv: ["claude"] }, argv: ["bash"] },
+  t7: { labels: {}, state: "live", argv: ["bash"] },
+  t9: { labels: { "herdr.space": "sp1", "herdr.tab": "tb2" }, state: "live", argv: ["fish"] },
+  t10: { labels: { "herdr.space": "sp1", "herdr.tab": "tb2" }, state: "done", argv: ["x"] },
+};
+if (a[0] === "get") { const t = T[a[1]]; if (!t) { console.error("no such terminal"); process.exit(1); } console.log(JSON.stringify({ address: a[1], ...t })); }
+else if (a[0] === "ls") console.log(JSON.stringify({ terminals: Object.keys(T).map(address => ({ address })) }));
+else if (a[0] === "run") { if (a.includes("boom")) { console.error("spawn_failed"); process.exit(1); } console.log(JSON.stringify({ address: "t200" })); }
+`);
+fs.chmodSync(fakeHc, 0o755);
+const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []);
+const reset = () => fs.rmSync(log, { force: true });
+
+// A child process that has HC_TERMINAL_ID, for the real /proc case.
+const child = spawn("sleep", ["30"], { env: { ...process.env, HC_TERMINAL_ID: "t142" }, stdio: "ignore" });
+const table = { 500: { ppid: 400, hcId: null }, 400: { ppid: 300, hcId: null }, 300: { ppid: 1, hcId: null }, 600: { ppid: 550, hcId: null }, 550: { ppid: 1, hcId: "t9" } };
+const fake = (pid) => table[pid] ?? null;
+
+const sock = path.join(dir, "s.sock");
+const server = await serve(sock, createHandler({ hc: fakeHc, read: fake }));
+let n = 0;
+const ask = (method, params = {}, caller = { pid: 500, cwd: "/work" }) => new Promise((resolve, reject) => {
+  const id = `id${++n}`, c = net.connect(sock);
+  let buf = "";
+  c.setEncoding("utf8");
+  c.on("data", (d) => { buf += d; });
+  c.on("end", () => { const r = JSON.parse(buf.trim()); r.id === id ? resolve(r) : reject(new Error(`id ${r.id} != ${id}`)); });
+  c.on("error", reject);
+  c.on("connect", () => c.write(JSON.stringify({ id, method, params, caller }) + "\n"));
+});
+
+eq("socket mode 0600", (fs.statSync(sock).mode & 0o777).toString(8), "600");
+const hello = await ask("hello", { protocol: 1 });
+eq("hello: name and the methods that work", hello.result, { name: "herdr-tb", methods: METHODS });
+eq("hello: no sendText or neighbor", METHODS.includes("sendText") || METHODS.includes("neighbor"), false);
+
+// getCurrentPane
+const real = await createHandler({ hc: fakeHc })(JSON.stringify({ id: "r", method: "getCurrentPane", params: {}, caller: { pid: child.pid, cwd: "/" } }));
+eq("getCurrentPane: process with HC_TERMINAL_ID (real /proc)", real.result, { pane: { id: "t142", tab: "tb1" } });
+eq("terminalOf: first variable up the chain", terminalOf(600, fake), "t9");
+eq("getCurrentPane: an ancestor has it", (await ask("getCurrentPane", {}, { pid: 600, cwd: "/" })).result, { pane: { id: "t9", tab: "tb2" } });
+eq("getCurrentPane: none up the chain", (await ask("getCurrentPane", {}, { pid: 500, cwd: "/" })).result, { pane: null });
+eq("getCurrentPane: gone process", (await ask("getCurrentPane", {}, { pid: 999999, cwd: "/" })).result, { pane: null });
+
+// split: the hc arguments
+reset();
+eq("split result", (await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "right", command: ["terminal-browser", "run", "https://x.test/a b"], size: 0.4, tty: null })).result, {});
+eq("split: hc run arguments", calls().find(c => c[0] === "run"), ["run", "--bg", "--json", "--no-parent", "--no-notify", "--cwd", "/work",
+  "--label", "herdr.space=sp1", "--label", "herdr.tab=tb1", "--label", "ng.place=right,t142,0.4",
+  "--", "env", "PIXEL_SKIP_GRAPHICS_CHECK=1", "terminal-browser", "run", "https://x.test/a b"]);
+reset();
+await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "up", command: ["b"], size: null, tty: null }, { pid: 1, cwd: "" });
+eq("split: no size; no caller cwd falls back to the agent's", calls().find(c => c[0] === "run").filter((x, i, a) => a[i - 1] === "--cwd" || a[i - 1] === "--label"),
+  ["/agent", "herdr.space=sp1", "herdr.tab=tb1", "ng.place=up,t142,"]);
+
+// errors
+const err = async (method, params) => (await ask(method, params)).error?.message;
+eq("split: terminal outside a Herdr tab", await err("split", { from: { id: "t7", tab: "x" }, direction: "right", command: ["b"], size: null }), "t7 is not in a Herdr tab");
+eq("split: unknown terminal", await err("split", { from: { id: "t404", tab: "x" }, direction: "right", command: ["b"], size: null }), "hc get failed: no such terminal");
+eq("split: bad direction", await err("split", { from: { id: "t142", tab: "x" }, direction: "sideways", command: ["b"], size: null }), "direction must be one of right, left, down, up");
+eq("split: empty command", await err("split", { from: { id: "t142", tab: "x" }, direction: "right", command: [], size: null }), "command must be a non-empty array of strings");
+eq("split: bad size", await err("split", { from: { id: "t142", tab: "x" }, direction: "right", command: ["b"], size: 2 }), "size must be between 0 and 1");
+eq("split: no from", await err("split", { direction: "right", command: ["b"], size: null }), "no pane given");
+eq("split: hc fails", await err("split", { from: { id: "t142", tab: "x" }, direction: "right", command: ["boom"], size: null }), "hc run failed: spawn_failed");
+eq("unknown method", await err("neighbor", { from: { id: "t142", tab: "x" }, direction: "right" }), "unknown method neighbor");
+eq("a pane id that is not an id", await err("focusPane", { pane: "t1; rm -rf" }), "no pane given");
+
+// listPanes, focusPane, pasteKey
+eq("listPanes: live terminals in a Herdr tab", (await ask("listPanes", { tty: null })).result, { panes: [
+  { id: "t142", tab: "tb1", tty: null, command: "claude" }, { id: "t9", tab: "tb2", tty: null, command: "fish" }] });
+reset();
+eq("focusPane", (await ask("focusPane", { pane: "t9" })).result, {});
+const lab = calls()[0];
+eq("focusPane: ng.focus=<ms> on that terminal", [lab[0], lab[1], /^ng\.focus=\d{13}$/.test(lab[2])], ["label", "t9", true]);
+reset();
+await ask("pasteKey", { pane: "t9" });
+eq("pasteKey: hc keys ctrl+v", calls(), [["keys", "t9", "ctrl+v"]]);
+
+// a malformed request
+const bad = await new Promise((resolve) => { const c = net.connect(sock); let b = ""; c.on("data", d => { b += d; }); c.on("end", () => resolve(JSON.parse(b))); c.on("connect", () => c.write("not json\n")); });
+eq("not json", bad.error?.message, "request is not json");
+
+// a stale socket file is replaced; a live one is refused
+server.close();
+fs.writeFileSync(path.join(dir, "stale.sock"), "");
+const again = await serve(path.join(dir, "stale.sock"), createHandler({ hc: fakeHc }));
+eq("stale socket file removed at start", fs.statSync(path.join(dir, "stale.sock")).isSocket(), true);
+await serve(path.join(dir, "stale.sock")).then(() => eq("live socket refused", "started", "refused"), (e) => eq("live socket refused", /already running/.test(e.message), true));
+again.close();
+child.kill();
+fs.rmSync(dir, { recursive: true, force: true });
+if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
+console.log("\nall ok");

@@ -14,6 +14,7 @@ import { renderPane, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
+import { startTb } from "./tbplace.js";
 import { nodePx, findNode, schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -76,6 +77,7 @@ export default class Nightglass extends View {
       const api = { run, terminals, panes, spaces, focused, machines,
         label: (addr, value) => hc(labelArgs(addr, value)).then((r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); }) };
       cx.timer.every(1000, () => { try { placeTick(hdw, api, Date.now()); } catch { hdw.pending = null; hdw.claim = null; } });
+      startTb(cx, { run, terminals, panes, focused, machines, hc }); // terminal-browser panes (tbplace.js)
     }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
