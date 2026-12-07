@@ -73,7 +73,7 @@ export function tbTick(state, api, now) {
 
   const acted = focusTick(state, api, terms, paneBy, now);
   state.booted = true;
-  if (state.pending) return step(state, state.pending, api, terms, panes, paneBy, now, done) || acted;
+  if (state.pending) return step(state, state.pending, api, terms, panes, paneBy, now, done, acted) || acted;
 
   // Requests: live terminals with a valid ng.place. Forget the rest; watch claims for staleness.
   const reqs = new Map();
@@ -100,9 +100,11 @@ export function tbTick(state, api, now) {
       if (now - cl.wrote >= CLAIM_WAIT_MS) { state.claim = null; state.seen[cl.address] = now + RETRY_MS - SETTLE_MS; }
       return acted;
     }
-    // Ours: place it.
+    // Ours: place it, unless this window's other placer (hdw.js, `api.busy`) has a keep in flight: focus and keep act
+    // on the focused pane, so one placement at a time per window. The claim waits (well inside STALE_MS).
+    if (paneBy.has(cl.address)) { state.claim = null; done(cl.address); return true; }
+    if (api.busy?.()) return acted;
     state.claim = null;
-    if (paneBy.has(cl.address)) { done(cl.address); return true; }
     const anchor = paneBy.get(qualify(cl.address, r.req.from));
     if (!anchor) return true; // the agent's pane closed meanwhile: nothing to place it beside (see the header)
     const foc = api.focused();
@@ -165,7 +167,7 @@ function focusTick(state, api, terms, paneBy, now) {
 }
 
 // The placement after the keep, one stage per tick: wait for the pane (done, focus back, swap), then the size steps.
-function step(state, pend, api, terms, panes, paneBy, now, done) {
+function step(state, pend, api, terms, panes, paneBy, now, done, focusedNow) {
   const { address, req } = pend;
   const t = terms.find(x => x.address === address);
   const end = () => { state.pending = null; return true; };
@@ -173,19 +175,23 @@ function step(state, pend, api, terms, panes, paneBy, now, done) {
   const p = paneBy.get(address);
   const foc = api.focused()?.pane;
   if (!pend.placed) {
-    // Another window's claim landed over ours (a slow write): that one places, this one stops.
-    const v = claimOf(t);
-    if (!String(v).startsWith(`${state.id}:`) && kindOf(v) !== "done") { restore(api, pend, foc, null, panes); return end(); }
     if (!p) {
+      // Another window's claim landed over ours (a slow write) before our keep's pane showed: that one places, this
+      // one stops.
+      const v = claimOf(t);
+      if (!String(v).startsWith(`${state.id}:`) && kindOf(v) !== "done") { restore(api, pend, foc, null, panes); return end(); }
       if (pend.moved && foc && foc !== pend.anchor) pend.user = true; // the person moved focus meanwhile
       if (now - pend.since < WAIT_MS) return false;
       // No pane: the claim stays; it goes stale and a window that shows the anchor tries once more.
       restore(api, pend, foc, null, panes);
       return end();
     }
+    // The pane our keep asked for is here: this window finishes the placement even if a late claim landed over ours
+    // (that window finds the pane at its confirmation and only writes done).
     pend.placed = true;
     done(address);
-    restore(api, pend, foc, p.pane, panes);
+    // A focus request handled this tick, or one for the browser since this placement began, wins over focus back.
+    if (!focusedNow && !((state.focus[address]?.since ?? -1) >= pend.since)) restore(api, pend, foc, p.pane, panes);
     const a = panes.find(x => x.pane === pend.anchor);
     if ((req.direction === "left" || req.direction === "up") && a && a.tab === p.tab) {
       api.run("pane.swap", { pane: p.pane, target: pend.anchor });
@@ -246,13 +252,18 @@ function sizes(api, address, from, key) {
 }
 
 // Wire-up from main.js: one timer, the api built from Herdr's calls.
+// `herdr.busy()`: true while this window's hdw.js placer has a placement in flight. Returns the state, for tbBusy.
 export function startTb(cx, herdr) {
   const state = newTbState();
   const jsonOf = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r; };
   const api = {
-    run: herdr.run, terminals: herdr.terminals, panes: herdr.panes, focused: herdr.focused, machines: herdr.machines,
+    run: herdr.run, terminals: herdr.terminals, panes: herdr.panes, focused: herdr.focused, machines: herdr.machines, busy: herdr.busy,
     label: (addr, kv) => herdr.hc(["label", addr, kv]).then(jsonOf),
     get: (addr) => herdr.hc(["get", addr, "--json"]).then(jsonOf).then((r) => JSON.parse(r.stdout)),
   };
   cx.timer.every(1000, () => { try { tbTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; } });
+  return state;
 }
+
+// For hdw.js's `api.busy`: this window has asked for a keep whose pane has not shown yet (focus may be on the anchor).
+export const tbBusy = (state) => !!state?.pending && !state.pending.placed;
