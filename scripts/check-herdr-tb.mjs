@@ -141,6 +141,16 @@ process.env.HC_SLOW = "t142";
 }
 delete process.env.HC_SLOW;
 
+// split with a lookup past the client's deadline: an error, and no hc run
+{
+  process.env.HC_SLOW = "t142";
+  reset();
+  const t0 = Date.now();
+  const r = await ask("split", { from: { id: "t142", tab: "tb1" }, direction: "right", command: ["b"], size: null });
+  eq("split lookup exceeds client deadline: error, no hc run, inside 5 s", [typeof r.error?.message, calls().some(c => c[0] === "run"), Date.now() - t0 < 5000], ["string", false, true]);
+  delete process.env.HC_SLOW;
+}
+
 // a method that is not a string: an error reply, and the same server still answers
 {
   const raw = (line) => new Promise((resolve) => { const c = net.connect(sock); let b = ""; c.on("data", d => { b += d; }); c.on("end", () => resolve(b.trim() ? JSON.parse(b) : null)); c.on("connect", () => c.write(line + "\n")); });
@@ -175,6 +185,27 @@ delete process.env.HC_SLOW;
 // a malformed request
 const bad = await new Promise((resolve) => { const c = net.connect(sock); let b = ""; c.on("data", d => { b += d; }); c.on("end", () => resolve(JSON.parse(b))); c.on("connect", () => c.write("not json\n")); });
 eq("not json", bad.error?.message, "request is not json");
+
+// two helpers started at once against one stale socket: exactly one serves, and its socket still answers
+{
+  const stale = path.join(dir, "race.sock");
+  for (let round = 0; round < 6; round++) {
+    fs.rmSync(stale, { force: true });
+    const lis = spawn(process.execPath, ["-e", `require("net").createServer().listen(${JSON.stringify(stale)}, () => console.log("up"))`], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((r) => lis.stdout.once("data", r));
+    lis.kill("SIGKILL");
+    await new Promise((r) => lis.once("exit", r));
+    const helper = () => spawn(process.execPath, [new URL("../tools/herdr-tb/herdr-tb.mjs", import.meta.url).pathname], { env: { ...process.env, HERDR_TB_SOCKET: stale, HC_BIN: fakeHc }, stdio: "ignore" });
+    const hs = [helper(), helper()];
+    const codes = await Promise.all(hs.map((h) => new Promise((r) => { const to = setTimeout(() => r("running"), 1500); h.once("exit", (c) => { clearTimeout(to); r(c); }); })));
+    const running = codes.filter((c) => c === "running").length;
+    let hello = null;
+    if (running) hello = await new Promise((resolve) => { const c = net.connect(stale); let b = ""; c.on("data", (d) => { b += d; }); c.on("end", () => resolve(b)); c.on("error", () => resolve("")); c.on("connect", () => c.write('{"id":"h","method":"hello","params":{}}\n')); });
+    eq(`concurrent stale-socket recovery ${round}: one serves, one exits non-zero, hello answers`, [running, codes.filter((c) => c === 1).length, /herdr-tb/.test(hello ?? "")], [1, 1, true]);
+    for (const h of hs) h.kill("SIGTERM");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 
 // a stale socket file is replaced; a live one is refused
 server.close();
