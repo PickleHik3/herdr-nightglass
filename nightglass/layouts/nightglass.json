@@ -8,14 +8,47 @@
       "description": "How much the panes you are not in dim.",
       "default": "light",
       "choices": [
-        { "value": "off", "label": "Off" },
-        { "value": "light", "label": "Light" },
-        { "value": "strong", "label": "Strong" }
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "light",
+          "label": "Light"
+        },
+        {
+          "value": "strong",
+          "label": "Strong"
+        }
       ],
       "set": {
-        "off": { "main": { "content": { "pane": { "veil": 0 } } } },
-        "light": { "main": { "content": { "pane": { "veil": 0.25 } } } },
-        "strong": { "main": { "content": { "pane": { "veil": 0.45 } } } }
+        "off": {
+          "main": {
+            "content": {
+              "pane": {
+                "veil": 0
+              }
+            }
+          }
+        },
+        "light": {
+          "main": {
+            "content": {
+              "pane": {
+                "veil": 0.25
+              }
+            }
+          }
+        },
+        "strong": {
+          "main": {
+            "content": {
+              "pane": {
+                "veil": 0.45
+              }
+            }
+          }
+        }
       }
     },
     "board": {
@@ -33,12 +66,7 @@
     22
   ],
   "theme": "nightglass",
-  "background": {
-    "image": "mods/nightglass/wallpaper.png",
-    "fit": "cover"
-  },
-  "padding": 8,
-  "gap": 8,
+  "background": "canvas",
   "terminal_padding": [
     14,
     22
@@ -51,138 +79,157 @@
   "font_weight": 400,
   "children": [
     {
-      "id": "sidebar",
-      "type": "block",
-      "size": {
-        "px": 264
-      },
-      "min": 56,
-      "max": 480,
-      "content": {
-        "mod": "nightglass",
-        "props": {
-          "role": "sidebar"
-        }
-      }
-    },
-    {
-      "id": "work",
-      "type": "column",
+      "id": "wall",
+      "type": "row",
+      "padding": 8,
       "gap": 8,
-      "resizable": false,
+      "background": {
+        "image": "mods/nightglass/wallpaper.png",
+        "fit": "cover"
+      },
       "children": [
         {
-          "id": "header",
+          "id": "sidebar",
           "type": "block",
           "size": {
-            "px": 40
+            "px": 264
           },
-          "window_drag": true,
+          "min": 56,
+          "max": 480,
           "content": {
             "mod": "nightglass",
             "props": {
-              "role": "header"
+              "role": "sidebar"
             }
           }
         },
         {
-          "id": "work-body",
-          "type": "row",
+          "id": "work",
+          "type": "column",
           "gap": 8,
+          "resizable": false,
           "children": [
             {
-              "id": "main-stack",
-              "type": "stack",
-              "active": "main",
+              "id": "header",
+              "type": "block",
+              "size": {
+                "px": 40
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "nightglass",
+                "props": {
+                  "role": "header"
+                }
+              }
+            },
+            {
+              "id": "work-body",
+              "type": "row",
+              "gap": 8,
               "children": [
                 {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "gap": 8,
+                  "id": "main-stack",
+                  "type": "stack",
+                  "active": "main",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 8,
+                          "radius": 12,
+                          "background": "surface",
+                          "lone": true,
+                          "veil": 0.25,
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "#ffffff40"
+                          },
+                          "header": {
+                            "content": {
+                              "mod": "nightglass",
+                              "props": {
+                                "role": "pane"
+                              }
+                            },
+                            "height": 36,
+                            "position": "top",
+                            "reveal": "always"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "empty",
+                      "type": "block",
+                      "content": {
+                        "mod": "nightglass",
+                        "props": {
+                          "role": "empty"
+                        }
+                      }
+                    },
+                    {
+                      "id": "board",
+                      "type": "block",
+                      "content": {
+                        "mod": "nightglass",
+                        "props": {
+                          "role": "board"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true,
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "active": "files",
                       "radius": 12,
                       "background": "surface",
-                      "lone": true,
-                      "veil": 0.25,
                       "border": {
                         "width": 1,
                         "color": "border"
                       },
-                      "focus": {
-                        "width": 1,
-                        "color": "#ffffff40"
-                      },
-                      "header": {
-                        "content": {
-                          "mod": "nightglass",
-                          "props": {
-                            "role": "pane"
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "files",
+                            "props": {
+                              "bare": true
+                            }
                           }
                         },
-                        "height": 36,
-                        "position": "top",
-                        "reveal": "always"
-                      }
-                    }
-                  }
-                },
-                {
-                  "id": "empty",
-                  "type": "block",
-                  "content": {
-                    "mod": "nightglass",
-                    "props": {
-                      "role": "empty"
-                    }
-                  }
-                },
-                {
-                  "id": "board",
-                  "type": "block",
-                  "content": {
-                    "mod": "nightglass",
-                    "props": {
-                      "role": "board"
-                    }
-                  }
-                }
-              ]
-            },
-            {
-              "id": "panel",
-              "type": "column",
-              "size": {
-                "px": 368
-              },
-              "min": 280,
-              "max": 900,
-              "hidden": true,
-              "children": [
-                {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "active": "files",
-                  "radius": 12,
-                  "background": "surface",
-                  "border": { "width": 1, "color": "border" },
-                  "children": [
-                    {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "files",
-                        "props": { "bare": true }
-                      }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes",
-                        "props": { "bare": true }
-                      }
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }

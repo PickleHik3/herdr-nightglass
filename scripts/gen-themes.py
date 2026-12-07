@@ -207,6 +207,11 @@ write("nightglass", night_theme(NEUTRAL_ACCENT))
 write("nightglass-night-all", night_theme(NEUTRAL_ACCENT))
 for n, hue in enumerate(NIGHT["mach"][1:], 1):
     write(f"nightglass-night-{n}", night_theme(hue, hue))
+# The old file names stay as copies: an installed app keeps the last applied theme's name in layouts/.state, and a
+# layout whose stored theme has no file is not applied at all. The mod no longer asks for these.
+write("nightglass-storm", night_theme(NEUTRAL_ACCENT))
+for old, hue in zip(NIGHT["old"], NIGHT["mach"][1:]):
+    write(f"nightglass-{old}", night_theme(hue, hue))
 for p in PALETTES:
     write(f"nightglass-{p['id']}-all", palette_theme(p))
     for n, hue in enumerate(p["mach"][1:], 1):
