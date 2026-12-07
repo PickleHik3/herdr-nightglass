@@ -98,6 +98,9 @@ function tabRow(view, snap) {
       .when(on, el => el.shadow_md())
       .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised))
       .on_click(() => { if (board) showTerminals(); if (!t.active) run("tab.select", { id: t.id }); })
+      // Double-click renames the tab and right-click opens Herdr's tab menu (Rename, Close, ...), as Herdr's own tab bar does.
+      .on_mouse_down("left", (e) => { if (e.click_count === 2) run("tab.rename", { id: t.id }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.id, space: sp.id } } }); })
       // Middle click closes the tab, as in a browser (on release, like the close button's click).
       .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: t.id }); })
       .child(mark(t.status ? TAB_KIND[t.status] ?? "idle" : "idle"))
