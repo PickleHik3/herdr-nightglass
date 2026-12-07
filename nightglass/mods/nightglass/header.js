@@ -29,7 +29,8 @@ export function pollChanges(view, cx) {
   if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const cur = changesKey();
   view.chCur = cur?.key ?? null;
-  if (!cur) { if (shared(CHANGES_KEY)?.key != null) setShared(CHANGES_KEY, { key: null, n: 0 }); return; }
+  // Nothing focused: clear the count, and forget the last poll so coming back to that folder polls at once.
+  if (!cur) { view.chKey = null; if (shared(CHANGES_KEY)?.key != null) setShared(CHANGES_KEY, { key: null, n: 0 }); return; }
   const now = Date.now();
   if (view.chBusy || (cur.key === view.chKey && now - view.chAt < 10000)) return;
   view.chKey = cur.key; view.chAt = now; view.chBusy = true;
