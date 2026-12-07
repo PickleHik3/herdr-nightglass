@@ -40,7 +40,8 @@ export function pollChanges(view, cx) {
       n = r.code === 0 ? r.stdout.split("\n").filter(Boolean).length : 0; // git failing counts as none
     } catch { n = 0; }
     view.chBusy = false;
-    if (view.chCur !== cur.key) return; // the focus moved on while git ran: that answer is for another folder
+    // The focus moved on while git ran: that answer is for another folder. Forget it, so coming back polls at once.
+    if (view.chCur !== cur.key) { if (view.chKey === cur.key) view.chKey = null; return; }
     setShared(CHANGES_KEY, { key: cur.key, n });
     cx.notify();
   });
