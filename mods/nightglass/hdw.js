@@ -187,9 +187,11 @@ export function placeTick(state, api, now) {
       if (now - cl.wrote >= CLAIM_WAIT_MS) { state.claim = null; state.seen[cl.address] = now + RETRY_MS - SETTLE_MS; }
       return false;
     }
-    // Ours: place it.
+    // Ours: place it, unless this window's other placer (tbplace.js, `api.busy`) has a keep in flight: focus and keep
+    // act on the focused pane, so one placement at a time per window. The claim waits (well inside STALE_MS).
+    if (paneBy.has(w.address)) { state.claim = null; done(w.address); return true; }
+    if (api.busy?.()) return false;
     state.claim = null;
-    if (paneBy.has(w.address)) { done(w.address); return true; }
     const plan = planPlacement(w, { terms, panes, spaces: api.spaces() ?? [], focused: api.focused() }, placedOf(terms, live, paneBy));
     if (!plan) { done(w.address); return true; }
     const foc = api.focused();

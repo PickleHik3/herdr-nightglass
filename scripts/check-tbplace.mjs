@@ -3,7 +3,8 @@
 //  - tbTick against a small fake app: the claim between windows (and a stale one taken over once), keep beside the
 //    anchor, the swap for left/up, sizing on the shared border with a third pane present, focus restored only when
 //    unmoved, a Send back after done respected, an anchor that is gone, ng.focus requests
-import { tbTick, newTbState, parsePlace } from "../mods/nightglass/tbplace.js";
+import { tbTick, newTbState, parsePlace, tbBusy } from "../mods/nightglass/tbplace.js";
+import { placeTick, newPlaceState } from "../mods/nightglass/hdw.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -24,21 +25,21 @@ eq("parsePlace size out of range", parsePlace("left,t7,1.5"), { direction: "left
 // only its ng.place label and no pane (nothing adopts it). terminal.keep {place} adds a pane after the focused one a
 // tick later (or `keepDelay` ticks), taking half its cells. pane.resize, as Herdr does: the pane's border on the asked
 // side if it has one (else the other), moved that way by px / 10 cells. pane.swap trades places (sizes stay put).
-function app({ axis = "cols", row = ["box/t1"] } = {}) {
+function app({ axis = "cols", m = "box/", row = [`${m}t1`] } = {}) {
   const A = {
     terms: row.map(a => ({ address: a, state: "live", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } })),
-    panes: [...row.map(a => ({ pane: a.replace("/t", "/p"), terminal: a, tab: "box/tb1" })), { pane: "box/p9", terminal: "box/t99", tab: "box/tb2" }, { pane: "box/p8", terminal: "box/t98", tab: "box/tb2" }],
+    panes: [...row.map(a => ({ pane: a.replace(/t(\d+)$/, "p$1"), terminal: a, tab: `${m}tb1` })), { pane: `${m}p9`, terminal: `${m}t99`, tab: `${m}tb2` }, { pane: `${m}p8`, terminal: `${m}t98`, tab: `${m}tb2` }],
     order: [...row], size: Object.fromEntries(row.map(a => [a, 120 / row.length])),
-    log: [], labels: [], doneSeen: [], keepFails: false, keepDelay: 1, focusOnKeep: false, failLabels: false, hold: null, held: [], writes: [], later: [], n: 0,
+    log: [], events: [], labels: [], doneSeen: [], keepFails: false, keepDelay: 1, focusOnKeep: false, failLabels: false, hold: null, held: [], writes: [], later: [], n: 0,
   };
   const paneOf = (id) => A.panes.find(p => p.pane === id);
   A.request = (addr, place, labels = {}) => A.terms.push({ address: addr, state: "live", labels: { "ng.place": place, ...labels } });
   A.park = (addr) => { A.panes = A.panes.filter(p => p.terminal !== addr); A.order = A.order.filter(a => a !== addr); };
   A.paneFor = (addr) => A.panes.find(p => p.terminal === addr)?.pane ?? null;
   A.window = (name) => {
-    const W = { focus: { space: "box/sp2", tab: "box/tb2", pane: "box/p9", terminal: "box/t99" } };
+    const W = { focus: { space: `${m}sp2`, tab: `${m}tb2`, pane: `${m}p9`, terminal: `${m}t99` } };
     W.api = {
-      terminals: () => A.terms, panes: () => A.panes, machines: () => [{ name: "box", layout: "ready" }], focused: () => W.focus,
+      terminals: () => A.terms, panes: () => A.panes, machines: () => (m ? [{ name: m.slice(0, -1), layout: "ready" }] : []), focused: () => W.focus,
       label: (address, kv) => new Promise((res, rej) => {
         A.labels.push(`${name} ${address} ${kv}`);
         if (kv.endsWith(":done")) A.doneSeen.push(A.panes.some(p => p.terminal === address)); // a pane was there when done was written
@@ -55,15 +56,18 @@ function app({ axis = "cols", row = ["box/t1"] } = {}) {
         }
         if (cmd === "terminal.keep" && !A.keepFails) {
           const at = W.focus.terminal;
+          A.events.push(`keep ${args.terminal}`);
           let n = A.keepDelay;
           const land = () => {
             if (--n > 0) return A.later.push(land);
-            const pane = `box/pk${A.n++}`;
-            A.panes.push({ pane, terminal: args.terminal, tab: "box/tb1" });
+            const pane = `${m}pk${A.n++}`;
+            A.events.push(`landed ${args.terminal}`);
+            if (args.place === "tab") return A.panes.push({ pane, terminal: args.terminal, tab: `${m}tb5` });
+            A.panes.push({ pane, terminal: args.terminal, tab: `${m}tb1` });
             A.order.splice(A.order.indexOf(at) + 1, 0, args.terminal);
             const half = Math.floor(A.size[at] / 2);
             A.size[args.terminal] = A.size[at] - half; A.size[at] = half;
-            if (A.focusOnKeep) W.focus = { ...W.focus, pane, terminal: args.terminal, tab: "box/tb1" };
+            if (A.focusOnKeep) W.focus = { ...W.focus, pane, terminal: args.terminal, tab: `${m}tb1` };
           };
           A.later.push(land);
         }
@@ -89,7 +93,7 @@ function app({ axis = "cols", row = ["box/t1"] } = {}) {
   return A;
 }
 // Ticks a second apart, every window each second, until nothing has happened for 10 s (and at least `min` ms).
-async function settle(A, wins, t, { min = 0, until } = {}) {
+async function settle(A, wins, t, { min = 0, until, also } = {}) {
   const end = t + min;
   for (let quiet = 0; quiet < 10 || t < end; t += 1000) {
     if (until?.()) return t;
@@ -107,6 +111,7 @@ async function settle(A, wins, t, { min = 0, until } = {}) {
     await new Promise(r => setImmediate(r));
     const before = A.log.length + A.labels.length;
     for (const W of wins) tbTick(W.st, W.api, t);
+    also?.(t);
     quiet = !busy && A.log.length + A.labels.length === before && wins.every(W => !W.st.pending && !W.st.claim) ? quiet + 1 : 0;
   }
   return t;
@@ -340,6 +345,54 @@ for (const [size, dirn, who] of [[0.7, "left", "box/pk0"], [0.3, "right", "box/p
   A.panes.push({ pane: "box/p5", terminal: "box/t5", tab: "box/tb1" });
   await settle(A, [W], 101000);
   eq("stale focus after an empty startup snapshot: ignored", A.log, []);
+}
+
+// ---- a local core: addresses without a machine prefix ----
+{
+  const A = app({ m: "" }), W = A.window("a");
+  A.request("t2", "right,t1,0.3");
+  await settle(A, [W], 1000);
+  eq("right on a local core (no machine prefix)", [A.order, A.claim("t2").endsWith(":done"), Math.abs(share(A, "t2", "t1") - 0.3) <= 0.04], [["t1", "t2"], true, true]);
+}
+
+// ---- a focus request for the browser while it is being placed: it wins over focus back ----
+{
+  const A = app(), W = A.window("a");
+  A.keepDelay = 2;
+  A.request("box/t2", "right,t1,");
+  const t = await settle(A, [W], 1000, { until: () => A.log.some(l => l.includes("terminal.keep")) });
+  A.terms.find(x => x.address === "box/t2").labels["ng.focus"] = String(t);
+  await settle(A, [W], t);
+  eq("focus request for the browser while it is being placed: browser focused", [W.focus.pane, A.paneFor("box/t2")], [A.paneFor("box/t2"), "box/pk0"]);
+}
+
+// ---- late claim after the keep landed: the window whose keep landed still swaps and sizes ----
+{
+  const A = app(), a = A.window("a"), b = A.window("b");
+  A.request("box/t2", "left,t1,0.3");
+  A.hold = "b";
+  const t = await settle(A, [a, b], 1000, { until: () => A.log.some(l => l.startsWith("a terminal.keep")) });
+  A.release(); // b's claim lands in the same tick as a's pane
+  await settle(A, [a, b], t);
+  eq("late claim after the keep landed: browser before the anchor, sized", [A.order, Math.abs(share(A, "box/t2", "box/t1") - 0.3) <= 0.04, A.claim("box/t2").endsWith(":done")], [["box/t2", "box/t1"], true, true]);
+  eq("late claim after the keep landed: one keep, one swap", [A.log.filter(l => l.includes("terminal.keep")).length, A.log.filter(l => l.includes("pane.swap")).length], [1, 1]);
+}
+
+// ---- hdw.js and tbplace.js in one window: one placement at a time (each keep lands before the next is asked) ----
+{
+  const A = app(), W = A.window("a");
+  A.keepDelay = 3;
+  const H = newPlaceState("h");
+  const hapi = { ...W.api, label: (addr, v) => W.api.label(addr, `hdw.placed=${v}`), busy: () => tbBusy(W.st),
+    spaces: () => [{ id: "box/sp1", tabs: [{ id: "box/tb1", name: "main" }] }, { id: "box/sp2", active: true, tabs: [{ id: "box/tb2", name: "two", active: true }] }] };
+  W.api.busy = () => !!H.pending;
+  A.terms.push({ address: "box/t50", state: "live", labels: { "hdw.worker": "w1" } });
+  A.request("box/t2", "right,t1,");
+  await settle(A, [W], 1000, { min: 40000, also: (t) => placeTick(H, hapi, t) });
+  const ev = A.events;
+  eq("hdw and tbplace together: both placed", [A.paneFor("box/t2") !== null, A.paneFor("box/t50") !== null], [true, true]);
+  eq("hdw and tbplace together: each keep lands before the next keep", ev.every((e, i) => !e.startsWith("keep") || ev[i + 1] === `landed ${e.slice(5)}`), true);
+  eq("hdw and tbplace together: browser beside the agent, focus back", [A.order, W.focus.pane], [["box/t1", "box/t2"], "box/p9"]);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
