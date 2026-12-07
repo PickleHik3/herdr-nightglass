@@ -8,6 +8,7 @@ import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
 import { usageParts } from "./header.js";
 import { boardShown, showTerminals } from "./board.js";
+import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 
 const MOD = "nightglass";
 
@@ -143,6 +144,8 @@ function rowEl(view, r, compact, onPick) {
     .child(h_flex().w_full().h(20).gap(8).items_center()
       .child(mark(r.kind))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
+      // A live emulator leased by this agent (emu.js keeps the list): the phone glyph.
+      .when(emuLive(shared(EMU_LIVE_KEY), r.address), el => el.child(ico("phone", 12, r.focused ? t2 : C.teal)))
       .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : C.muted).child(r.kind === "offline" ? "" : dur(r.ms)))
       .child(fadeUnder(h_flex().id(`tn-row-c-${r.address}`).flex_none().h(18).px(6).rounded(5).items_center().font_family(MONO).text_size(10.5)
         .bg(r.focused ? t1 : C.raised).text_color(r.focused ? lightOf(mc) : C.muted).child(r.short), closable && hover)))

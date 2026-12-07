@@ -5,7 +5,7 @@
 //  - fit.js: the dock's widths and the resize steps
 import { readFileSync } from "node:fs";
 import { parseLeases, liveLeases, leaseAddress } from "../mods/nightglass-emu/leases.js";
-import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, LABEL } from "../mods/nightglass/emu.js";
+import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, LABEL } from "../mods/nightglass/emu.js";
 import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
@@ -165,6 +165,17 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   A.failLabels = false; A.failRead = true;
   await settle(A, [W], t, 40000);
   eq("failed write: tried again, lease list kept while unreadable", splits(A).length, 1);
+}
+
+{ // the sidebar's list of agents with a live emulator: shared once per change
+  const A = app(), W = A.window("w1"), seen = [];
+  W.api.share = (text) => seen.push(text);
+  A.leases = lease([["office", "t142", 900], ["emu", "t9", 950]]);
+  const t = await settle(A, [W], 1e12);
+  A.leases = "now=1000\n";
+  await settle(A, [W], t);
+  eq("live list: shared on change only", seen, ["server/t142,server/t9", ""]);
+  eq("live list: a row's address in it", [emuLive("server/t142,server/t9", "server/t9"), emuLive("server/t142", "server/t1"), emuLive(null, "x")], [true, false, false]);
 }
 
 // ---- geometry ----
