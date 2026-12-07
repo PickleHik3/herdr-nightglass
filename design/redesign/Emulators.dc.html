@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emulators in the pane</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#0e1016}</style>
+</helmet>
+<div style="width: 1392px; box-sizing: border-box; padding: 40px; background: #0e1016; color: #eceef2; font-family: Inter, system-ui, sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 40px;">
+<div style="display: flex; flex-direction: column; gap: 8px;">
+<h1 style="margin: 0; font-size: 28px; font-weight: 600;">Emulators live in the agent's pane</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.55; color: #a8adba; max-width: 980px;">When an agent starts an Android emulator, its pane grows a dock on the right with the live screen, and the pane header gets an emulator chip. The dock never takes more than 40% of the pane, so the terminal always keeps most of the width. One device is the normal case and gets the most room. In the sidebar, a phone glyph marks the row of any agent with a live emulator.</p>
+</div>
+<sc-for list="{{states}}" as="s" hint-placeholder-count="4">
+<section style="display: flex; flex-direction: column; gap: 10px;">
+<div style="display: flex; align-items: center; gap: 12px;">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600;">{{s.title}}</h2>
+<span style="{{s.tag}}">{{s.freq}}</span>
+</div>
+<p style="margin: 0 0 4px; font-size: 13px; line-height: 1.5; color: #a8adba; max-width: 980px;">{{s.rule}}</p>
+<dc-import name="EmuPane" count="{{s.count}}" w="{{ 1312 }}" h="{{s.h}}" hint-size="1312px,680px"></dc-import>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1392,"height":3240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const tag = (c) => `font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 10px; background: ${c}1f; border: 1px solid ${c}59; color: #eceef2;`;
+    return {
+      states: [
+        { title: 'One emulator', freq: 'Most of the time', tag: tag('#5fd38d'), count: '1', h: 680,
+          rule: 'The phone takes the dock\'s full height, up to 320px wide, and the dock is the phone plus 96px. Watch is the default, so your clicks never fight the agent; Control passes input through to the device.' },
+        { title: 'Two emulators', freq: 'Sometimes', tag: tag('#e0af68'), count: '2', h: 680,
+          rule: 'Both sit side by side at the same size, each labelled with its model, serial, API level and frame rate. The phones shrink before the dock passes 40% of the pane.' },
+        { title: 'Three emulators', freq: 'Almost never', tag: tag('#a98bf5'), count: '3', h: 680,
+          rule: 'One phone is in focus and the other two show as live thumbnails; clicking a thumbnail swaps it in. A device that is still booting shows its progress in place.' },
+        { title: 'Dock hidden', freq: 'Any time', tag: tag('#a8adba'), count: 'rail', h: 440,
+          rule: 'Hiding the dock leaves a 52px rail with one live dot per device and gives the terminal its width back. The emulator chip in the pane header, or any rail button, opens the dock again.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
