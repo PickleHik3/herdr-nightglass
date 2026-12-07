@@ -1,10 +1,11 @@
 // nightglass: the title bar (tabs, search pill, attention chip, panel toggles, window buttons) and the usage parts.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, closeOverlay, props, spaces, panes, machines, focused, layout, window, shared, setShared, exec } from "herdr";
+import { run, openOverlay, closeOverlay, props, spaces, panes, machines, focused, layout, window, shared, setShared, exec, settings } from "herdr";
 import { windowHidden, C, MONO, CLEAR, alpha, dur, ico, ring, level, stop, findNode, anchorBelowRight, setPressed, getPressed, bindingOf } from "./lib.js";
 import { snapshot, USAGE_MACHINE, parseUsageJson } from "./data.js";
-import { tabsWell, attentionChip } from "./strip.js";
+import { tabsWell, attentionChip, TAB_MIN } from "./strip.js";
+import { boardEnabled } from "./board.js";
 
 const MOD = "nightglass";
 const USAGE_KEY = "nightglass.usage";
@@ -93,14 +94,15 @@ function syncPanel(view, space, panel, body, enabled) {
   view.panels[space.id] = now;
   try { localStorage.setItem("panels", JSON.stringify(view.panels)); } catch { /* storage unavailable */ }
 }
-function panelButtons(view) {
+function panelButtons(view, tier) {
   const root = layout();
   const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
   if (!panel || !body) return [];
   syncPanel(view, spaces().find(s => s.active), panel, body, ["files", "changes"]);
   const btn = (id, label, icon, extra) => {
     const on = !panel.hidden && body.active === id;
-    const b = h_flex().id(`tn-panel-${id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(8);
+    const b = h_flex().id(`tn-panel-${id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(8)
+      .when(tier >= 3, el => el.tooltip(label)); // tier 3: the icon (and the count) without the word
     // No fill at rest; the on-state is the raised tint with primary text.
     return b.bg(on ? C.raised : CLEAR)
       .text_size(12).text_color(on ? C.fg : C.muted)
@@ -110,7 +112,7 @@ function panelButtons(view) {
         if (on) run("layout.hide", { id: "panel" });
         else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
       })
-      .child(ico(icon, 13, on ? C.fg : C.muted)).child(div().child(label))
+      .child(ico(icon, 13, on ? C.fg : C.muted)).when(tier < 3, el => el.child(div().child(label)))
       .when(!!extra, el => el.child(div().font_family(MONO).text_size(10.5).text_color(C.amber).child(extra)));
   };
   return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", view.changes > 0 ? `+${view.changes}` : "")];
@@ -132,9 +134,26 @@ const UROW = 62; // one account row in the expanded usage list
 const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
 const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
 
-// One 40 px bar, the same whatever the tabs or the attention say: the tabs well (it shrinks, its tabs truncate), the
-// search pill centered in the room left over, the attention chip, then the panel buttons and the window buttons.
-// The block drags the window (layout window_drag) from its empty areas; every control stops its press.
+// How much the bar leaves out at its width w (layout px), so that nothing is crushed or overlaps: 0 everything;
+// 1 the chip without its counts and a short search pill; 2 search as an icon; 3 Files / Changes and the chip as icons;
+// 4 the Board pill as an icon, room for one tab; 5 no search button (its shortcut still opens it) and no Files /
+// Changes buttons. The widths are each tier's parts at rest (gaps and padding included),
+// with room for the tabs well: Board, up to two tabs at TAB_MIN (one from tier 4), "+". The tier comes from the
+// block's width alone (the layout sets it), never from what the bar shows, so it can't flip back and forth.
+const TIER_PARTS = [800, 605, 435, 290, 290, 165]; // the right side, the chip and the search pill, without the window buttons
+export function headerTier(w, nTabs, win, board) {
+  if (!(w > 0)) return 0;
+  for (let t = 0; t < TIER_PARTS.length; t++) {
+    const well = 4 + (board ? (t >= 4 ? 30 : 76) + 7 : 0) + Math.max(1, Math.min(nTabs, t >= 4 ? 1 : 2)) * (TAB_MIN + 2) + 28;
+    if (TIER_PARTS[t] + (win ? 102 : 0) + well <= w) return t;
+  }
+  return TIER_PARTS.length - 1;
+}
+
+// One 40 px bar, the same whatever the tabs or the attention say: the tabs well (it scrolls when its tabs don't fit),
+// the search pill centered in the room left over, the attention chip, then the panel buttons and the window buttons.
+// A narrower bar shows less (headerTier). The block drags the window (layout window_drag) from its empty areas; every
+// control stops its press.
 export function renderHeader(view) {
   const snap = snapshot();
   // Stable sample: the lowest terminal address, so the pill's text doesn't change with focus.
@@ -142,19 +161,36 @@ export function renderHeader(view) {
     .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
   const key = bindingOf("app.palette");
   const win = !!window()?.buttons;
-  return h_flex().id("tn-header").size_full().pl(2).pr(4).gap(12).items_center().overflow_hidden()
-    .child(tabsWell(snap))
-    .child(h_flex().flex_1().min_w(96).justify_center()
-      .child(h_flex().id("tn-search").w_full().max_w(340).min_w(0).h(30).pl(12).pr(6).gap(8).items_center().rounded(15)
-      .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer()
+  const sp = spaces().find(s => s.active);
+  const nTabs = (sp?.tabs ?? []).filter(t => !t.settled || t.active).length;
+  const tier = headerTier(view.headerW, nTabs, win, boardEnabled());
+  const hint = `Jump to an agent, ${sample}, or a command`;
+  const keyEl = () => div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key);
+  const search = tier >= 2
+    ? h_flex().id("tn-search").size(30).flex_none().justify_center().items_center().rounded(15)
+      .bg(C.well).border(1).border_color(C.rim).cursor_pointer().hover(s => s.bg(C.raised))
+      .tooltip(key ? `${hint} (${key})` : hint)
       .on_mouse_down("left", stop).on_click(() => run("app.palette"))
       .child(ico("search", 13, C.muted))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().child(`Jump to an agent, ${sample}, or a command`))
-      .when(!!key, el => el.child(div().flex_none().ml(8).px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5)
-        .text_color(C.muted).child(key)))))
-    .child(attentionChip(snap))
+    : h_flex().id("tn-search").w_full().max_w(340).min_w(0).h(30).pl(12).pr(6).gap(8).items_center().rounded(15).overflow_hidden()
+      .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer()
+      .when(tier >= 1, el => el.tooltip(hint))
+      .on_mouse_down("left", stop).on_click(() => run("app.palette"))
+      .child(ico("search", 13, C.muted))
+      .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().child(tier >= 1 ? "Search" : hint))
+      .when(!!key, el => el.child(keyEl().ml(8)));
+  return h_flex().id("tn-header").size_full().pl(2).pr(4).gap(12).items_center().overflow_hidden()
+    // The tier needs the bar's width in layout px: the measured one divided by the app zoom.
+    .on_size_change((size, cx) => {
+      const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
+      const w = size.width / z;
+      if (Math.abs((view.headerW ?? 0) - w) >= 1) { view.headerW = w; cx.notify(); }
+    })
+    .child(tabsWell(snap, tier))
+    .child(h_flex().flex_1().min_w(tier >= 5 ? 0 : tier >= 2 ? 30 : tier >= 1 ? 200 : 260).justify_center().when(tier < 5, el => el.child(search)))
+    .child(attentionChip(snap, tier))
     .child(h_flex().flex_none().gap(2).items_center()
-      .children(panelButtons(view))
+      .when(tier < 5, el => el.children(panelButtons(view, tier)))
       .child(h_flex().id("tn-settings").size(28).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
         .hover(s => s.bg(C.raised)).tooltip("Settings")
         .on_mouse_down("left", stop).on_click(() => run("app.settings")).child(ico("settings", 15, C.muted)))
