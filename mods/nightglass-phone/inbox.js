@@ -12,7 +12,8 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, shared, setShared, openOverlay, closeOverlay, setAgentOrder, hc, notify } from "herdr";
-import { C, M, MONO, CLEAR, SCHEMES, COLORS_KEY, alpha, mix, dur, ico, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow } from "./lib.js";
+import { C, M, MONO, CLEAR, COLORS_KEY, alpha, mix, dur, ico, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow,
+  PALETTES, PALETTE_KEY, pickedPalette, paletteHidden, paletteSwatches, pickOf, allColor } from "./lib.js";
 import { snapshot, LOCAL, ALL, mArg, lastSeen, statsMachine } from "./data.js";
 import { MOD, WIN, DESIGN_W, zoom, dsg, pico, ringS, popupIsOpen, popupJustClosed, swipeArea, swipeBody, watchScroll, tap, needsRows, finishedRows, isDismissed, dismissRows } from "./phone.js";
 import { USAGE_KEY, STATS_KEY, PREVIEW_KEY, diskUsed, usageHeight, dialogChoices, choiceLabel, isPermission, ringColors, toolIcon, usageMachine } from "./polls.js";
@@ -20,7 +21,9 @@ import { actionRows } from "./newmenu.js";
 import { openDetail } from "./detail.js";
 
 const machineIcon = (m, size, color) => ico(m.key === LOCAL ? "monitor" : "server", size, color);
-const COLORS_W = 312, COLORS_H = 86;
+// The colours popup: palette chips (three rows of 32), a note row that is always there (so picking Dawn inside it
+// doesn't grow it past its overlay), the machine's colour row.
+const COLORS_W = 312, COLORS_H = 10 + 16 + 10 + 108 + 10 + 14 + 10 + 16 + 10 + 32 + 10;
 // A Glass box: glass fill, rim, shadow_2xl, radius 16.
 const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
 // The machine dot: its tint with a soft ring.
@@ -97,7 +100,7 @@ function cardShell(id, sel, color, tinted) {
 function allCard(view, snap, filter) {
   const agents = snap.rows.filter(r => r.agent).length;
   const online = snap.machines.filter(m => !m.offline).length;
-  return cardShell("tnp-m-all", filter === ALL, "#e6e7eb")
+  return cardShell("tnp-m-all", filter === ALL, allColor())
     .on_click(tap(view, (_e, cx) => { view.setOpen(ALL); view.cardAddr = null; cx.notify(); }))
     .child(h_flex().min_w(0).gap(6).items_center().child(ico("server", 14, C.fg))
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child("All machines")))
@@ -216,14 +219,14 @@ function card(view, r, exH) {
   const excerpt = asking && question
     // Inline at full height, NOT a scroll box: on 0.1.13 every scroll area under the pointer takes the wheel (stop_propagation
     // does not keep it from the page), so a box inside the page scrolled both. The page is the one thing that scrolls.
-    ? v_flex().id("tnp-excerpt").w_full().flex_none().px(12).py(10).gap(10).rounded(10).bg(alpha("#000000", 0.45)).border(1).border_color(C.rim)
+    ? v_flex().id("tnp-excerpt").w_full().flex_none().px(12).py(10).gap(10).rounded(10).bg(C.shade).border(1).border_color(C.rim)
         .child(div().w_full().text_size(14).line_height(1.45).text_color(C.fg).child(question))
         // each option with its description (gain / loss): what you need to choose; the numbered rows below answer
         .children(choices.filter(c => c.desc).map(c => v_flex().w_full().gap(2)
           .child(div().w_full().text_size(13).font_semibold().text_color(C.fg).child(`${c.n}. ${c.label}`))
           .child(div().w_full().text_size(12).line_height(1.4).text_color(C.muted).child(c.desc))))
     : v_flex().id("tnp-excerpt").w_full().h(exQ).flex_none().px(10).py(8).justify_end().overflow_hidden().rounded(10)
-    .bg(alpha("#000000", 0.45)).border(1).border_color(C.rim).font_family(MONO).text_size(10.5).line_height(1.5)
+    .bg(C.shade).border(1).border_color(C.rim).font_family(MONO).text_size(10.5).line_height(1.5)
     .when(!!lines, el => el.children(lines.map(l => div().w_full().whitespace_nowrap().overflow_hidden().text_color(alpha(C.fg, 0.85)).child(l || " "))))
     // no screen text (yet): the agent's own line, as the agent rows show it
     .when(!lines, el => el.child(div().w_full().text_color(C.muted).child(r.now || ""))
@@ -401,7 +404,14 @@ export function renderInbox(view) {
     .when(!!view.plus, el => el.child(plusPanel(view, snap, filter)));
 }
 
-// ---- popup: theme (whole-window scheme) of a machine ----
+// ---- popup: the palette (whole app) and the colour (window tint) of a machine ----
+// A palette's name chip: a square of its pane with its first machine colour, then the name. Three to a row.
+const paletteChip = (pal, cur) => h_flex().id(`tnp-pal-${pal.id}`).flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(8)
+  .bg(cur ? C.raisedHi : C.raised).border(1).border_color(cur ? C.fg : CLEAR).cursor_pointer()
+  .on_click(() => setShared(PALETTE_KEY, pal.id))
+  .child(h_flex().size(14).flex_none().rounded(4).justify_center().items_center().bg(pal.pane).border(1).border_color(alpha(C.hi, 0.2))
+    .child(div().size(6).rounded(3).bg(pal.mach[1])))
+  .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(cur ? C.fg : C.muted).child(pal.name));
 export function renderColorsPopup() {
   const p = props();
   const cur = shared(COLORS_KEY) ?? {};
@@ -411,10 +421,16 @@ export function renderColorsPopup() {
     setShared(COLORS_KEY, next);
     closeOverlay(p.overlay);
   };
+  const pal = pickedPalette(), picked = pickOf(p.machine, pal);
+  const rows = [0, 3, 6].map(i => h_flex().w_full().h(32).flex_none().gap(6).children(PALETTES.slice(i, i + 3).map(x => paletteChip(x, x === pal))));
   return v_flex().id("tnp-colors").w_full().h(COLORS_H).bg(C.glassSolid).rounded(12).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(10).gap(10)
-    .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child(`Theme for ${String(p.name ?? p.machine)}`))
+    .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child("Theme"))
+    .child(v_flex().w_full().h(108).flex_none().gap(6).children(rows))
+    .child(div().w_full().h(14).flex_none().truncate().text_size(10.5).text_color(C.muted)
+      .child(paletteHidden() ? `${pal.name} shows while the appearance is light` : ""))
+    .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child(`Colour for ${String(p.name ?? p.machine)}`))
     .child(h_flex().w_full().h(32).flex_none().gap(4).items_center()
-      .children(SCHEMES.map(sc => h_flex().id(`tnp-sw-${sc.color}`).size(32).flex_none().rounded(16).bg(sc.color).cursor_pointer()
-        .border(2).border_color(cur[p.machine] === sc.color ? C.fg : CLEAR).tooltip(sc.label)
-        .on_click(() => set(sc.color)))));
+      .children(paletteSwatches(pal).map(sw => h_flex().id(`tnp-sw-${sw.slot}`).size(32).flex_none().rounded(16).bg(sw.color).cursor_pointer()
+        .border(2).border_color(picked === sw.slot ? C.fg : CLEAR).tooltip(sw.label)
+        .on_click(() => set(sw.key)))));
 }
