@@ -141,13 +141,14 @@ function pickedSlot(v) {
 const slotCount = (pal) => pal.mach.length - 1;
 // Stored picks win. A machine without one gets the first colour of the palette that no stored pick and no earlier
 // unpicked machine uses, in machines() order with this computer ("@local") first (all taken: round the list again).
-// Cached per picks + machines + palette size.
-let autoSig = null, autoMap = null;
+// Cached per palette size (Dawn under a dark appearance reads two sizes each tick), then per picks + machines.
+const autoCache = new Map();
 function autoSlots(picks, count) {
   const order = ["@local"];
   for (const m of machines()) { const k = m.name ?? "@local"; if (!order.includes(k)) order.push(k); }
-  const sig = JSON.stringify(picks ?? null) + "|" + order.join(",") + "|" + count;
-  if (sig === autoSig) return autoMap;
+  const sig = JSON.stringify(picks ?? null) + "|" + order.join(",");
+  const hit = autoCache.get(count);
+  if (hit?.sig === sig) return hit.map;
   const used = new Set(), map = new Map();
   for (const k of Object.keys(picks ?? {})) { const s = pickedSlot(picks[k]); if (s != null) used.add(s % count); }
   let n = 0;
@@ -158,7 +159,7 @@ function autoSlots(picks, count) {
     if (free === count) free = n % count;
     used.add(free); map.set(k, free); n++;
   }
-  autoSig = sig; autoMap = map;
+  autoCache.set(count, { sig, map });
   return map;
 }
 const picksNow = () => shared(COLORS_KEY) ?? shared("tokyo-night.colors");
