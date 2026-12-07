@@ -291,13 +291,8 @@ export default class EmuDock extends View {
     const was = this.size;
     this.size = { w, h };
     const sz = this.sizer;
-    if (sz.total == null) {
-      // A fresh split halves the agent's pane: together they are twice this (and the gap). A dock that was already
-      // there (a restart) keeps the total it measured then.
-      const fresh = Number(H.props()?.at) > 0 && Date.now() - Number(H.props().at) < 60000;
-      sz.total = this.load("total") ?? (fresh ? 2 * w + 8 : null);
-      if (fresh && this.load("total") == null) this.save("total", sz.total);
-    }
+    sz.total ??= this.load("total");
+    this.measureTotal();
     if (sz.asked && was) {
       const moved = w - sz.before;
       if (Math.sign(moved) === Math.sign(sz.asked) && Math.abs(moved) > 1) sz.ratio = Math.abs(moved) / Math.abs(sz.asked);
@@ -305,6 +300,17 @@ export default class EmuDock extends View {
       this.fitStep();
     } else this.refit(cx);
     cx.notify();
+  }
+  // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
+  tabShown() { return !!this.tab && call("focused")?.tab === this.tab; }
+  // The width of the dock and the agent's pane together, once: a fresh split halves the agent's pane, so together
+  // they are twice the dock (and the gap). Measured the first time this window shows the tab with the dock unhidden
+  // and never resized (the split may come while another tab shows); kept, so a restarted dock keeps it.
+  measureTotal() {
+    const sz = this.sizer;
+    if (sz.total != null || sz.moved || this.hidden || !this.size || !this.tabShown()) return;
+    sz.total = 2 * this.size.w + 8;
+    this.save("total", sz.total);
   }
   n() { return Math.max(1, Math.min(3, this.devs.size)); }
   aspectAll() { const d = this.focusDev(); return d ? this.aspect(d) : 2.1; }
@@ -315,7 +321,8 @@ export default class EmuDock extends View {
   }
   // Fit again when what the dock shows changes (devices, rotation, hidden).
   refit() {
-    if (!this.size || this.sizer.total == null && !this.hidden) return;
+    this.measureTotal();
+    if (!this.size || this.sizer.total == null && !this.hidden || !this.tabShown()) return;
     const sig = `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`;
     if (sig === this.sizer.sig) return;
     this.sizer.sig = sig;
@@ -328,6 +335,7 @@ export default class EmuDock extends View {
     const step = resizeStep(this.size.w, this.target(), sz.ratio);
     if (!step) return;
     sz.tries++;
+    sz.moved = true;
     sz.before = this.size.w;
     sz.asked = step.direction === "left" ? step.px : -step.px;
     call("run", "pane.resize", { pane: me.pane, direction: step.direction, px: step.px });
