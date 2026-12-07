@@ -3,13 +3,14 @@
 //  - emu.js: the launcher against a small fake app: one split per agent, two windows racing, a dock already there,
 //    no pane, a dock the person closed, a new lease, a stale claim, a failed label write
 //    a busy window, a layout that is not ready, a pane that never appears, focus with no pane, a throwing split
-//  - fit.js: the dock's widths and the resize steps, when it closes itself, the 40% total after a resize
+//  - fit.js: the dock's widths and the resize steps, when it closes itself, the 40% total after a resize, the frame stack
+//  - annexb.py: scrcpy's packets to Annex-B with a delimiter after each frame; stream.sh in a sandbox
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -397,22 +398,65 @@ const copy = (want, total) => ({ want, sz: Object.assign(newSizer(), { total, ba
   eq("cap", CAP, 0.4);
 }
 
-// ---- flush.py and flush.pl (stream.sh's NG_FLUSH picks one): bytes pass through, one delimiter after a pause ----
+// ---- annexb.py: scrcpy's video socket (here on stdin) to Annex-B, one delimiter right after each frame packet ----
 const AUDB = Buffer.from([0, 0, 0, 1, 9, 0xf0]);
-function runFlush(cmd, args, pause) {
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+// A 12-byte header: flags in the top bits of the u64 (session 63, config 62, key 61), then the payload size.
+const hdr = (flags, pts, size) => { const b = Buffer.alloc(12); b.writeBigUInt64BE((BigInt(flags) << 61n) | BigInt(pts)); b.writeUInt32BE(size, 8); return b; };
+const SESSION = 4, CONFIG = 2, KEY = 1;
+const nal = (type, n, fill) => Buffer.concat([Buffer.from([0, 0, 0, 1, type]), Buffer.alloc(n, fill)]);
+// Writes `chunks` to annexb.py's stdin; a number is a pause (ms) between writes. Resolves with stdout and the exit code.
+function runAnnexb(chunks) {
   return new Promise((res) => {
-    const ch = spawn(cmd, args, { stdio: ["pipe", "pipe", "ignore"] });
+    const ch = spawn("python3", ["-u", `${here}mods/nightglass-emu/annexb.py`, "-"], { stdio: ["pipe", "pipe", "ignore"] });
     const out = [];
     ch.stdout.on("data", (b) => out.push(b));
-    ch.on("close", () => res(Buffer.concat(out)));
-    ch.stdin.write(Buffer.from([1, 2, 3]));
-    setTimeout(() => { ch.stdin.end(Buffer.from([4, 5])); }, pause);
+    ch.on("close", (code) => res({ out: Buffer.concat(out), code }));
+    (async () => {
+      for (const c of chunks) {
+        if (typeof c === "number") await new Promise(r => setTimeout(r, c));
+        else ch.stdin.write(c);
+      }
+      ch.stdin.end();
+    })();
   });
 }
-for (const [name, cmd, args] of [["flush.py", "python3", ["-u", `${here}mods/nightglass-emu/flush.py`]], ["flush.pl", "perl", [`${here}mods/nightglass-emu/flush.pl`]]]) {
-  if (spawnSync(cmd, ["--version"]).error) { console.log("skip", name, "(no", cmd + ")"); continue; }
-  const paused = await runFlush(cmd, args, 250), steady = await runFlush(cmd, args, 0);
-  eq(`${name}: bytes through, one delimiter after the pause`, [[...paused], [...steady]], [[1, 2, 3, ...AUDB, 4, 5], [1, 2, 3, 4, 5]]);
+if (spawnSync("python3", ["--version"]).error) console.log("skip annexb.py (no python3)");
+else {
+  const head = Buffer.concat([Buffer.from([0]), Buffer.alloc(64, 0x41), u32(0x68323634)]);
+  const sps = nal(0x67, 10, 1), idr = nal(0x65, 3000, 2), p1 = nal(0x41, 900, 3), p2 = nal(0x41, 40, 4);
+  const pk = (flags, pts, data) => Buffer.concat([hdr(flags, pts, data.length), data]);
+  const p1pk = pk(0, 2000, p1);
+  // p1's packet arrives in two parts with a 200 ms pause inside its payload (the pause that broke the old flush).
+  const cut = 12 + 300;
+  const { out, code } = await runAnnexb([head, hdr(SESSION, 0, 0).subarray(0, 4), u32(540), u32(1200), pk(CONFIG, 0, sps),
+    pk(KEY, 1000, idr), p1pk.subarray(0, cut), 200, p1pk.subarray(cut), 50, pk(0, 3000, p2)]);
+  const want = Buffer.concat([sps, idr, AUDB, p1, AUDB, p2, AUDB]);
+  eq("annexb.py: payloads intact, one delimiter after each frame (none after config, none for a session), a packet split by a 200 ms pause whole",
+    [code, out.equals(want), out.length, want.length], [0, true, want.length, want.length]);
+  const count = (b) => { let n = 0, i = -1; while ((i = b.indexOf(AUDB, i + 1)) >= 0) n++; return n; };
+  eq("annexb.py: delimiters = frame packets", count(out), 3);
+  // No delimiter before the frame has ended: with the second part of p1 still to come, only idr's delimiter is out.
+  const early = await new Promise((res) => {
+    const ch = spawn("python3", ["-u", `${here}mods/nightglass-emu/annexb.py`, "-"], { stdio: ["pipe", "pipe", "ignore"] });
+    const got = [];
+    ch.stdout.on("data", (b) => got.push(b));
+    ch.stdin.write(Buffer.concat([head, pk(CONFIG, 0, sps), pk(KEY, 1000, idr), p1pk.subarray(0, cut)]));
+    setTimeout(() => { const b = Buffer.concat(got); ch.kill(); res(count(b)); }, 300);
+  });
+  eq("annexb.py: mid-packet pause: no delimiter until the packet has ended", early, 1);
+  eq("annexb.py: another codec: exit 2, nothing out", await runAnnexb([Buffer.concat([Buffer.from([0]), Buffer.alloc(64), u32(0x68323635)])]).then(r => [r.code, r.out.length]), [2, 0]);
+  eq("annexb.py: ends before the codec id (server failed): exit 3", (await runAnnexb([Buffer.from([0])])).code, 3);
+}
+
+// ---- the frame stack (fit.js pushFrame): the last 3 paths, oldest first, the newest drawn on top ----
+{
+  const s = [];
+  pushFrame(s, "a"); pushFrame(s, "b"); pushFrame(s, "b"); pushFrame(s, "c");
+  eq("frames: a repeat is not pushed twice", [...s], ["a", "b", "c"]);
+  pushFrame(s, "d");
+  eq("frames: at most 3, the oldest goes, the newest last (on top)", [STACK, [...s]], [3, ["b", "c", "d"]]);
+  eq("frames: in place", pushFrame(s, "e") === s, true);
 }
 
 // ---- the stream's life (fit.js streamDue) ----
@@ -440,13 +484,13 @@ function sandbox(ffmpeg) {
     if (w) symlinkSync(w, `${bin}/${t}`);
   }
   if (ffmpeg != null) { writeFileSync(`${bin}/ffmpeg`, `#!/bin/sh\n${ffmpeg}\n`); chmodSync(`${bin}/ffmpeg`, 0o755); }
-  writeFileSync(`${bin}/adb`, "#!/bin/sh\nexec sleep 60\n"); chmodSync(`${bin}/adb`, 0o755);
+  writeFileSync(`${bin}/adb`, `#!/bin/sh\necho "$*" >> ${root}/adb.log\nexec sleep 60\n`); chmodSync(`${bin}/adb`, 0o755);
   mkdirSync(`${root}/frames`);
   return { root, bin, frames: `${root}/frames`, dir: `${root}/frames/s-1` };
 }
-const runStream = (sb, ms) => new Promise((res) => {
+const runStream = (sb, ms, env = { NG_SOURCE: "screenrecord" }) => new Promise((res) => {
   const ch = spawn(setsidBin, ["-w", "/bin/sh", `${here}mods/nightglass-emu/stream.sh`, sb.dir, "emulator-1", "-", `${sb.bin}/adb`, "10x10"],
-    { env: { PATH: sb.bin, NG_FLUSH: "cat" }, stdio: "ignore" });
+    { env: { PATH: sb.bin, ...env }, stdio: "ignore" });
   const timer = setTimeout(() => { try { process.kill(ch.pid, "SIGTERM"); } catch { /* gone */ } }, ms);
   ch.on("close", (code) => { clearTimeout(timer); res(code); });
 });
@@ -474,6 +518,17 @@ const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, 
   old(`${sb.dir}/alive`, 60);
   const code = await run;
   eq("stream.sh: alive 15 s old: exits by itself, folder removed", [code, existsSync(sb.dir)], [0, false]);
+}
+{ // scrcpy by default; without scrcpy (or python3) where adb runs, scrcpy.sh exits 42 and screenrecord takes over
+  const sb = sandbox("exec sleep 60");
+  for (const t of ["sh", "base64", "sed"]) {
+    const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim();
+    if (w && !existsSync(`${sb.bin}/${t}`)) symlinkSync(w, `${sb.bin}/${t}`);
+  }
+  const run = runStream(sb, 3000, {});
+  await run;
+  const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
+  eq("stream.sh: no scrcpy where adb runs: screenrecord, as it comes", [log.includes("exec-out screenrecord"), log.includes("app_process")], [true, false]);
 }
 
 // ---- geometry ----

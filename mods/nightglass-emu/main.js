@@ -5,14 +5,14 @@
 //   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
 //   Hidden: a 52 px rail with one live dot per device.
 // Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
-// timer reads `latest` and shows that file. Unique names, because one name never redraws; a hidden folder, because
+// timer reads `latest` and shows that file, over the two before it (they cover the new one's load). Unique names, because one name never redraws; a hidden folder, because
 // any other file saved under mods/ reloads the mod.
 import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -163,7 +163,7 @@ export default class EmuDock extends View {
     const cfg = SLOTS[lease.slot];
     this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
-      streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, ticks: [], reading: false, infoBusy: false });
+      streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
     this.order.push(lease.slot);
   }
   dropDev(slot) {
@@ -232,6 +232,7 @@ export default class EmuDock extends View {
     d.hb = null;
     d.err = null;
     d.frame = null;
+    d.stack.length = 0;
     d.ticks = [];
     H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
@@ -267,6 +268,7 @@ export default class EmuDock extends View {
         if (err && d.streaming) { d.err = err; d.errAt = Date.now(); d.frame = null; d.streaming = false; cx.notify(); return; }
         if (n && n !== d.frame) {
           d.frame = n;
+          pushFrame(d.stack, `${M}/.frames/${d.key}/f-${n}.jpg`);
           d.progressAt = Date.now();
           const now = Date.now();
           d.ticks.push(now);
@@ -474,8 +476,9 @@ export default class EmuDock extends View {
         .child(div().w(Math.round(w * 0.5)).h(Math.max(3, Math.round(w / 20 * 0.3))).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.tint))));
     }
-    let scr = div().id(`emu-scr-${d.slot}`).size_full().rounded(r).overflow_hidden().bg("#101318")
-      .child(image(`${M}/.frames/${d.key}/f-${d.frame}.jpg`).size_full().rounded(r));
+    // The last few frames stacked, newest on top: each keeps showing until the one above it has loaded (fit.js pushFrame).
+    let scr = div().id(`emu-scr-${d.slot}`).relative().size_full().rounded(r).overflow_hidden().bg("#101318")
+      .children(d.stack.map(p => div().absolute().top(0).left(0).size_full().child(image(p).size_full().rounded(r))));
     if (input && this.mode === "control") {
       scr = scr.cursor_pointer()
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(d, e); })

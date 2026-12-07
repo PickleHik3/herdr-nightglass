@@ -138,3 +138,15 @@ export function streamDue(d, now) {
 
 // A stream is started only here (pollInfo, rotation, the 1 s watch), so an error's 60 s back-off always holds.
 export const startDue = (d, now, idle) => !idle && streamDue(d, now) === "start";
+
+// The frames on screen, oldest first, drawn stacked in one box with the newest on top. A new path's image loads
+// asynchronously and draws nothing until it has (gpui-kit documents no way to keep the old one meanwhile), so the
+// frames before it stay underneath: no dark flash between frames. In place, no allocation.
+export const STACK = 3;
+export function pushFrame(stack, path, max = STACK) {
+  if (stack[stack.length - 1] !== path) {
+    stack.push(path);
+    while (stack.length > max) stack.shift();
+  }
+  return stack;
+}
