@@ -4,7 +4,7 @@ Two dark glass layouts for [Herdr](https://herdr.dev): one for the desk, one for
 
 ![Nightglass: the desktop board and the phone inbox](docs/infographic.png)
 
-- **Desktop:** everything in the sidebar (no title bar): the collapse button, search, the Board button, a row for what needs you on any machine, every machine and agent with a "+" for a new tab per space and a right-click tab menu, Files, Changes, settings and the window buttons in the bottom dock; and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
+- **Desktop:** a slim title row over the terminals (the focused pane's title and, where the app draws none, the window buttons; drag it to move the window) and a sidebar with search, a row for what needs you on any machine, the Board button (next to the agent counts), every machine and agent with a "+" for a new tab per space and a right-click tab menu, and a bottom dock with the collapse button and Settings at its left and Files and Changes at its right; and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
 - **Phone:** an inbox of the agents that need you; answer a permission prompt with one tap or open the terminal at full height.
 - **One colour per machine:** a machine's glyph and colour mark it on tiles, rows, cards and the window tint.
 - **Nine themes:** Night, the glass look, and eight built from terminal palettes (Storm, Moon, Frost, Frappé, Forest, Dune, Ash and the light Dawn). Pick one in a machine's colour popup; each keeps the machine tint.

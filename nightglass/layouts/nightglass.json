@@ -111,6 +111,20 @@
           "resizable": false,
           "children": [
             {
+              "id": "titlebar",
+              "type": "block",
+              "size": {
+                "px": 36
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "nightglass",
+                "props": {
+                  "role": "titlebar"
+                }
+              }
+            },
+            {
               "id": "work-body",
               "type": "row",
               "gap": 8,
