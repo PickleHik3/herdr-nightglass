@@ -8,7 +8,7 @@ import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
 import { usageParts, syncPanels, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
-import { attention, summary, EMPTY_KEY } from "./strip.js";
+import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 
 const MOD = "nightglass";
@@ -239,16 +239,20 @@ function metaText(view, m) {
 function sectionTitle(view, snap, m) {
   const mono = (s, c) => div().flex_none().font_family(MONO).text_size(11).text_color(c ?? C.muted).child(s);
   const n = m.count;
+  // Board never clips: the name shrinks and truncates first, then the meta text goes (under 200 px), then the idle
+  // count (under 180 px). The counts and the Board button are flex_none.
+  const w = (view.width ?? nodePx("sidebar") ?? 264) / zoom();
+  const tight = w < 200, tiny = w < 180;
   return h_flex().w_full().h(24).flex_none().gap(8).px(4).items_center()
-    .child(div().flex_none().max_w(140).truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
-    .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.muted).child(metaText(view, m)))
+    .child(div().flex_shrink(1).min_w(0).max_w(140).whitespace_nowrap().truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
+    .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.muted).child(tight ? "" : metaText(view, m)))
     .when(m.offline, el => el.child(mono("offline", C.amber)))
     .when(!m.offline && !m.total, el => el.child(mono("no terminals")))
     .when(!m.offline && m.total > 0, el => el.child(h_flex().flex_none().gap(4).items_center()
       .when(n.waiting > 0, e => e.child(mono(String(n.waiting), C.red)).child(mono("·")))
-      .child(mono(String(n.working), C.green)).child(mono("·"))
-      .when(n.done > 0, e => e.child(mono(String(n.done), C.teal ?? C.green)).child(mono("·")))
-      .child(mono(String(n.idle)))
+      .child(mono(String(n.working), C.green)).when(!tiny || n.done > 0, e => e.child(mono("·")))
+      .when(n.done > 0, e => e.child(mono(String(n.done), C.teal ?? C.green)).when(!tiny, e2 => e2.child(mono("·"))))
+      .when(!tiny, e => e.child(mono(String(n.idle))))
       .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.done ? `${n.done} done · ` : ""}${n.idle} idle`)))
     // The Board button sits right after the counts (the All view has it in the attention row).
     .when(boardEnabled(), el => el.child(boardBtn(snap, 26, 22)));
@@ -451,8 +455,11 @@ function brand(view, snap) {
   return h_flex().id("tn-brand").w_full().h(28).flex_none().gap(4).items_center()
     .child(h_flex().size(22).flex_none().ml(2).rounded(6).bg(C.accent).justify_center().items_center().child(ico("logo", 14, C.onAccent)))
     .child(div().flex_1().min_w(0).pl(6).text_size(14).font_semibold().text_color(C.fg).truncate().child("herdr"))
-    .child(newBtn(view, snap, 28, 28));
+    .child(newBtn(view, snap, 28, 28))
+    // A layout without the title row (an older saved one with these mods): the window buttons stay here.
+    .when(!hasTitlebar() && !!window()?.buttons, el => el.child(div().w(1).h(16).flex_none().mx(2).bg(C.rim)).children(windowButtons(22)));
 }
+const hasTitlebar = () => !!findNode(layout(), "titlebar");
 
 const sampleTerm = (snap) => snap.rows.map(r => r.short).filter(Boolean)
   .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
@@ -517,7 +524,7 @@ function attentionRow(view, snap, withBoard) {
     .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child(r.title))
     .child(div().flex_none().px(6).py(1).rounded(5).bg(waiting ? C.red : machineColor(r.machine)).font_family(MONO).text_size(10.5)
       .font_medium().text_color(C.ink).child(r.short))
-    .when(more > 0, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)))
+    .when(more > 0 && wide, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)))
     .when(!!board, el => el.child(board));
 }
 
@@ -566,6 +573,7 @@ function rail(base, view, snap) {
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
     // the middle scrolls (short windows); Files / Changes / Settings and the toggle below stay
     .child(noDrag(v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
+      .when(!hasTitlebar() && !!window()?.buttons, el => el.child(v_flex().flex_none().gap(2).items_center().children(windowButtons(22))))
       .child(h_flex().size(28).flex_none().rounded(8).bg(C.accent).justify_center().items_center().child(ico("logo", 16, C.onAccent)))
       .child(newBtn(view, snap, 36, 32))
       .child(btn("tn-search", `${searchHint(snap)}${bindingOf("app.palette") ? ` (${bindingOf("app.palette")})` : ""}`, () => run("app.palette"), ico("search", 14, C.muted)))
