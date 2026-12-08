@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
-import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode } from "./lib.js";
+import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop } from "./lib.js";
 import { USAGE_MACHINE, parseUsageJson } from "./data.js";
 
 export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
@@ -146,7 +146,7 @@ export function usageParts(view) {
   const RING = 22, GAP = 6;
   const fit = groups.every(g => g.rows.length === 1) ? [] : groups.filter(g => g.rows.length === 1);
   const ringOf = (r) => { const [wc, hc] = ringColors(r); return ring(RING, r.week, r.five, wc, hc); };
-  const head = h_flex().id("tn-usage-head").w_full().h(34).flex_none().gap(GAP).items_center().cursor_pointer().on_click(toggle)
+  const head = h_flex().id("tn-usage-head").w_full().h(34).flex_none().gap(GAP).items_center().cursor_pointer().on_mouse_down("left", stop).on_click(toggle)
     .opacity(u.stale ? 0.6 : 1)
     .tooltip(openState ? "" : `Claude usage · ${rows.length} account${rows.length === 1 ? "" : "s"} · ai-usage-tui on ${um}`)
     .children(groups.map(g => h_flex().h(34).px(8).gap(8).items_center().rounded(10).bg(C.well).overflow_hidden()
@@ -189,6 +189,6 @@ export function usageParts(view) {
       .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(u.stale ? `stale · ${age}` : age)))
     .children(rows.map(row))
     .child(h_flex().id("tn-usage-fold").w_full().h(14).flex_none().justify_center().items_center().rounded(7).cursor_pointer()
-      .tooltip("Collapse").hover(s => s.bg(C.raised)).on_click(toggle).child(ico("chevron-down", 12, C.muted)));
+      .tooltip("Collapse").hover(s => s.bg(C.raised)).on_mouse_down("left", stop).on_click(toggle).child(ico("chevron-down", 12, C.muted)));
   return { head, panel };
 }
