@@ -459,7 +459,7 @@ function brand(view, snap) {
     // A layout without the title row (an older saved one with these mods): the window buttons stay here.
     .when(!hasTitlebar() && !!window()?.buttons, el => el.child(div().w(1).h(16).flex_none().mx(2).bg(C.rim)).children(windowButtons(22)));
 }
-const hasTitlebar = () => !!findNode(layout(), "titlebar");
+const hasTitlebar = () => { const n = findNode(layout(), "titlebar"); return !!n && !n.hidden; };
 
 const sampleTerm = (snap) => snap.rows.map(r => r.short).filter(Boolean)
   .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
