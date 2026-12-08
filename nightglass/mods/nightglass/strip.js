@@ -2,9 +2,8 @@
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window } from "herdr";
-import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
-import { boardShown } from "./board.js";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout } from "herdr";
+import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
 import { hdwColor } from "./hdw.js";
 
@@ -90,7 +89,7 @@ export function renderPane() {
 
 // Window buttons: minimise, maximise, close (only where the app draws none: window().buttons). Each stops its left
 // press, so pressing one never drags the window. (Not in lib.js: that file is a byte-identical copy in the phone mods.)
-const windowButtons = (size) => [
+export const windowButtons = (size) => [
   ["tn-win-min", "win-min", () => run("window.minimize"), false],
   ["tn-win-max", "win-max", () => run("window.maximize"), false],
   ["tn-win-close", "win-close", () => run("window.close"), true],
@@ -102,11 +101,11 @@ const windowButtons = (size) => [
 // A slim row over the work column (layout block "titlebar", window_drag): a press nothing takes drags the window, the
 // buttons stop it. It says "Board" while the board shows and nothing in the empty view.
 export function renderTitlebar() {
-  const empty = shared(EMPTY_KEY) != null;
-  const board = boardShown();
+  // What the main stack shows decides: the terminals (main), the Board, or the empty view.
+  const shown = findNode(layout(), "main-stack")?.active ?? "main";
   let title = "", icon = null, color = C.muted;
-  if (board) title = "Board";
-  else if (!empty) {
+  if (shown === "board") title = "Board";
+  else if (shown === "main") {
     const id = focused()?.pane;
     const p = id ? panes().find(x => x.pane === id) : null;
     title = paneTitle(p);
