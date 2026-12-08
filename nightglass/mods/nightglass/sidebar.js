@@ -148,7 +148,7 @@ function rowEl(view, r, compact, onPick) {
     .when(r.focused, el => el.shadow_md())
     .hover(s => s.bg(r.focused ? mc : waiting ? alpha(C.red, 0.28) : C.raised))
     .on_hover((hv, cx) => { if (hv) view.hover = r.address; else if (view.hover === r.address) view.hover = null; cx.notify(); })
-    .on_click((_e, cx) => { cx.stop_propagation(); onPick?.(); focusRow(r); })
+    .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); onPick?.(); focusRow(r); })
     // Right-click opens Herdr's tab menu (Rename, Close, ...) for the row's tab, as the title bar's tabs did.
     .on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
@@ -214,7 +214,7 @@ function modTabRow(view, sp, t, onPick) {
   return h_flex().id(`tn-tab-${t.id}`).w_full().min_w(0).h(30).flex_none().px(8).gap(8).items_center().rounded(6)
     .bg(on ? C.raisedHi : CLEAR).cursor_pointer().text_size(12).text_color(on ? C.fg : C.muted)
     .hover(s => s.bg(on ? C.raisedHi : C.raised))
-    .on_click((_e, cx) => {
+    .on_mouse_down("left", stop).on_click((_e, cx) => {
       cx.stop_propagation(); onPick?.();
       if (!sp.active) run("space.select", { id: sp.id });
       run("tab.select", { id: t.id });
@@ -261,7 +261,7 @@ function sectionTitle(view, snap, m) {
 const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none().px(12).gap(8).items_center().rounded(9)
   .text_size(12).text_color(C.muted).cursor_pointer()
   .hover(s => s.bg(C.raised))
-  .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: mArg(m.key) }); })
+  .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: mArg(m.key) }); })
   .child(ico("folder", 13, C.muted)).child(div().truncate().child(label));
 
 // The "All" view: one card per machine, tinted in its color, with its capsules inside.
@@ -278,7 +278,7 @@ function allGroups(view, snap, compact, onHead, onPick) {
     return v_flex().id(`tn-all-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
       .bg(alpha(color, 0.09)).border(1).border_color(alpha(color, 0.36)).opacity(m.offline ? 0.62 : 1)
       .child(h_flex().id(`tn-all-h-${m.key}`).w_full().h(26).flex_none().gap(8).px(6).items_center().rounded(8)
-        .when(!!onHead, el => el.cursor_pointer().hover(s => s.bg(alpha(color, 0.14))).on_click((_e, cx) => onHead(m, cx)))
+        .when(!!onHead, el => el.cursor_pointer().hover(s => s.bg(alpha(color, 0.14))).on_mouse_down("left", stop).on_click((_e, cx) => onHead(m, cx)))
         .on_mouse_down("right", pickColor(m))
         .child(machineIcon(m, 13, color))
         // The name keeps its width; a long summary is what gets cut.
@@ -333,7 +333,7 @@ const hairline = () => div().w_full().h(1).flex_none().bg(C.rim);
 // shrinks and scrolls, so the two never touch.
 const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
 function dock(view, usage, stats) {
-  return noDrag(floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10)))
+  return (floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10)))
     .when(!!usage?.panel, el => el.child(usage.panel).child(hairline()))
     .when(!!usage, el => el.child(usage.head))
     .when(!!stats, el => el.child(stats))
@@ -356,7 +356,7 @@ function tile(view, m, open) {
     .when(sel, el => el.shadow_md())
     .opacity(m.offline ? 0.62 : 1).cursor_pointer().tooltip(`${m.name} · ${m.summary}`)
     .hover(s => s.bg(C.raisedHi))
-    .on_click((_e, cx) => { view.goMachine(m.key); view.pollStats(cx, true); cx.notify(); })
+    .on_mouse_down("left", stop).on_click((_e, cx) => { view.goMachine(m.key); view.pollStats(cx, true); cx.notify(); })
     .on_mouse_down("right", pickColor(m))
     .child(machineGlyph(m.key, 26))
     .child(div().max_w_full().truncate().text_size(11).when(sel, el => el.font_semibold()).text_color(sel ? C.fg : C.muted).child(m.name))
@@ -374,7 +374,7 @@ function allTile(view, snap, open) {
     .when(sel, el => el.shadow_md())
     .cursor_pointer().tooltip("All machines")
     .hover(s => s.bg(C.raisedHi))
-    .on_click((_e, cx) => { view.setOpen(ALL); view.pollStats(cx, true); cx.notify(); })
+    .on_mouse_down("left", stop).on_click((_e, cx) => { view.setOpen(ALL); view.pollStats(cx, true); cx.notify(); })
     .child(sheep(26))
     .child(div().max_w_full().truncate().text_size(11).when(sel, el => el.font_semibold()).text_color(sel ? C.fg : C.muted).child("All"))
     .when(!!l, el => el.child(light({ light: l }, 6, 6)));
@@ -441,10 +441,9 @@ const settingsRow = () => h_flex().id("tn-dockrow").w_full().h(28).flex_none().g
   .child(toggleBtn(true)).child(settingsBtn())
   .child(div().flex_1().min_w(0).h(1))
   .children(panelBtns(28, 28));
-// A press that no control takes drags the window (the layout's window_drag on the sidebar block); everything below the
-// brand row stops it, so pressing a row, tile, capsule or button never moves the window. (The window buttons are the
-// title row's, strip.js renderTitlebar.)
-const noDrag = (el) => el.on_mouse_down("left", stop);
+// A press that no control takes drags the window (the layout's window_drag on the sidebar block): any empty part of the
+// sidebar, as the title row. Every control stops its own left press (`.on_mouse_down("left", stop)`), so pressing a row,
+// tile, capsule or button never moves the window. (The window buttons are the title row's, strip.js renderTitlebar.)
 // macOS draws its own traffic lights at the layout's traffic_lights; the first row starts below them.
 const macInset = () => window()?.platform === "macos" ? 18 : 0;
 const zoom = () => Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
@@ -519,7 +518,7 @@ function attentionRow(view, snap, withBoard) {
   return base.pl(10).pr(6).bg(alpha(tint, waiting ? 0.16 : 0.12)).border(1).border_color(alpha(tint, waiting ? 0.45 : 0.35))
     .cursor_pointer().hover(s => s.bg(alpha(tint, waiting ? 0.24 : 0.18)).border_color(alpha(tint, waiting ? 0.6 : 0.5)))
     .tooltip(attentionTip(snap, att))
-    .on_click(() => goAgent(r))
+    .on_mouse_down("left", stop).on_click(() => goAgent(r))
     .child(waiting ? mark("waiting") : ico("check", 14, C.green))
     .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child(r.title))
     .child(div().flex_none().px(6).py(1).rounded(5).bg(waiting ? C.red : machineColor(r.machine)).font_family(MONO).text_size(10.5)
@@ -545,7 +544,7 @@ function full(base, view, snap, open, w) {
       .child(brand(view, snap))
       // The whole body (search, attention, tiles, capsules) scrolls as one, so a short window never squeezes the
       // capsule list to nothing and every machine, space and row stays reachable.
-      .child(noDrag(v_flex().id("tn-body").w_full().flex_1().min_h(0).gap(12).overflow_y_scrollbar())
+      .child((v_flex().id("tn-body").w_full().flex_1().min_h(0).gap(12).overflow_y_scrollbar())
       .child(v_flex().w_full().flex_none().gap(6).child(searchRow(view, snap)).child(attentionRow(view, snap, !m)))
       .child(v_flex().w_full().flex_none().gap(4).children(tileRows))
       .when(snap.offline.length > 0 && shared(OFFLINE_KEY) !== offlineKey(snap), el => el.child(offlineNote(view, snap)))
@@ -572,7 +571,7 @@ function rail(base, view, snap) {
   const board = boardShown();
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
     // the middle scrolls (short windows); Files / Changes / Settings and the toggle below stay
-    .child(noDrag(v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
+    .child((v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
       .when(!hasTitlebar() && !!window()?.buttons, el => el.child(v_flex().flex_none().gap(2).items_center().children(windowButtons(22))))
       .child(h_flex().size(28).flex_none().rounded(8).bg(C.accent).justify_center().items_center().child(ico("logo", 16, C.onAccent)))
       .child(newBtn(view, snap, 36, 32))
@@ -580,7 +579,7 @@ function rail(base, view, snap) {
       .when(boardEnabled(), el => el.child(h_flex().id("tn-board-pill").w(36).h(32).flex_none().relative().justify_center().items_center().rounded(9)
         .bg(board ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(board ? C.raisedHi : C.raised))
         .tooltip(board ? "Back to the terminals" : "Every agent on one board")
-        .on_click((_e, cx) => { if (board) showTerminals(); else showBoard(); cx.notify(); })
+        .on_mouse_down("left", stop).on_click((_e, cx) => { if (board) showTerminals(); else showBoard(); cx.notify(); })
         .child(ico("board", 14, board ? C.fg : C.muted))
         .when(waitingCount(snap) > 0, e => e.child(div().absolute().top(1).right(1).px(4).rounded(5).bg(C.red).font_family(MONO).text_size(9.5)
           .font_medium().text_color(C.ink).child(String(waitingCount(snap)))))))
@@ -604,7 +603,7 @@ function rail(base, view, snap) {
           .child(machineIcon(m, 16, machineColor(m.key)))
           .when(!!m.light, el => el.child(light(m, 4, 4))))))
     )
-    .child(noDrag(v_flex().w_full().flex_none().items_center().gap(4))
+    .child((v_flex().w_full().flex_none().items_center().gap(4))
       .children(panelBtns(36, 32, true))
       .child(btn("tn-settings", bindingOf("app.settings") ? `Settings (${bindingOf("app.settings")})` : "Settings", () => run("app.settings"), ico("settings", 15, C.muted)))
       // the toggle is last, in a row with the full sidebar's 10 px padding: it sits where it does in the dock
