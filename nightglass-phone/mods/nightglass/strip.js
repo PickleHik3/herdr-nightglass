@@ -1,9 +1,10 @@
-// nightglass: the pane header, the empty view (a machine
+// nightglass: the pane header, the title row over the work column, the empty view (a machine
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals } from "herdr";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor } from "./lib.js";
+import { boardShown } from "./board.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
 import { hdwColor } from "./hdw.js";
 
@@ -20,6 +21,17 @@ export function summary(snap) {
   return `${w} working · ${i} idle`;
 }
 
+// A pane's title, as the pane header and the title row say it: a mod pane its name, else title, else mod; a terminal
+// its name (pane.rename, herdr-app 0.1.17; null or absent otherwise), else its folder, else title, else program,
+// else its address.
+export function paneTitle(p) {
+  if (!p) return "";
+  const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
+  if (!p.terminal) return named || p.title || p.mod || "Mod";
+  const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
+  return named || folder || p.title || p.program?.name || short(p.terminal);
+}
+
 // ---- pane header ----
 export function renderPane() {
   const id = props()?.pane;
@@ -28,7 +40,7 @@ export function renderPane() {
     .bg(C.glassSolid).border_b(1).border_color(C.rim);
   if (!p) return root;
   if (!p.terminal) {
-    return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child((typeof p.name === "string" && p.name.trim()) || p.title || p.mod || "Mod"));
+    return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(paneTitle(p)));
   }
   const addr = short(p.terminal);
   // The pane's machine, through the snapshot row of its terminal (local when unknown).
@@ -36,9 +48,6 @@ export function renderPane() {
   const mc = machineColor(mk);
   const hc = hdwColor(p, terminals()); // account colour of an hdw worker (hdw.js): chip and header rule; null leaves the pane as it was
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
-  // A name given with pane.rename (herdr-app 0.1.17; null or absent otherwise) replaces the folder text.
-  const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
-  const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
   return root
     .when(!!hc, el => el.bg(mix(hc, C.glassSolid, 0.14)).border_b(2).border_color(hc))
     // The id tag leads (Nightglass redesign); a click copies it.
@@ -52,7 +61,7 @@ export function renderPane() {
       })
       .child(div().child(addr)).child(ico("copy", 11, C.ink)))
     .child(mark(kind))
-    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(named || folder || p.title || p.program?.name || addr))
+    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(C.fg).child(paneTitle(p)))
     .when(!!p.branch, el => el.child(h_flex().flex_none().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
       .child(ico("branch", 11, C.muted)).child(div().whitespace_nowrap().child(p.branch))))
     .child(div().flex_1().min_w(0).h(1))
@@ -77,6 +86,42 @@ export function renderPane() {
       .on_click(() => openOverlay({ mod: "menu", kind: "popup", width: 220, height: 300, at: getPressed(),
         props: { tab: "pane", target: { pane: p.pane, terminal: p.terminal } } }))
       .child(ico("dots", 14, C.muted)));
+}
+
+// Window buttons: minimise, maximise, close (only where the app draws none: window().buttons). Each stops its left
+// press, so pressing one never drags the window. (Not in lib.js: that file is a byte-identical copy in the phone mods.)
+const windowButtons = (size) => [
+  ["tn-win-min", "win-min", () => run("window.minimize"), false],
+  ["tn-win-max", "win-max", () => run("window.maximize"), false],
+  ["tn-win-close", "win-close", () => run("window.close"), true],
+].map(([id, icon, action, danger]) => h_flex().id(id).w(size).h(size).flex_none().justify_center().items_center().rounded(8)
+  .cursor_pointer().hover(s => s.bg(danger ? C.red : C.raised))
+  .on_mouse_down("left", stop).on_click(action).child(ico(icon, 12, C.muted)));
+
+// ---- the title row: the focused pane's title at the left, the window buttons at the right ----
+// A slim row over the work column (layout block "titlebar", window_drag): a press nothing takes drags the window, the
+// buttons stop it. It says "Board" while the board shows and nothing in the empty view.
+export function renderTitlebar() {
+  const empty = shared(EMPTY_KEY) != null;
+  const board = boardShown();
+  let title = "", icon = null, color = C.muted;
+  if (board) title = "Board";
+  else if (!empty) {
+    const id = focused()?.pane;
+    const p = id ? panes().find(x => x.pane === id) : null;
+    title = paneTitle(p);
+    if (p?.terminal) {
+      const mk = snapshot().rows.find(r => r.address === p.terminal)?.machine ?? LOCAL;
+      icon = mk === LOCAL ? "monitor" : "server";
+      color = machineColor(mk);
+    }
+  }
+  return h_flex().id("tn-titlebar").size_full().pl(14).pr(6).gap(8).items_center().rounded(12).overflow_hidden()
+    .bg(C.glass).border(1).border_color(C.rim)
+    .when(!!icon, el => el.child(ico(icon, 12, color)))
+    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.muted).child(title))
+    .child(div().flex_1().min_w(0).h(1))
+    .when(!!window()?.buttons, el => el.children(windowButtons(26)));
 }
 
 // ---- empty view: a machine with no spaces, shown in the main stack instead of the terminals ----

@@ -236,10 +236,10 @@ function metaText(view, m) {
 }
 // The selected machine's heading under the tiles: name, connection · uptime, and the counts at the right
 // (waiting red and done teal only when there are any).
-function sectionTitle(view, m) {
+function sectionTitle(view, snap, m) {
   const mono = (s, c) => div().flex_none().font_family(MONO).text_size(11).text_color(c ?? C.muted).child(s);
   const n = m.count;
-  return h_flex().w_full().h(20).flex_none().gap(8).px(4).items_center()
+  return h_flex().w_full().h(24).flex_none().gap(8).px(4).items_center()
     .child(div().flex_none().max_w(140).truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
     .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.muted).child(metaText(view, m)))
     .when(m.offline, el => el.child(mono("offline", C.amber)))
@@ -249,7 +249,9 @@ function sectionTitle(view, m) {
       .child(mono(String(n.working), C.green)).child(mono("·"))
       .when(n.done > 0, e => e.child(mono(String(n.done), C.teal ?? C.green)).child(mono("·")))
       .child(mono(String(n.idle)))
-      .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.done ? `${n.done} done · ` : ""}${n.idle} idle`)));
+      .tooltip(`${n.waiting ? `${n.waiting} waiting · ` : ""}${n.working} working · ${n.done ? `${n.done} done · ` : ""}${n.idle} idle`)))
+    // The Board button sits right after the counts (the All view has it in the attention row).
+    .when(boardEnabled(), el => el.child(boardBtn(snap, 26, 22)));
 }
 
 const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none().px(12).gap(8).items_center().rounded(9)
@@ -332,7 +334,7 @@ function dock(view, usage, stats) {
     .when(!!usage, el => el.child(usage.head))
     .when(!!stats, el => el.child(stats))
     .when(!!usage || !!stats, el => el.child(hairline()))
-    .child(settingsRow(view));
+    .child(settingsRow());
 }
 
 // Disk: a used bar like cpu/ram, and what's free as the text (df's Available, so the two agree).
@@ -397,9 +399,9 @@ function offlineNote(view, snap) {
       .child(ico("win-close", 9, C.muted)));
 }
 
-// ---- the top of the sidebar: what the title bar used to hold ----
-// The toggle is the first item at the sidebar's top-left corner in both states, same size and same place (the rail
-// gives its row the box's 10 px padding), so a second click without moving the pointer undoes the first.
+// ---- the sidebar's chrome: the toggle and Settings at the bottom, the Board button by the counts ----
+// The toggle is the last item at the sidebar's bottom-left corner in both states, same size and same place (the rail
+// gives its row the box's 10 px padding, as the dock has), so a second click without moving the pointer undoes the first.
 const toggleBtn = (isFull) => iconBtn("tn-toggle", "panel", 14, C.muted, CLEAR, isFull ? "Collapse sidebar" : "Expand sidebar", 28, 28,
   () => run("layout.resize", { id: "sidebar", px: isFull ? 56 : 264 }));
 const newBtn = (view, snap, w, h) => iconBtn("tn-new", "plus", 14, C.accent, C.raised, "New", w, h, () => openNewMenu(snap, view.lastSpaces()));
@@ -425,46 +427,31 @@ function panelBtns(w, h, compact) {
   };
   return [btn("files", "Files", "file"), btn("changes", "Changes", "changes", changes > 0 ? `+${changes}` : "")];
 }
-// One row: Settings (its key hint goes first when the row is tight, then its word), then Files and Changes.
-const settingsRow = (view) => {
-  const w = (view.width ?? nodePx("sidebar") ?? 264) / zoom();
-  const key = w >= 220 ? bindingOf("app.settings") : null;
-  return h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(2).items_center()
-    .child(h_flex().id("tn-settings").flex_1().min_w(0).h(28).px(8).gap(8).items_center().rounded(9).overflow_hidden()
-      .text_size(12).text_color(C.muted).cursor_pointer().hover(s => s.bg(C.raised)).tooltip("Settings")
-      .on_mouse_down("left", stop).on_click(() => run("app.settings"))
-      .child(ico("settings", 14, C.muted))
-      .when(w >= 200, el => el.child(div().flex_1().min_w(0).truncate().child("Settings")))
-      .when(!!key, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key))))
-    .children(panelBtns(28, 28));
+// The settings icon button (its key in the tooltip), beside the toggle.
+const settingsBtn = () => {
+  const key = bindingOf("app.settings");
+  return iconBtn("tn-settings", "settings", 14, C.muted, CLEAR, key ? `Settings (${key})` : "Settings", 28, 28, () => run("app.settings"));
 };
-// Window buttons (only where the app draws none: window().buttons).
-const windowButtons = (size, vertical) => [
-  ["tn-win-min", "win-min", () => run("window.minimize"), false],
-  ["tn-win-max", "win-max", () => run("window.maximize"), false],
-  ["tn-win-close", "win-close", () => run("window.close"), true],
-].map(([id, icon, action, danger]) => h_flex().id(id).w(size).h(size).flex_none().justify_center().items_center().rounded(8)
-  .cursor_pointer().hover(s => s.bg(danger ? C.red : C.raised))
-  .on_mouse_down("left", stop).on_click(action).child(ico(icon, 12, C.muted)));
+// The dock's last row, the very bottom of the sidebar: the toggle and Settings, then Files and Changes at the right.
+const settingsRow = () => h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(2).items_center()
+  .child(toggleBtn(true)).child(settingsBtn())
+  .child(div().flex_1().min_w(0).h(1))
+  .children(panelBtns(28, 28));
 // A press that no control takes drags the window (the layout's window_drag on the sidebar block); everything below the
-// brand row stops it, so pressing a row, tile, capsule or button never moves the window.
+// brand row stops it, so pressing a row, tile, capsule or button never moves the window. (The window buttons are the
+// title row's, strip.js renderTitlebar.)
 const noDrag = (el) => el.on_mouse_down("left", stop);
 // macOS draws its own traffic lights at the layout's traffic_lights; the first row starts below them.
 const macInset = () => window()?.platform === "macos" ? 18 : 0;
 const zoom = () => Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
 
+// The brand row: logo, "herdr", "+". It drags the window (the sidebar block's window_drag); the toggle and the window
+// buttons are elsewhere (the dock's last row, the title row).
 function brand(view, snap) {
-  const win = !!window()?.buttons;
-  // With window buttons a short row drops the logo and "herdr" (and its buttons shrink) rather than overlap.
-  const tight = win && (view.width ?? nodePx("sidebar") ?? 264) / zoom() < 220;
-  return h_flex().id("tn-brand").w_full().h(28).flex_none().gap(tight ? 2 : 4).items_center().when(tight, el => el.justify_between())
-    .child(toggleBtn(true))
-    .when(!tight, el => el
-      .child(h_flex().size(22).flex_none().ml(2).rounded(6).bg(C.accent).justify_center().items_center().child(ico("logo", 14, C.onAccent)))
-      .child(div().flex_1().min_w(0).pl(6).text_size(14).font_semibold().text_color(C.fg).truncate().child("herdr")))
-    .child(newBtn(view, snap, 28, 28))
-    .when(win && !tight, el => el.child(div().w(1).h(16).flex_none().mx(4).bg(C.rim)))
-    .when(win, el => el.children(windowButtons(tight ? 22 : 28)));
+  return h_flex().id("tn-brand").w_full().h(28).flex_none().gap(4).items_center()
+    .child(h_flex().size(22).flex_none().ml(2).rounded(6).bg(C.accent).justify_center().items_center().child(ico("logo", 14, C.onAccent)))
+    .child(div().flex_1().min_w(0).pl(6).text_size(14).font_semibold().text_color(C.fg).truncate().child("herdr"))
+    .child(newBtn(view, snap, 28, 28));
 }
 
 const sampleTerm = (snap) => snap.rows.map(r => r.short).filter(Boolean)
@@ -475,11 +462,11 @@ const waitingCount = (snap) => snap.rows.filter(r => r.agent && r.kind === "wait
 function boardBtn(snap, w, h) {
   const on = boardShown(), n = waitingCount(snap);
   // With a count it grows to fit it (min_w keeps the icon-only size): the badge never spills out of the button.
-  return h_flex().id("tn-board-pill").min_w(w).when(n > 0, el => el.px(7)).when(!n, el => el.w(w)).h(h).flex_none().gap(5).justify_center().items_center().rounded(h === 30 ? 15 : 9)
+  return h_flex().id("tn-board-pill").min_w(w).when(n > 0, el => el.px(7)).when(!n, el => el.w(w)).h(h).flex_none().gap(5).justify_center().items_center().rounded(h >= 30 ? 15 : h >= 26 ? 9 : 7)
     .bg(on ? C.raised : CLEAR).when(on, el => el.shadow_md())
     .cursor_pointer().hover(s => s.bg(on ? C.raisedHi : C.raised)).tooltip(on ? "Back to the terminals" : "Every agent on one board")
     .on_mouse_down("left", stop)
-    .on_click((_e, cx) => { if (on) showTerminals(); else showBoard(); cx.notify(); })
+    .on_click((_e, cx) => { cx.stop_propagation(); if (on) showTerminals(); else showBoard(); cx.notify(); })
     .child(ico("board", 13, on ? C.fg : C.muted))
     .when(n > 0, el => el.child(div().px(5).rounded(5).bg(C.red).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(String(n))));
 }
@@ -494,8 +481,7 @@ function searchRow(view, snap) {
       .on_mouse_down("left", stop).on_click(() => run("app.palette"))
       .child(ico("search", 13, C.muted))
       .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().child("Search"))
-      .when(!!key && wide, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key))))
-    .when(boardEnabled(), el => el.child(boardBtn(snap, 30, 30)));
+      .when(!!key && wide, el => el.child(div().flex_none().px(6).py(2).rounded(6).bg(C.raised).font_family(MONO).text_size(10.5).text_color(C.muted).child(key))));
 }
 
 // What needs you, on any machine (the tiles and spaces below show only the open one). Calm: nothing does, with the
@@ -508,15 +494,17 @@ function attentionTip(snap, att) {
     more > 0 ? `${more} more need${more === 1 ? "s" : ""} you` : ""].filter(Boolean).join("\n");
 }
 const goAgent = (r) => { run("agent.focus", { terminal: r.address }); if (boardShown()) showTerminals(); };
-function attentionRow(view, snap) {
+function attentionRow(view, snap, withBoard) {
   const att = attention(snap);
   const wide = (view.width ?? nodePx("sidebar") ?? 264) / zoom() >= 232;
   const base = h_flex().id("tn-chip").w_full().h(32).flex_none().gap(8).items_center().rounded(10).on_mouse_down("left", stop);
+  const board = withBoard && boardEnabled() ? boardBtn(snap, 26, 24) : null; // the All view has no heading to hold it
   if (!att.length) {
     return base.pl(10).pr(10).bg(C.well).border(1).border_color(C.rim).tooltip(attentionTip(snap, att))
       .child(ico("check-circle", 14, C.green))
       .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child("All clear"))
-      .when(wide, el => el.child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap))));
+      .when(wide, el => el.child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(summary(snap))))
+      .when(!!board, el => el.pr(4).child(board));
   }
   const r = att[0], more = att.length - 1;
   const waiting = r.kind === "waiting";
@@ -529,7 +517,8 @@ function attentionRow(view, snap) {
     .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.fg).child(r.title))
     .child(div().flex_none().px(6).py(1).rounded(5).bg(waiting ? C.red : machineColor(r.machine)).font_family(MONO).text_size(10.5)
       .font_medium().text_color(C.ink).child(r.short))
-    .when(more > 0, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)));
+    .when(more > 0, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(`+${more}`)))
+    .when(!!board, el => el.child(board));
 }
 
 function full(base, view, snap, open, w) {
@@ -550,13 +539,13 @@ function full(base, view, snap, open, w) {
       // The whole body (search, attention, tiles, capsules) scrolls as one, so a short window never squeezes the
       // capsule list to nothing and every machine, space and row stays reachable.
       .child(noDrag(v_flex().id("tn-body").w_full().flex_1().min_h(0).gap(12).overflow_y_scrollbar())
-      .child(v_flex().w_full().flex_none().gap(6).child(searchRow(view, snap)).child(attentionRow(view, snap)))
+      .child(v_flex().w_full().flex_none().gap(6).child(searchRow(view, snap)).child(attentionRow(view, snap, !m)))
       .child(v_flex().w_full().flex_none().gap(4).children(tileRows))
       .when(snap.offline.length > 0 && shared(OFFLINE_KEY) !== offlineKey(snap), el => el.child(offlineNote(view, snap)))
       .when(all, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
         .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }))))
       .when(!!m, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
-        .child(sectionTitle(view, m))
+        .child(sectionTitle(view, snap, m))
         // The machine card: its spaces and the New space row inside one tint of its colour, as the All view's cards.
         .child(v_flex().id(`tn-card-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
           .bg(alpha(machineColor(m.key), 0.09)).border(1).border_color(alpha(machineColor(m.key), 0.36))
@@ -568,7 +557,6 @@ function full(base, view, snap, open, w) {
 
 // ---- rail ----
 function rail(base, view, snap) {
-  const win = !!window()?.buttons;
   const att = attention(snap);
   const waiting = att[0]?.kind === "waiting";
   const btn = (id, tip, press, child, on) => h_flex().id(id).w(36).h(32).flex_none().justify_center().items_center().rounded(9)
@@ -576,11 +564,8 @@ function rail(base, view, snap) {
     .on_mouse_down("left", stop).on_click(press).child(child);
   const board = boardShown();
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
-    // the toggle's row has the full sidebar's 10 px padding, so the button sits where it does there
-    .child(h_flex().w_full().flex_none().pl(10).child(toggleBtn(false)))
-    // the middle scrolls (short windows); the toggle above and Files / Changes / Settings below stay
+    // the middle scrolls (short windows); Files / Changes / Settings and the toggle below stay
     .child(noDrag(v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
-      .when(win, el => el.child(v_flex().flex_none().gap(2).items_center().children(windowButtons(22))))
       .child(h_flex().size(28).flex_none().rounded(8).bg(C.accent).justify_center().items_center().child(ico("logo", 16, C.onAccent)))
       .child(newBtn(view, snap, 36, 32))
       .child(btn("tn-search", `${searchHint(snap)}${bindingOf("app.palette") ? ` (${bindingOf("app.palette")})` : ""}`, () => run("app.palette"), ico("search", 14, C.muted)))
@@ -613,7 +598,9 @@ function rail(base, view, snap) {
     )
     .child(noDrag(v_flex().w_full().flex_none().items_center().gap(4))
       .children(panelBtns(36, 32, true))
-      .child(btn("tn-settings", "Settings", () => run("app.settings"), ico("settings", 15, C.muted))));
+      .child(btn("tn-settings", bindingOf("app.settings") ? `Settings (${bindingOf("app.settings")})` : "Settings", () => run("app.settings"), ico("settings", 15, C.muted)))
+      // the toggle is last, in a row with the full sidebar's 10 px padding: it sits where it does in the dock
+      .child(h_flex().w_full().flex_none().pl(10).child(toggleBtn(false))));
 }
 
 export function renderSidebar(view) {
