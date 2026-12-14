@@ -13,7 +13,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, shared, setShared, openOverlay, closeOverlay, setAgentOrder, hc, notify } from "herdr";
 import { C, M, MONO, CLEAR, COLORS_KEY, alpha, mix, dur, ico, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow,
-  PALETTES, PALETTE_KEY, pickedPalette, paletteHidden, paletteSwatches, pickOf, allColor } from "./lib.js";
+  shownPalette, paletteSwatches, pickOf, allColor } from "./lib.js";
 import { snapshot, LOCAL, ALL, mArg, lastSeen, statsMachine } from "./data.js";
 import { MOD, WIN, DESIGN_W, zoom, dsg, pico, ringS, popupIsOpen, popupJustClosed, swipeArea, swipeBody, watchScroll, tap, needsRows, finishedRows, isDismissed, dismissRows } from "./phone.js";
 import { USAGE_KEY, STATS_KEY, PREVIEW_KEY, diskUsed, usageHeight, dialogChoices, choiceLabel, isPermission, ringColors, toolIcon, usageMachine } from "./polls.js";
@@ -23,7 +23,7 @@ import { openDetail } from "./detail.js";
 const machineIcon = (m, size, color) => ico(m.key === LOCAL ? "monitor" : "server", size, color);
 // The colours popup: palette chips (three rows of 32), a note row that is always there (so picking Dawn inside it
 // doesn't grow it past its overlay), the machine's colour row.
-const COLORS_W = 312, COLORS_H = 10 + 16 + 10 + 108 + 10 + 14 + 10 + 16 + 10 + 32 + 10;
+const COLORS_W = 312, COLORS_H = 10 + 16 + 10 + 32 + 10;
 // A Glass box: glass fill, rim, shadow_2xl, radius 16.
 const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
 // The machine dot: its tint with a soft ring.
@@ -404,14 +404,7 @@ export function renderInbox(view) {
     .when(!!view.plus, el => el.child(plusPanel(view, snap, filter)));
 }
 
-// ---- popup: the palette (whole app) and the colour (window tint) of a machine ----
-// A palette's name chip: a square of its pane with its first machine colour, then the name. Three to a row.
-const paletteChip = (pal, cur) => h_flex().id(`tnp-pal-${pal.id}`).flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(8)
-  .bg(cur ? C.raisedHi : C.raised).border(1).border_color(cur ? C.fg : CLEAR).cursor_pointer()
-  .on_click(() => setShared(PALETTE_KEY, pal.id))
-  .child(h_flex().size(14).flex_none().rounded(4).justify_center().items_center().bg(pal.pane).border(1).border_color(alpha(C.hi, 0.2))
-    .child(div().size(6).rounded(3).bg(pal.mach[1])))
-  .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(cur ? C.fg : C.muted).child(pal.name));
+// ---- popup: the colour of a machine ----
 export function renderColorsPopup() {
   const p = props();
   const cur = shared(COLORS_KEY) ?? {};
@@ -421,13 +414,8 @@ export function renderColorsPopup() {
     setShared(COLORS_KEY, next);
     closeOverlay(p.overlay);
   };
-  const pal = pickedPalette(), picked = pickOf(p.machine, pal);
-  const rows = [0, 3, 6].map(i => h_flex().w_full().h(32).flex_none().gap(6).children(PALETTES.slice(i, i + 3).map(x => paletteChip(x, x === pal))));
+  const pal = shownPalette(), picked = pickOf(p.machine, pal);
   return v_flex().id("tnp-colors").w_full().h(COLORS_H).bg(C.glassSolid).rounded(12).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(10).gap(10)
-    .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child("Theme"))
-    .child(v_flex().w_full().h(108).flex_none().gap(6).children(rows))
-    .child(div().w_full().h(14).flex_none().truncate().text_size(10.5).text_color(C.muted)
-      .child(paletteHidden() ? `${pal.name} shows while the appearance is light` : ""))
     .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child(`Colour for ${String(p.name ?? p.machine)}`))
     .child(h_flex().w_full().h(32).flex_none().gap(4).items_center()
       .children(paletteSwatches(pal).map(sw => h_flex().id(`tnp-sw-${sw.slot}`).size(32).flex_none().rounded(16).bg(sw.color).cursor_pointer()

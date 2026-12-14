@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, shared, setShared, knownAgents, window, settings, layout, panes } from "herdr";
 import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx, findNode,
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
-  PALETTES, PALETTE_KEY, pickedPalette, paletteHidden, paletteSwatches, pickOf } from "./lib.js";
+  shownPalette, paletteSwatches, pickOf } from "./lib.js";
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
 import { usageParts, syncPanels, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
@@ -713,18 +713,9 @@ export function renderSpacesPopup(view) {
       .when(!all, el => el.children(m.spaces.map(sp => capsule(view, sp, m, true, close)))));
 }
 
-// ---- popup: the palette, and the colour of a machine ----
-// Fixed height: the note row is always there (empty unless the picked palette can't show), so picking Dawn inside
-// the popup doesn't grow it past its overlay.
-const COLORS_H = 10 + 16 + 8 + 74 + 8 + 14 + 8 + 16 + 8 + 26 + 10;
+// ---- popup: the colour of a machine ----
+const COLORS_H = 10 + 16 + 8 + 26 + 10;
 const colorsHeight = () => COLORS_H;
-// A palette's name chip: a square of its pane with its first machine colour, then the name. Three to a row.
-const paletteChip = (pal, cur) => h_flex().id(`tn-pal-${pal.id}`).flex_1().min_w(0).h(22).px(6).gap(6).items_center().rounded(6)
-  .bg(cur ? C.raisedHi : C.raised).border(1).border_color(cur ? C.fg : CLEAR).cursor_pointer()
-  .on_click(() => setShared(PALETTE_KEY, pal.id))
-  .child(h_flex().size(12).flex_none().rounded(3).justify_center().items_center().bg(pal.pane).border(1).border_color(alpha(C.hi, 0.2))
-    .child(div().size(4).rounded(2).bg(pal.mach[1])))
-  .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(cur ? C.fg : C.muted).child(pal.name));
 export function renderColorsPopup() {
   const p = props();
   const cur = shared(COLORS_KEY) ?? {};
@@ -734,13 +725,8 @@ export function renderColorsPopup() {
     setShared(COLORS_KEY, next);
     closeOverlay(p.overlay);
   };
-  const pal = pickedPalette(), picked = pickOf(p.machine, pal);
-  const rows = [0, 3, 6].map(i => h_flex().w_full().h(22).flex_none().gap(4).children(PALETTES.slice(i, i + 3).map(x => paletteChip(x, x === pal))));
+  const pal = shownPalette(), picked = pickOf(p.machine, pal);
   return v_flex().id("tn-colors").w_full().h(COLORS_H).bg(C.glass).rounded(12).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(10).gap(8)
-    .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child("Theme"))
-    .child(v_flex().w_full().h(74).flex_none().gap(4).children(rows))
-    .child(div().w_full().h(14).flex_none().truncate().text_size(10.5).text_color(C.muted)
-      .child(paletteHidden() ? `${pal.name} shows while the appearance is light` : ""))
     .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child(`Colour for ${String(p.name ?? p.machine)}`))
     .child(h_flex().w_full().h(26).flex_none().gap(3).items_center()
       .children(paletteSwatches(pal).map(sw => h_flex().id(`tn-sw-${sw.slot}`).size(22).flex_none().rounded(11).bg(sw.color).cursor_pointer()

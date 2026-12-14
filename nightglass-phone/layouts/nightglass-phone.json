@@ -12,7 +12,10 @@
   "toast": "nightglass-toast",
   "type": "row",
   "titlebar": "none",
-  "theme": "nightglass",
+  "theme": {
+    "light": "nightglass-light",
+    "dark": "nightglass"
+  },
   "background": "canvas",
   "terminal_padding": [
     10,
@@ -37,10 +40,7 @@
       "id": "wall",
       "type": "row",
       "resizable": false,
-      "background": {
-        "image": "mods/nightglass/wallpaper.png",
-        "fit": "cover"
-      },
+      "background": "canvas",
       "children": [
         {
           "id": "phone",
@@ -105,7 +105,7 @@
                           },
                           "focus": {
                             "width": 1,
-                            "color": "#ffffff40"
+                            "color": "muted"
                           }
                         }
                       }
