@@ -17,7 +17,7 @@ import { prefetchAgents } from "./newmenu.js";
 import { renderDbar, renderSheetHead, showInbox } from "./detail.js";
 import { renderComposer, initComposer } from "./composer.js";
 import { snapshot, ALL } from "./data.js";
-import { schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
+import { adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["usage", "colors"];
@@ -45,6 +45,7 @@ export default class NightglassPhone extends View {
     this.statsBusy = {};
     this.changes = 0;
     if (role === "inbox") {
+      adoptThemes("nightglass-phone"); // once per layout: the two-theme set's names (lib.js)
       showInbox(true); // the inbox view, whatever the last run or the saved layout said
       // The layout is drawn for 412 designed px: when props.fit_zoom is on, step the app zoom to window / 412.
       // The first fit runs as soon as the inbox knows the window's width (inbox.js on_size_change), the timer re-checks.
@@ -109,7 +110,6 @@ export default class NightglassPhone extends View {
   watchFocus(cx) {
     const snap = snapshot();
     const id = snap.foc?.space ?? null;
-    this.applyScheme(snap);
     if (id === this.lastFocus) return;
     this.lastFocus = id;
     const sp = id && snap.spaces.find(s => s.id === id);
@@ -121,21 +121,6 @@ export default class NightglassPhone extends View {
       const v = this.lastSpaces();
       if (v[sp.machine] !== id) { v[sp.machine] = id; try { localStorage.setItem("visited", JSON.stringify(v)); } catch { /* storage unavailable */ } }
     }
-  }
-  // The whole window wears the picked palette, tinted toward the focused space's machine colour. The inbox on All
-  // machines shows every machine, so it wears the palette's neutral theme; an opened terminal (the detail view) wears
-  // its own machine's, from All too. Checked every tick, so a palette or colour picked applies at once.
-  // app.theme sets the layout's theme.
-  applyScheme(snap) {
-    const sp = snap.foc && snap.spaces.find(s => s.id === snap.foc.space);
-    const key = sp?.machine;
-    const neutral = this.openKey(snap) === ALL && !detailOpen();
-    if (key == null && !neutral) return;
-    const names = schemeThemes(neutral ? null : key);
-    const sig = names.join("|");
-    if (sig === this.appliedTheme) return;
-    this.appliedTheme = sig;
-    for (const name of names) run("app.theme", { name });
   }
   setOpen(key) {
     this.openState = { set: true, key };

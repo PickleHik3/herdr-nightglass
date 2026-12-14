@@ -21,7 +21,7 @@ import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuest
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
-import { nodePx, findNode, schemeThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
+import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
 const POPUPS = ["newmenu", "agentmenu", "spaces", "colors"];
@@ -58,6 +58,7 @@ export default class Nightglass extends View {
     this.changes = 0;
     if (POPUPS.includes(role)) startEnter(this, cx);
     if (role === "sidebar") {
+      adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();
       this.pollStats(cx, true);
       cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
@@ -156,7 +157,6 @@ export default class Nightglass extends View {
   watchFocus(cx) {
     const snap = snapshot();
     const id = snap.foc?.space ?? null;
-    this.applyScheme(snap);
     if (id === this.lastFocus) return;
     this.lastFocus = id;
     const sp = id && snap.spaces.find(s => s.id === id);
@@ -172,22 +172,6 @@ export default class Nightglass extends View {
     if (this.emptyShown()) { setShared(EMPTY_KEY, null); run("layout.select", { stack: "main-stack", child: "main" }); }
     // Focus moved (a sidebar row, the palette, an attention chip) while the board shows: show that terminal.
     else if (boardShown()) showTerminals();
-  }
-  // The whole window wears the picked palette, tinted toward the focused space's machine colour (the empty view: the
-  // machine it shows). Checked every tick, so a palette or colour picked applies at once.
-  // The window wears the colour of the machine whose terminal is on screen, in the All view too (picking a space
-  // there shows that machine's terminal). The palette's neutral theme is for when no one machine is on screen: the
-  // board, or All with nothing focused.
-  applyScheme(snap) {
-    const sp = snap.foc && snap.spaces.find(s => s.id === snap.foc.space);
-    const key = shared(EMPTY_KEY) ?? sp?.machine;
-    const neutral = boardShown() || (key == null && this.openKey(snap) === ALL);
-    if (key == null && !neutral) return;
-    const names = schemeThemes(neutral ? null : key);
-    const sig = names.join("|");
-    if (sig === this.appliedTheme) return;
-    this.appliedTheme = sig;
-    for (const name of names) run("app.theme", { name });
   }
   emptyShown() { return shared(EMPTY_KEY) != null; }
   setOpen(key) {
