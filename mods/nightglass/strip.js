@@ -35,7 +35,7 @@ export function paneTitle(p) {
 export function renderPane() {
   const id = props()?.pane;
   const p = panes().find(x => x.pane === id);
-  const root = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(12).overflow_hidden()
+  const root = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
     .bg(C.glassSolid).border_b(1).border_color(C.rim);
   if (!p) return root;
   if (!p.terminal) {
@@ -115,8 +115,7 @@ export function renderTitlebar() {
       color = machineColor(mk);
     }
   }
-  return h_flex().id("tn-titlebar").size_full().pl(14).pr(6).gap(8).items_center().rounded(12).overflow_hidden()
-    .bg(C.glass).border(1).border_color(C.rim)
+  return h_flex().id("tn-titlebar").size_full().pl(6).pr(0).gap(8).items_center()
     .when(!!icon, el => el.child(ico(icon, 12, color)))
     .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.muted).child(title))
     .child(div().flex_1().min_w(0).h(1))
@@ -130,7 +129,7 @@ export function renderEmpty() {
   const m = key && snap.mBy.get(key);
   const name = m?.name ?? "this machine";
   const back = () => { setShared(EMPTY_KEY, null); run("layout.select", { stack: "main-stack", child: "main" }); };
-  return v_flex().id("tn-empty").size_full().bg(C.glassSolid).border(1).border_color(C.rim).rounded(12).items_center().justify_center().gap(14)
+  return v_flex().id("tn-empty").size_full().bg(C.glassSolid).border(1).border_color(C.rim).rounded(16).shadow_sm().items_center().justify_center().gap(14)
     .child(h_flex().size(56).rounded(14).justify_center().items_center().bg(C.raised)
       .child(ico(m?.offline ? "wifi-off" : key === LOCAL ? "monitor" : "server", 26, m?.offline ? C.amber : machineColor(key))))
     .child(div().text_size(15).font_semibold().text_color(C.fg).child(m?.offline ? `${name} is unreachable` : `No spaces on ${name}`))
