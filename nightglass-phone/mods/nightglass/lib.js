@@ -59,8 +59,8 @@ const isLight = (hex) => {
 // the app does not apply a layout file whose stored theme has no file. Once per layout, set both halves to ours;
 // the app stores the names and applies the layout file again. A pick made in Settings afterwards is left alone.
 const THEMES_DONE = "nightglass.themes";
-export function adoptThemes() {
-  const name = shared("layout") ?? "nightglass";
+export function adoptThemes(layoutName) {
+  const name = shared("layout") ?? layoutName;
   const done = shared(THEMES_DONE) ?? {};
   if (done[name]) return;
   setShared(THEMES_DONE, { ...done, [name]: 2 });
@@ -73,7 +73,9 @@ export function adoptThemes() {
 // canvas, glass = the panels' fill (chrome), glassSolid = the pane (surface), rim = the hairline around a panel.
 // light / hi (the strongest mark: white on dark) / shade (a box under terminal text) follow the palette's lightness.
 function build(t) {
-  const p = PALETTES.find(x => x.fg === t.foreground);
+  // A light theme that is not ours (a pick in Settings) takes the light half's tones under its own canvas, chrome,
+  // pane and text: foreignTokens assumes dark.
+  const p = PALETTES.find(x => x.fg === t.foreground) ?? (isLight(t.surface ?? t.background) ? PALETTES.find(x => x.light) : null);
   if (!p) return foreignTokens(t);
   const light = !!p.light;
   return {
@@ -141,7 +143,7 @@ function pickedSlot(v) {
 const slotCount = (pal) => pal.mach.length - 1;
 // Stored picks win. A machine without one gets the first colour of the palette that no stored pick and no earlier
 // unpicked machine uses, in machines() order with this computer ("@local") first (all taken: round the list again).
-// Cached per palette size (Dawn under a dark appearance reads two sizes each tick), then per picks + machines.
+// Cached per palette size, then per picks + machines.
 const autoCache = new Map();
 function autoSlots(picks, count) {
   const order = ["@local"];
