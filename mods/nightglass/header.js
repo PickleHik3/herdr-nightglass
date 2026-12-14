@@ -152,7 +152,7 @@ export function usageParts(view) {
     .children(groups.map(g => h_flex().h(34).px(8).gap(8).items_center().rounded(10).bg(C.well).overflow_hidden()
       .when(fit.includes(g), el => el.flex_none())
       .when(!fit.includes(g), el => el.flex_1().min_w(0))
-      .hover(s => s.bg(C.raised))
+      .hover(s => s.bg(C.raisedHi))
       .child(toolIcon(g.tool, RING))
       .when(!fit.includes(g), el => el.child(div().flex_1().min_w(0).h(1)))
       .child(h_flex().flex_none().gap(GAP).items_center().children(g.rows.map(ringOf)))));
