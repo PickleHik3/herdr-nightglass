@@ -21,8 +21,7 @@ import { actionRows } from "./newmenu.js";
 import { openDetail } from "./detail.js";
 
 const machineIcon = (m, size, color) => ico(m.key === LOCAL ? "monitor" : "server", size, color);
-// The colours popup: palette chips (three rows of 32), a note row that is always there (so picking Dawn inside it
-// doesn't grow it past its overlay), the machine's colour row.
+// The colours popup: a title row and the machine's eight colours (32 px).
 const COLORS_W = 312, COLORS_H = 10 + 16 + 10 + 32 + 10;
 // A Glass box: glass fill, rim, shadow_2xl, radius 16.
 const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();

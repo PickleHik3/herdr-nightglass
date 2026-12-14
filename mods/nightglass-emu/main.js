@@ -476,7 +476,7 @@ export default class EmuDock extends View {
       return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10)
         .child(div().text_size(Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.err ?? (d.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(Math.max(3, Math.round(w / 20 * 0.3))).rounded(2).bg("#ffffff1f").overflow_hidden()
-          .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.tint))));
+          .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.light ? "#e6e6e3" : c.tint))));
     }
     // The last few frames stacked, newest on top: each keeps showing until the one above it has loaded (fit.js pushFrame).
     let scr = div().id(`emu-scr-${d.slot}`).relative().size_full().rounded(r).overflow_hidden().bg("#101318")

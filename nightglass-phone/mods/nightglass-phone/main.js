@@ -45,7 +45,7 @@ export default class NightglassPhone extends View {
     this.statsBusy = {};
     this.changes = 0;
     if (role === "inbox") {
-      adoptThemes(); // once per layout: the two-theme set's names (lib.js)
+      adoptThemes("nightglass-phone"); // once per layout: the two-theme set's names (lib.js)
       showInbox(true); // the inbox view, whatever the last run or the saved layout said
       // The layout is drawn for 412 designed px: when props.fit_zoom is on, step the app zoom to window / 412.
       // The first fit runs as soon as the inbox knows the window's width (inbox.js on_size_change), the timer re-checks.

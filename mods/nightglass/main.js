@@ -58,7 +58,7 @@ export default class Nightglass extends View {
     this.changes = 0;
     if (POPUPS.includes(role)) startEnter(this, cx);
     if (role === "sidebar") {
-      adoptThemes(); // once per layout: the two-theme set's names (lib.js)
+      adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();
       this.pollStats(cx, true);
       cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
