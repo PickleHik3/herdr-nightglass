@@ -178,6 +178,8 @@ function capsule(view, sp, m, compact, onPick) {
   // A space with a terminal waiting on you turns red; one with an unseen finished agent, green.
   const wants = sp.rows.some(r => r.kind === "waiting") ? C.red : sp.rows.some(r => r.kind === "done") ? C.green : null;
   const strong = wants === C.red;
+  const rows = [...sp.rows.map(r => rowEl(view, r, compact, onPick)),
+    ...(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)))];
   return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).p(3).gap(1).bg(C.raised)
     .when(!!wants, el => el.bg(alpha(wants, strong ? 0.16 : 0.10)).border(1).border_color(alpha(wants, strong ? 0.45 : 0.35)).when(strong, e => e.shadow_md()))
     .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(28).relative().items_stretch().rounded(6).overflow_hidden()
@@ -199,8 +201,11 @@ function capsule(view, sp, m, compact, onPick) {
         onPick?.();
       })))
       .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 6, "Close space", () => run("space.close", { id: sp.id })))))
-    .children(sp.rows.map(r => rowEl(view, r, compact, onPick)))
-    .children(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)));
+    // The space's tabs sit under a hairline, indented behind a guide line, so the header reads as their parent and
+    // not as the first row of one list.
+    .when(rows.length > 0, el => el.child(h_flex().w_full().mt(3).pt(4).border_t(1).border_color(C.rim)
+      .when(!compact, e => e.child(div().w(13).flex_none()))
+      .child(v_flex().flex_1().min_w(0).gap(1).when(!compact, e => e.pl(4).border_l(1).border_color(C.rim)).children(rows))));
 }
 
 // Tabs with no terminal (a mod's tab: Files, a browser, ...) get a row of their own: the tab's name.
@@ -328,12 +333,12 @@ const hairline = () => div().w_full().h(1).flex_none().bg(C.rim);
 // the usage pills + stats; expanded, the usage panel stacks above the pills and the dock grows upward.
 // The dock (usage row + stats) stays in the sidebar's flow at the bottom, a fixed size; only the
 // expanded usage list floats, absolutely placed just above the dock and over the space list.
-// The sidebar is two floating boxes in one block: the list box (flex) and, under it with a gap,
-// the widget box (usage + stats). Expanding usage grows the widget box upward and the list box
-// shrinks and scrolls, so the two never touch.
-const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
+// The sidebar is two boxes in one block, flush on the backdrop (no fill, rim or shadow): the list box (flex) and,
+// under it with a gap and a hairline, the widget box (usage + stats). Expanding usage grows the widget box upward and
+// the list box shrinks and scrolls, so the two never touch.
+const floatBox = (el) => el.rounded(16).overflow_hidden();
 function dock(view, usage, stats) {
-  return (floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10)))
+  return (floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10))).rounded_t(0).border_t(1).border_color(C.rim)
     .when(!!usage?.panel, el => el.child(usage.panel).child(hairline()))
     .when(!!usage, el => el.child(usage.head))
     .when(!!stats, el => el.child(stats))
@@ -661,7 +666,7 @@ export function renderNewMenu(view) {
         .on_mouse_move((e) => openFly(m, target, e))
         .on_mouse_down("left", (e) => openFly(m, target, e))); // touch: no hover
   });
-  return v_flex().id("tn-newmenu").w_full().h(h).bg(C.glass).rounded(12).border(1).border_color(C.rim).shadow_xl()
+  return v_flex().id("tn-newmenu").w_full().h(h).bg(C.glass).rounded(14).border(1).border_color(C.rim).shadow_xl()
     .overflow_y_scrollbar().p(6)
     .children(sections)
     .when(ms.length === 0, el => el.child(dimText("No machines connected")));
@@ -677,7 +682,7 @@ export function renderAgentMenu(view) {
     if (p.target) run("tab.new", { space: p.target, argv: a.run });
     else run("space.new", { machine: mArg(p.machine), argv: a.run });
   };
-  return v_flex().id("tn-agentmenu").w_full().h(flyHeight(list.length)).bg(C.glass).rounded(12).border(1).border_color(C.rim).shadow_xl()
+  return v_flex().id("tn-agentmenu").w_full().h(flyHeight(list.length)).bg(C.glass).rounded(14).border(1).border_color(C.rim).shadow_xl()
     .overflow_y_scrollbar().p(6)
     .children(list.map(a => popRow(`am-${a.key}`, prog(a, 14, C.fg), a.name, null, pick(a))))
     .when(list.length === 0, el => el.child(dimText(view.agentsFailed ? `Couldn't check ${p.name ?? p.machine}`
@@ -704,7 +709,7 @@ export function renderSpacesPopup(view) {
   const m = all ? null : snap.mBy.get(p.machine) ?? snap.machines[0];
   const h = p.h ?? spacesHeight(snap, all ? ALL : m.key);
   const close = () => closeOverlay(p.overlay);
-  return v_flex().id("tn-spaces").w_full().h(h).bg(C.glass).rounded(12).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(8).gap(8)
+  return v_flex().id("tn-spaces").w_full().h(h).bg(C.glass).rounded(14).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(8).gap(8)
     .child(h_flex().w_full().h(22).flex_none().gap(8).px(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(all ? "All machines" : m.name))
       .when(!all, el => el.child(div().flex_none().text_size(11).text_color(m.count.waiting ? C.red : C.muted).child(m.summary))))
@@ -726,7 +731,7 @@ export function renderColorsPopup() {
     closeOverlay(p.overlay);
   };
   const pal = shownPalette(), picked = pickOf(p.machine, pal);
-  return v_flex().id("tn-colors").w_full().h(COLORS_H).bg(C.glass).rounded(12).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(10).gap(8)
+  return v_flex().id("tn-colors").w_full().h(COLORS_H).bg(C.glass).rounded(14).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(10).gap(8)
     .child(div().w_full().h(16).flex_none().truncate().text_size(11).font_semibold().text_color(C.muted).child(`Colour for ${String(p.name ?? p.machine)}`))
     .child(h_flex().w_full().h(26).flex_none().gap(3).items_center()
       .children(paletteSwatches(pal).map(sw => h_flex().id(`tn-sw-${sw.slot}`).size(22).flex_none().rounded(11).bg(sw.color).cursor_pointer()

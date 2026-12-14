@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Generate the themes in themes/ and the palette table in mods/nightglass/lib.js.
 
-Nightglass has one look in two appearances: flat neutral greys, hairline rims, no wallpaper, no glass. Colour is
+Nightglass has one look in two appearances, soft cards: the sidebar and title row sit flush on a tinted backdrop
+(warm grey in light, deep slate in dark) and the work (terminals, side panel, board columns, popups) floats on it as
+cards with 16 px corners and soft shadows. No wallpaper, no glass. Colour is
 kept for what it tells you: which machine (the machine colours, on glyphs and tiles) and what an agent is doing
 (working, waiting, done, idle). The window itself never takes a machine's colour.
 
@@ -24,19 +26,19 @@ LABELS = ["Blue", "Sky", "Teal", "Green", "Amber", "Orange", "Rose", "Violet"]
 # palette's colour of its slot, so the dark slots must stay these values (older copies stored the same ones).
 PALETTES = [
     {"id": "dark", "name": "Dark",
-     "canvas": "#0b0b0c", "chrome": "#111112", "pane": "#141415", "raised": "#1f1f21", "rim": "#ffffff14",
-     "fg": "#e6e6e3", "muted": "#8d8d93", "accent": "#e6e6e3", "ok": "#4cc38a", "warn": "#e2a84b", "err": "#ef6b73",
-     "ink": "#0b0b0c", "cyan": "#5ab8c8",
-     "mach": ["#e6e6e3", "#6e9bff", "#52c6f0", "#4fd1b8", "#86d46a", "#e5b45c", "#f58f5c", "#f0708a", "#a98bf5"],
-     "ansi": ["#1c1c1e", "#ef6b73", "#4cc38a", "#e2a84b", "#6e9bff", "#a98bf5", "#52c6f0", "#c8c8c4",
+     "canvas": "#0f1115", "chrome": "#0f1115", "pane": "#181a20", "raised": "#262931", "rim": "#ffffff12",
+     "fg": "#e9eaee", "muted": "#8c919b", "accent": "#e9eaee", "ok": "#4cc38a", "warn": "#e2a84b", "err": "#ef6b73",
+     "ink": "#0f1115", "cyan": "#5ab8c8",
+     "mach": ["#e9eaee", "#6e9bff", "#52c6f0", "#4fd1b8", "#86d46a", "#e5b45c", "#f58f5c", "#f0708a", "#a98bf5"],
+     "ansi": ["#22252c", "#ef6b73", "#4cc38a", "#e2a84b", "#6e9bff", "#a98bf5", "#52c6f0", "#c8c8c4",
               "#5c5c62", "#ff8a90", "#6fd6a0", "#f0c070", "#8fb3ff", "#bea6ff", "#7dd6f5", "#f4f4f1"]},
     {"id": "light", "name": "Light", "light": True,
-     "canvas": "#ededeb", "chrome": "#f5f5f3", "pane": "#fbfbfa", "raised": "#efefed", "rim": "#00000017",
-     "fg": "#1b1b1d", "muted": "#6b6b71", "accent": "#1b1b1d", "ok": "#17844f", "warn": "#a96400", "err": "#cf3443",
-     "ink": "#fbfbfa", "cyan": "#137b93",
-     "mach": ["#1b1b1d", "#2f63d6", "#0f82b0", "#0f8a73", "#3f8a24", "#a56b00", "#c4531c", "#c93659", "#7350d0"],
-     "ansi": ["#1b1b1d", "#c8323f", "#17844f", "#996000", "#2f63d6", "#7350d0", "#0f7c95", "#77777d",
-              "#9a9aa0", "#dd4655", "#1f9a5e", "#b77800", "#4378e8", "#8763e0", "#1593b0", "#3a3a3e"]},
+     "canvas": "#e9e6e1", "chrome": "#e9e6e1", "pane": "#ffffff", "raised": "#f3f1ed", "rim": "#00000012",
+     "fg": "#1d1c1a", "muted": "#6e6a64", "accent": "#1d1c1a", "ok": "#17844f", "warn": "#a96400", "err": "#cf3443",
+     "ink": "#ffffff", "cyan": "#137b93",
+     "mach": ["#1d1c1a", "#2f63d6", "#0f82b0", "#0f8a73", "#3f8a24", "#a56b00", "#c4531c", "#c93659", "#7350d0"],
+     "ansi": ["#1d1c1a", "#c8323f", "#17844f", "#996000", "#2f63d6", "#7350d0", "#0f7c95", "#77777d",
+              "#9a968f", "#dd4655", "#1f9a5e", "#b77800", "#4378e8", "#8763e0", "#1593b0", "#3a3936"]},
 ]
 
 
