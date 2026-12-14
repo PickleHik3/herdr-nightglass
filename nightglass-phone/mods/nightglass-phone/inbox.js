@@ -23,8 +23,8 @@ import { openDetail } from "./detail.js";
 const machineIcon = (m, size, color) => ico(m.key === LOCAL ? "monitor" : "server", size, color);
 // The colours popup: a title row and the machine's eight colours (32 px).
 const COLORS_W = 312, COLORS_H = 10 + 16 + 10 + 32 + 10;
-// A Glass box: glass fill, rim, shadow_2xl, radius 16.
-const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_2xl().overflow_hidden();
+// A card: the surface fill, a faint rim, a soft shadow, radius 16.
+const floatBox = (el) => el.bg(C.glass).rounded(16).border(1).border_color(C.rim).shadow_xl().overflow_hidden();
 // The machine dot: its tint with a soft ring.
 const mdot = (key) => div().size(10).flex_none().rounded(5).bg(machineColor(key)).border(2).border_color(alpha(machineColor(key), 0.3));
 const roundBtn = (id, icon, on, onClick) => h_flex().id(id).size(40).flex_none().justify_center().items_center().rounded(20)

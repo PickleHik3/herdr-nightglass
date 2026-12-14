@@ -1,13 +1,13 @@
 # Nightglass
 
-Two flat, minimal layouts for [Herdr](https://herdr.dev), in dark and light: one for the desk, one for your pocket.
+Two soft-card layouts for [Herdr](https://herdr.dev), in dark and light: one for the desk, one for your pocket.
 
 ![Nightglass: the desktop board and the phone inbox](docs/infographic.png)
 
 - **Desktop:** a slim title row over the terminals (the focused pane's title and, where the app draws none, the window buttons; drag it to move the window) and a sidebar with search, a row for what needs you on any machine, the Board button (next to the agent counts), every machine and agent with a "+" for a new tab per space and a right-click tab menu, and a bottom dock with the collapse button and Settings at its left and Files and Changes at its right; and a **Board** that lays every agent out in Needs you, Working, Done and Idle, quoting the question each waiting agent asks.
 - **Phone:** an inbox of the agents that need you; answer a permission prompt with one tap or open the terminal at full height.
 - **One colour per machine:** a machine's glyph and colour mark it on tiles, rows and cards. Right-click a machine tile to pick one of eight.
-- **One theme, dark and light:** neutral greys and hairline rims; it follows the app's appearance (Settings > Look). Colour is kept for machines and agent states.
+- **One theme, dark and light:** a flush sidebar on a tinted backdrop and the terminals as soft cards; it follows the app's appearance (Settings > Look). Colour is kept for machines and agent states.
 
 ## Install
 
