@@ -96,7 +96,7 @@
                         "tab": "active",
                         "pane": {
                           "gap": 6,
-                          "radius": 12,
+                          "radius": 16,
                           "background": "surface",
                           "lone": true,
                           "border": {
@@ -106,7 +106,8 @@
                           "focus": {
                             "width": 1,
                             "color": "muted"
-                          }
+                          },
+                          "shadow": "sm"
                         }
                       }
                     }
@@ -141,7 +142,7 @@
                       "id": "sheet-body",
                       "type": "stack",
                       "active": "files",
-                      "radius": 12,
+                      "radius": 16,
                       "background": "surface",
                       "border": {
                         "width": 1,
@@ -168,7 +169,8 @@
                             }
                           }
                         }
-                      ]
+                      ],
+                      "shadow": "sm"
                     }
                   ]
                 },
