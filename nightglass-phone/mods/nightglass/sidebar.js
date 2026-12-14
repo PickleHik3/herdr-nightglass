@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, shared, setShared, knownAgents, window, settings, layout, panes } from "herdr";
 import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx, findNode,
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
-  shownPalette, paletteSwatches, pickOf } from "./lib.js";
+  shownPalette, paletteSwatches, pickOf, over } from "./lib.js";
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
 import { usageParts, syncPanels, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
@@ -120,11 +120,12 @@ const closeSlot = (id, shown, radius, tip, act, view) => h_flex().id(id).absolut
   .when(shown, el => el.hover(s => s.bg(alpha(C.red, 0.85))).cursor_pointer().tooltip(tip)
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("win-close", 10, "#ffffff"));
-// The "+" (new terminal tab) beside the close slot: the same fade, solid so the name doesn't show through it.
-const plusSlot = (id, shown, tip, act) => h_flex().id(id).absolute().top(0).right(30).w(28).h_full()
-  .justify_center().items_center().bg(C.glassSolid)
+// The "+" (new terminal tab) beside the close slot: the same fade, solid (`base`, the capsule's own colour flattened
+// onto what is under it) so the name doesn't show through it.
+const plusSlot = (id, shown, tip, act, base) => h_flex().id(id).absolute().top(0).right(30).w(28).h_full()
+  .justify_center().items_center().bg(base)
   .opacity(shown ? 1 : 0).transition("opacity", revealMotion(shown))
-  .when(shown, el => el.hover(s => s.bg(C.raisedHi)).cursor_pointer().tooltip(tip)
+  .when(shown, el => el.hover(s => s.bg(over(C.raisedHi, base))).cursor_pointer().tooltip(tip)
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("plus", 12, C.muted));
 // What the close button covers fades out under it on the same clock.
@@ -171,7 +172,8 @@ function rowEl(view, r, compact, onPick) {
 
 const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
 
-function capsule(view, sp, m, compact, onPick) {
+// `under`: the opaque colour behind the capsule (the machine card's tint flattened on the sidebar or popup).
+function capsule(view, sp, m, compact, onPick, under) {
   const initial = ([...(sp.name || "?")][0] ?? "?").toUpperCase();
   const seenAt = lastSeen(m.key);
   const hover = view.spHover === sp.id;
@@ -180,8 +182,9 @@ function capsule(view, sp, m, compact, onPick) {
   const strong = wants === C.red;
   const rows = [...sp.rows.map(r => rowEl(view, r, compact, onPick)),
     ...(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)))];
-  return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).p(3).gap(1).bg(C.raised)
-    .when(!!wants, el => el.bg(alpha(wants, strong ? 0.16 : 0.10)).border(1).border_color(alpha(wants, strong ? 0.45 : 0.35)).when(strong, e => e.shadow_md()))
+  const base = over(wants ? alpha(wants, strong ? 0.16 : 0.10) : C.raised, under);
+  return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).p(3).gap(1).bg(base)
+    .when(!!wants, el => el.border(1).border_color(alpha(wants, strong ? 0.45 : 0.35)).when(strong, e => e.shadow_md()))
     .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(28).relative().items_stretch().rounded(6).overflow_hidden()
       .on_hover((h, cx) => { const id = h ? sp.id : view.spHover === sp.id ? null : view.spHover; if (id !== view.spHover) { view.spHover = id; cx.notify(); } })
       .child(h_flex().flex_1().min_w(0).gap(8).pl(4).pr(8).items_center()
@@ -199,7 +202,7 @@ function capsule(view, sp, m, compact, onPick) {
         run("tab.new", { space: sp.id });
         showMain(); // from the board or the empty view too, whether or not the space was the active one
         onPick?.();
-      })))
+      }, base)))
       .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 6, "Close space", () => run("space.close", { id: sp.id })))))
     // The space's tabs sit under a hairline, indented behind a guide line, so the header reads as their parent and
     // not as the first row of one list.
@@ -271,7 +274,7 @@ const newSpaceRow = (id, m, h, label) => h_flex().id(id).w_full().h(h).flex_none
 
 // The "All" view: one card per machine, tinted in its color, with its capsules inside.
 // onHead is null in the rail popup (it has no sidebar state to open a machine in).
-function allGroups(view, snap, compact, onHead, onPick) {
+function allGroups(view, snap, compact, onHead, onPick, under) {
   return snap.machines.map(m => {
     const color = machineColor(m.key);
     // A machine with no spaces is one row: its name, and a New space button where the summary would say "no
@@ -297,7 +300,7 @@ function allGroups(view, snap, compact, onHead, onPick) {
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: mArg(m.key) }); })
             .child(ico("folder", 11, C.fg))
             .child(div().text_size(11).text_color(C.fg).child("New space")))))
-      .when(!collapsed, el => el.children(m.spaces.map(sp => capsule(view, sp, m, compact, onPick)))
+      .when(!collapsed, el => el.children(m.spaces.map(sp => capsule(view, sp, m, compact, onPick, over(alpha(color, 0.09), under))))
         .child(newSpaceRow(`tn-all-new-${m.key}`, m, 28, "New space")));
   });
 }
@@ -329,8 +332,8 @@ function statsBlock(view, m, head) {
 
 const hairline = () => div().w_full().h(1).flex_none().bg(C.rim);
 
-// One inset well flush with the sidebar's bottom and sides, floating over the list. Collapsed it is
-// the usage pills + stats; expanded, the usage panel stacks above the pills and the dock grows upward.
+// The dock at the sidebar's bottom: collapsed it is the usage pills + stats; expanded, the usage panel stacks above the
+// pills and the dock grows upward.
 // The dock (usage row + stats) stays in the sidebar's flow at the bottom, a fixed size; only the
 // expanded usage list floats, absolutely placed just above the dock and over the space list.
 // The sidebar is two boxes in one block, flush on the backdrop (no fill, rim or shadow): the list box (flex) and,
@@ -487,7 +490,7 @@ function searchRow(view, snap) {
   const wide = (view.width ?? nodePx("sidebar") ?? 264) / zoom() >= 240;
   return h_flex().w_full().h(30).flex_none().gap(6).items_center()
     .child(h_flex().id("tn-search").flex_1().min_w(0).h(30).pl(12).pr(6).gap(8).items_center().rounded(15).overflow_hidden()
-      .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer().hover(s => s.bg(C.raised))
+      .bg(C.well).border(1).border_color(C.rim).text_size(12).text_color(C.muted).cursor_pointer().hover(s => s.bg(C.raisedHi))
       .tooltip(key ? `${hint} (${key})` : hint)
       .on_mouse_down("left", stop).on_click(() => run("app.palette"))
       .child(ico("search", 13, C.muted))
@@ -554,13 +557,13 @@ function full(base, view, snap, open, w) {
       .child(v_flex().w_full().flex_none().gap(4).children(tileRows))
       .when(snap.offline.length > 0 && shared(OFFLINE_KEY) !== offlineKey(snap), el => el.child(offlineNote(view, snap)))
       .when(all, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
-        .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }))))
+        .children(allGroups(view, snap, false, (mm, cx) => { view.goMachine(mm.key); view.pollStats(cx, true); cx.notify(); }, null, C.wall))))
       .when(!!m, el => el.child(v_flex().id("tn-caps").w_full().flex_none().gap(8)
         .child(sectionTitle(view, snap, m))
         // The machine card: its spaces and the New space row inside one tint of its colour, as the All view's cards.
         .child(v_flex().id(`tn-card-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
           .bg(alpha(machineColor(m.key), 0.09)).border(1).border_color(alpha(machineColor(m.key), 0.36))
-          .children(m.spaces.map(sp => capsule(view, sp, m, false)))
+          .children(m.spaces.map(sp => capsule(view, sp, m, false, undefined, over(alpha(machineColor(m.key), 0.09), C.wall))))
           .child(newSpaceRow("tn-newspace", m, 28, `New space on ${m.name}`))))))
     )
     .child(dock(view, usage, stats));
@@ -691,7 +694,8 @@ export function renderAgentMenu(view) {
 
 // ---- popup: a machine's spaces (or all machines), from the rail ----
 function spacesHeight(snap, key) {
-  const group = (m) => m.spaces.reduce((n, s) => n + 10 + 28 + s.rows.length * 30 + 8, 0);
+  // a capsule: 28 px header, padding and gap; its rows (30 px + 1 px gap) under a hairline (margin, rule, padding: 9 px)
+  const group = (m) => m.spaces.reduce((n, s) => n + 10 + 28 + 8 + (s.rows.length ? 9 + s.rows.length * 31 : 0), 0);
   if (key === ALL) {
     const body = snap.machines.reduce((n, m) => n + 12 + 24 + 6 + group(m) + (m.spaces.length ? 0 : 20) + 28 + 6, 0);
     return Math.min(520, 16 + 22 + 8 + Math.max(body, 40));
@@ -714,8 +718,8 @@ export function renderSpacesPopup(view) {
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(all ? "All machines" : m.name))
       .when(!all, el => el.child(div().flex_none().text_size(11).text_color(m.count.waiting ? C.red : C.muted).child(m.summary))))
     .child(v_flex().id("tn-spaces-list").w_full().h(h - 16 - 22 - 8).gap(8).overflow_y_scrollbar()
-      .when(all, el => el.children(allGroups(view, snap, true, null, close)))
-      .when(!all, el => el.children(m.spaces.map(sp => capsule(view, sp, m, true, close)))));
+      .when(all, el => el.children(allGroups(view, snap, true, null, close, C.glass)))
+      .when(!all, el => el.children(m.spaces.map(sp => capsule(view, sp, m, true, close, C.glass)))));
 }
 
 // ---- popup: the colour of a machine ----

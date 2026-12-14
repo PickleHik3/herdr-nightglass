@@ -24,6 +24,8 @@ export const LIT = { teal: "#4fd1b8" };
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 // A color at `a` (0..1) opacity, as 8-digit hex.
 export const alpha = (hex, a) => HEX.test(hex ?? "") ? hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0") : hex;
+// An #rrggbbaa colour flattened onto an opaque `base`: what it looks like there, as a solid colour.
+export const over = (c, base) => HEX.test(c ?? "") && c.length === 9 ? mix(c.slice(0, 7), base, parseInt(c.slice(7, 9), 16) / 255) : c;
 // `top` at `a` over an opaque `base` (the design's color-mix over a known ground).
 export function mix(top, base, a) {
   if (!HEX.test(top ?? "") || !HEX.test(base ?? "")) return top;
