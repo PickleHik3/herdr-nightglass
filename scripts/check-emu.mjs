@@ -358,6 +358,17 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   A.leases = "now=1000\n";
   await settle(A, [W], t);
   eq("live list: shared on change only", seen, ["server/t142,server/t9", ""]);
+}
+{ // the board's device list: [{ slot, address }] by slot, shared once per change, emptied with the leases
+  const A = app(), W = A.window("w1"), seen = [];
+  W.api.shareDevs = (devs) => seen.push(devs);
+  A.leases = lease([["office", "t142", 900], ["emu", "t9", 950]]);
+  let t = await settle(A, [W], 1e12);
+  t = await settle(A, [W], t);
+  A.leases = "now=1000\n";
+  await settle(A, [W], t);
+  eq("devices: shared on change only, by slot, then emptied", seen,
+    [[{ slot: "emu", address: "server/t9" }, { slot: "office", address: "server/t142" }], []]);
   eq("live list: a row's address in it", [emuLive("server/t142,server/t9", "server/t9"), emuLive("server/t142", "server/t1"), emuLive(null, "x")], [true, false, false]);
 }
 
