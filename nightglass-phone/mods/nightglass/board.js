@@ -61,7 +61,7 @@ function card(r, k, pin = null) {
   const sub = k === "waiting" ? null : r.report;
   const where = [r.branch, r.cwd].filter(Boolean).join(" · ");
   // A pinned card's rows have fixed heights (emuroute.js pinHeight adds them up for its line).
-  const fix = (el, px) => pin ? el.h(px).line_height(`${px}px`).flex_none() : el;
+  const fix = (el, px, lh = true) => pin ? (lh ? el.line_height(`${px}px`) : el).h(px).flex_none() : el;
   // The whole card opens the agent; the buttons stop the press.
   return h_flex().id(`tn-bc-${r.address}`).w_full().flex_none().items_stretch().rounded(10).overflow_hidden()
     .when(!!pin, el => el.h(pin?.h ?? 0))
@@ -87,7 +87,7 @@ function card(r, k, pin = null) {
           .child(q ?? r.report ?? "reading its screen…"))))
       .when(!!sub, el => el.child(fix(div().w_full().min_w(0).truncate().text_size(12).text_color(C.muted), ROW.sub).child(sub)))
       .when(!!where, el => el.child(fix(div().w_full().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.dim), ROW.where).child(where)))
-      .child(fix(h_flex().w_full().gap(6).pt(2).items_center(), ROW.buttons)
+      .child(fix(h_flex().w_full().gap(6).pt(2).items_center(), ROW.buttons, false) // its chips keep their own line height
         .child(button(`tn-bo-${r.address}`, k === "waiting" ? "Answer" : "Open", k === "waiting", tint, () => open(r)))
         .when(k === "done", el => el.child(button(`tn-bd-${r.address}`, "Dismiss", false, tint, () => dismiss([r]))))
         .child(div().flex_1())

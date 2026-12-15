@@ -53,6 +53,7 @@ function live(fn) {
 export default class Nightglass extends View {
   init(_p, cx) {
     const role = props()?.role;
+    this.role = role; // for close(), as nightglass-phone does
     this.stats = {};   // machine key -> { tried, at, data, fail }
     this.statsBusy = {};
     this.hover = null;
@@ -210,7 +211,7 @@ export default class Nightglass extends View {
   }
 
   // The board's emulator streams end with it (a mod reload, the window closing), not 15 s later (emuboard.js).
-  async close() { if (props()?.role === "board") await stopBoardStreams(); }
+  async close() { if (this.role === "board") await stopBoardStreams(); }
 
   // Every role gets the design's 13 px body size as its base, so text without its own size
   // never falls back to Herdr's larger UI default.
