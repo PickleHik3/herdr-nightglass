@@ -9,6 +9,27 @@ Two soft-card layouts for [Herdr](https://herdr.dev), in dark and light: one for
 - **One colour per machine:** a machine's glyph and colour mark it on tiles, rows and cards. Right-click a machine tile to pick one of eight.
 - **One theme, dark and light:** a flush sidebar on a tinted backdrop and the terminals as soft cards; it follows the app's appearance (Settings > Look). Colour is kept for machines and agent states.
 
+## Screens
+
+The Board while three agents each drive an Android emulator: their cards are pinned and outlined in the emulator's colour, and a line runs from each card to its phone.
+
+![The Board with three emulators, dark](docs/board-emulators.png)
+
+The terminals, and the same two views in light.
+
+<p>
+<img src="docs/terminals-dark.png" width="49%" alt="Terminals, dark"> <img src="docs/terminals-light.png" width="49%" alt="Terminals, light">
+</p>
+<p>
+<img src="docs/board-light.png" width="98.5%" alt="The Board with three emulators, light">
+</p>
+
+Up close: the sidebar with every machine, space and agent above the machine's live stats, and the lines leaving the agents' cards; the phones stream while the Board shows.
+
+<p>
+<img src="docs/board-cards.png" width="58%" alt="The sidebar and the Working column, with three agents linked to their emulators"> <img src="docs/board-phones.png" width="40%" alt="The Emulators panel: three phones, each under its line">
+</p>
+
 ## Install
 
 Inside Herdr, ask your agent:
@@ -53,6 +74,8 @@ PIXEL_SKIP_GRAPHICS_CHECK=1
 Tests: `node scripts/check-herdr-tb.mjs` (the helper) and `node scripts/check-tbplace.mjs` (the placement).
 
 ## Emulator dock
+
+On the Board, the same leases move the columns over for an Emulators panel (`mods/nightglass/emuboard.js`): up to three phones side by side, view-only (a click opens the agent), each linked by a line in its emulator's colour from the agent's card, which is pinned at the top of its column and outlined in that colour. The panel streams with the dock's `stream.sh` only while the Board shows, when the docks behind it pause. Test: `node scripts/check-emuboard.mjs`.
 
 When an agent holds an android-control emulator lease (`ad`, which writes `~/.local/state/ad/leases/<slot>` on the Herdr machine named `server` or `amal-build`, whichever the app has (`LEASE_MACHINES` in `leases.js`), with `terminal=` and `terminal_core=`), the Nightglass sidebar (`mods/nightglass/emu.js`) splits an `nightglass-emu` mod pane to the right of that agent's pane. The dock (`mods/nightglass-emu/`) streams the device screens (Watch by default, Control to tap and swipe), sizes itself to the phones' width but at most 40% of the dock and the agent's pane, folds to a 52 px rail, and closes itself when the leases end. Streams run only while the dock shows. It needs `ssh amal-build` with `adb` there (`~/Android/Sdk/platform-tools/adb`), and `ffmpeg` on the machine the app runs on: the stream is decoded there, and the dock says "ffmpeg is not installed on this machine" when it is missing. The screen comes from scrcpy's server on the device, which needs `scrcpy` 4.0 or later (its server jar, `/usr/share/scrcpy/scrcpy-server`, and `scrcpy --version`) and `python3` on the lease machine, where adb runs (`scrcpy.sh` and `annexb.py`, sent inline); each frame then shows as soon as it has arrived, whole. Without them the stream falls back to `adb screenrecord`, which has no frame boundaries: the last frame of a screen change shows only when the next change starts. The office laptop's emulator (slot `office`) is reached over ssh from the app's machine by the alias `office-win` (an app running in that WSL itself, hostname `LTP-922`, uses its adb directly), with scrcpy and python3 installed in that WSL. Only leases from the `default` core count. The app's machine must be Linux (the stream starts with `setsid` and `stream.sh` uses GNU `stat`). Not built: the pop-out button and the pane-header chip (see `nightglass/RECIPE.md`). Test: `node scripts/check-emu.mjs`.
 
