@@ -397,9 +397,10 @@ export default class EmuDock extends View {
     if (!me || !this.size || onPhone()) return;
     this.measureTotal();
     const { w, h } = this.size;
+    // The agent's pane, on the dock's left: dockResize narrows the dock through it.
+    const agent = this.terminal ? (call("panes") ?? []).find(p => p.terminal === this.terminal && p.tab === me.tab)?.pane ?? null : null;
     const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll()).want, hidden: this.hidden,
-      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now() });
-    const agent = (call("panes") ?? []).find(p => p.terminal === this.terminal && p.tab === me.tab)?.pane ?? null;
+      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now(), narrow: !!agent });
     const r = dockResize(step, me.pane, agent);
     if (r) call("run", "pane.resize", r);
   }

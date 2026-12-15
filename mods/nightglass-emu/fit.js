@@ -88,7 +88,7 @@ export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ?
 // layout never calls these. All times are ms.
 export const ASK_MS = 1500, SETTLE_MS = 600, MAX_TRIES = 3;
 export const newSizer = () => ({ total: null, ratio: 1, asked: 0, askedAt: 0, before: 0, tries: 0, sig: null, base: null,
-  dirtyAt: 0, moved: false, converging: false, goal: 0 });
+  dirtyAt: 0, moved: false, converging: false, goal: 0, stuck: false });
 
 // A new measured width `w` (`was`: the one before, null at first). `shown`: this window shows the dock's tab (else
 // the size is not the dock's own).
@@ -116,19 +116,23 @@ export function sizerSettle(sz, w, now) {
 }
 
 // The pane.resize to ask for now, or null. `want`: the phones' width (layoutFor), `sig`: what the dock shows.
-export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
+// `narrow`: the agent's pane is in the dock's tab (dockResize narrows through it); false: no narrowing step.
+// A narrowing that gets no size back (the agent's pane is not beside the dock, so its border is another pane's, or the
+// app clamped it) is not asked again until the dock has a new reason of its own (`sig`): one push of a stranger's
+// border per reason at most.
+export function sizerStep(sz, { w, want, hidden, sig, shown, now, narrow = true }) {
   if (!shown || !(w > 0)) return null;
-  if (sz.asked && now - sz.askedAt > ASK_MS) sz.asked = 0; // the app clamped it: no size came back
+  if (sz.asked && now - sz.askedAt > ASK_MS) { if (sz.asked < 0) sz.stuck = true; sz.asked = 0; } // no size came back
   if (sz.asked) return null;
   if (sz.total == null && !hidden) return null;
   let own = sz.converging;
-  if (sig !== sz.sig) { sz.sig = sig; sz.tries = 0; own = true; }
+  if (sig !== sz.sig) { sz.sig = sig; sz.tries = 0; sz.stuck = false; own = true; }
   const over = !sz.dirtyAt && !hidden && sz.total > 0 && w > sz.total * CAP + 2;
   if (!own && !over) return null;
   if (sz.tries >= MAX_TRIES) { sz.converging = false; return null; }
   const goal = hidden ? RAIL : targetWidth(want, sz.total ?? 0);
   const step = resizeStep(w, goal, sz.ratio);
-  if (!step) { sz.converging = false; return null; }
+  if (!step || (step.direction === "right" && (!narrow || sz.stuck))) { sz.converging = false; return null; }
   sz.tries++;
   sz.moved = true;
   sz.converging = own;
