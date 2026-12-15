@@ -10,14 +10,13 @@ import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
 import { slotFor, q, adbLine } from "./leases.js";
-import { GUT, BAND, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, slotHue } from "./emuroute.js";
+import { GUT, BAND, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
 const FRAME_MS = 100, INFO_MS = 5000, ALIVE_MS = 3000, DEAD_MS = 10000, ERR_RETRY_MS = 60000, STACK = 6;
 const STREAM_W = 320; // the stream's width: the phones are about 200 px wide
 const BOOT_S = 60;
-const LABEL_H = 16, META_H = 16, STATIONS_H = 28; // the panel's rows around each phone (its height fits what is left)
 let GEN = 0; // stream folders, unique per app run: an image path once shown is never redrawn, so none is reused
 const live = new Set(); // the panels, for stopBoardStreams
 // Stops every board stream (main.js: the board view closing, a mod reload). stream.sh would stop by itself 15 s later.
@@ -47,7 +46,7 @@ export class EmuMatrix extends View {
   init(_p, cx) {
     this.devs = new Map();  // slot -> device
     this.copy = Math.random().toString(36).slice(2, 8) || "b";
-    this.tileW = null;      // logical px
+    this.rowW = null;       // the tiles row's width, logical px
     this.panelH = null;
     this.sig = "";
     if (call("checking")) return;
@@ -207,21 +206,17 @@ export class EmuMatrix extends View {
       })))
       .child(div().id("tn-emu-tiles").w_full().flex().flex_row()
         .on_size_change((s, cx) => {
-          const w = (s.width / zoom() - TILE_GAP * Math.max(0, tiles.length - 1)) / Math.max(1, tiles.length);
-          if (!(Math.abs(w - (this.tileW ?? 0)) < 1)) { this.tileW = w; cx.notify(); }
+          const w = s.width / zoom();
+          if (!(Math.abs(w - (this.rowW ?? 0)) < 1)) { this.rowW = w; cx.notify(); }
         })
-        .children(cells((d) => this.tile(d))));
+        .children(cells((d) => this.tile(d, tiles.length))));
   }
 
-  tile(w) {
+  tile(w, n) {
     const d = this.devs.get(w.slot);
     const col = slotColor(w.slot);
     const name = d?.model ?? w.slot;
-    // As wide as the tile, unless that is taller than the panel has room for (one phone: the whole panel's width).
-    const a = d ? this.aspect(d) : 2.2;
-    const room = (this.panelH ?? 0) - 2 - STATIONS_H - LABEL_H - META_H - 2 * 8 - 12;
-    const pw = Math.max(60, Math.floor(Math.min(this.tileW ?? 0, room > 0 ? room / a : Infinity)));
-    const ph = Math.round(pw * a);
+    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2);
     const live = d?.state === "live";
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
@@ -232,7 +227,7 @@ export class EmuMatrix extends View {
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(w.slot)))
-      .when(this.tileW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
+      .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
       .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta));
   }
 
