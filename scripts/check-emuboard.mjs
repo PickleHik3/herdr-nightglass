@@ -1,7 +1,7 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - no two lines touch, on many random boards (1-3 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, BAND, LANE0, LANE, GUT, CARD_TOP, PIN_H, CARD_GAP } from "../mods/nightglass/emuroute.js";
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, BAND, LANE0, LANE, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -21,8 +21,9 @@ eq("no emulators: no plan", emuPlan([], cols(["a"])), null);
   eq("first link (leftmost column): top lane, rightmost phone", [p.links[0].address, p.links[0].lane, p.links[0].tile], ["s/t18t", LANE0, 2]);
   eq("then down the column: next lanes, phones to the left", p.links.slice(1).map(l => [l.address, l.lane, l.tile]), [["s/t18r", LANE0 + LANE, 1], ["s/t18p", LANE0 + 2 * LANE, 0]]);
   eq("phones left to right", p.tiles.map(d => d.slot), ["emu2", "office", "emu"]);
+  const W = pinHeight({}, "waiting"), O = pinHeight({}, "working");
   eq("a pinned card's line leaves its centre", [p.links[0].y, p.links[1].y, p.links[2].y],
-    [CARD_TOP + PIN_H.waiting / 2, CARD_TOP + PIN_H.other / 2, CARD_TOP + PIN_H.other + CARD_GAP + PIN_H.other / 2]);
+    [CARD_TOP + W / 2, CARD_TOP + O / 2, CARD_TOP + O + CARD_GAP + O / 2]);
   eq("two lines in one gutter: the upper card's nearer its column", [p.links[1].gx, p.links[2].gx], [GUT / 2 - 3, GUT / 2 + 3]);
   eq("card colour: its emulator's", p.colorOf, { "s/t18t": "emu", "s/t18r": "office", "s/t18p": "emu2" });
   eq("pinFirst: pinned first, the rest in order", pinFirst(cols([], ["a", "b", "c"]).working, ["c"]), { pins: [row("c")], rest: [row("a"), row("b")] });
@@ -31,6 +32,9 @@ eq("no emulators: no plan", emuPlan([], cols(["a"])), null);
   const p = emuPlan([{ slot: "emu", address: "x/t1" }, { slot: "office", address: "s/t2" }], cols([], ["s/t2"]));
   eq("agent not shown: its phone takes a free place, no line", [p.links.length, p.tiles.map(d => d.slot)], [1, ["emu", "office"]]);
 }
+eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, padding 18)",
+  [pinHeight({}, "working"), pinHeight({ report: "x", branch: "main" }, "done"), pinHeight({ cwd: "/x" }, "waiting"), pinHeight({ report: "x" }, "waiting")],
+  [4 + 18 + 18 + 18 + 28 + 10, 4 + 18 + 18 + 18 + 16 + 15 + 28 + 20, 4 + 18 + 18 + 18 + 60 + 15 + 28 + 20, 4 + 18 + 18 + 18 + 60 + 28 + 15]);
 eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), [1, 3, 7].includes(slotHue("pong"))], [2, 8, 6, true]);
 eq("slots in a fixed order", sortDevs([{ slot: "office" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "office", "zz"]);
 
