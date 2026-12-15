@@ -1,0 +1,301 @@
+// nightglass: the board's Emulators panel and its metro lines (the plan is emuroute.js's; board.js lays the board out).
+//   EmuMatrix: the panel, a child view of the board (cx.new), so new frames redraw only it. Its phones are view-only;
+//     a click opens the agent. It streams only while the board shows and the window is visible: then the agents'
+//     docks (mods/nightglass-emu) don't, as the board covers their tabs, so one screen has one stream per device.
+//     Streams run the dock's stream.sh into this mod's own hidden .frames folder (a mod can't import another's files,
+//     but it can run them): with nightglass-emu not installed the phones say so.
+//   bandRow, gutter: the line pieces in the band above the columns and in the gutters between them.
+import { View, div, image } from "gpui-kit";
+import { readFile, writeFile } from "fs/promises";
+import * as H from "herdr";
+import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
+import { slotFor, q, adbLine } from "./leases.js";
+import { GUT, BAND, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, slotHue } from "./emuroute.js";
+
+const M = "mods/nightglass";
+const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
+const FRAME_MS = 100, INFO_MS = 5000, ALIVE_MS = 3000, DEAD_MS = 10000, ERR_RETRY_MS = 60000, STACK = 6;
+const STREAM_W = 320; // the stream's width: the phones are about 200 px wide
+const BOOT_S = 60;
+const LABEL_H = 16, META_H = 16, STATIONS_H = 28; // the panel's rows around each phone (its height fits what is left)
+let GEN = 0; // stream folders, unique per app run: an image path once shown is never redrawn, so none is reused
+const live = new Set(); // the panels, for stopBoardStreams
+// Stops every board stream (main.js: the board view closing, a mod reload). stream.sh would stop by itself 15 s later.
+export const stopBoardStreams = () => Promise.all([...live].flatMap(v => [...v.devs.values()].map(d => v.stopStream(d))));
+
+const fn = (name) => typeof H[name] === "function" ? H[name] : null;
+const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
+const boardOn = () => findNode(call("layout"), "main-stack")?.active === "board";
+const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
+export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
+
+// The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
+let current = { plan: null, sig: "" };
+export function setPlan(plan) {
+  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile)]) : "";
+  if (sig !== current.sig) current = { plan, sig };
+}
+
+const INFO_SCRIPT = [
+  "echo model=$(getprop ro.product.model)", "echo avd=$(getprop ro.boot.qemu.avd_name)",
+  "echo sdk=$(getprop ro.build.version.sdk)", "echo boot=$(getprop sys.boot_completed)",
+  "echo size=$(wm size | tail -1 | sed 's/.*: //')",
+  "echo rot=$(dumpsys window displays 2>/dev/null | grep -m1 -o 'mDisplayRotation=ROTATION_[0-9]*' | sed 's/.*_//')",
+].join("; ");
+
+export class EmuMatrix extends View {
+  init(_p, cx) {
+    this.devs = new Map();  // slot -> device
+    this.copy = Math.random().toString(36).slice(2, 8) || "b";
+    this.tileW = null;      // logical px
+    this.panelH = null;
+    this.sig = "";
+    if (call("checking")) return;
+    live.add(this);
+    cx.timer.every(1000, (cx) => this.tick(cx));
+    cx.timer.every(INFO_MS, (cx) => { if (this.active()) this.pollInfo(cx); });
+    cx.timer.every(FRAME_MS, (cx) => {
+      if (current.sig !== this.sig) { this.sig = current.sig; cx.notify(); }
+      if (this.active()) this.pollFrames(cx);
+    });
+    cx.timer.every(ALIVE_MS, () => { for (const d of this.devs.values()) if (d.streaming) writeFile(`${this.dir(d)}/alive`, String(Date.now())).catch(() => {}); });
+  }
+  active() { return !!current.plan && boardOn() && !windowHidden(); }
+
+  // Once a second: follow the plan's devices; stop every stream while the board is away, else keep them alive.
+  tick(cx) {
+    const want = new Map((current.plan?.tiles ?? []).map(d => [d.slot, d]));
+    for (const [s, d] of this.devs) if (!want.has(s)) { this.stopStream(d); this.devs.delete(s); }
+    // This machine's name first: a slot whose emulator is here streams with its adb directly (leases.js slotFor).
+    if (this.host === undefined && want.size) {
+      this.host = "?";
+      const p = call("exec", "uname", ["-n"], { timeout: 5000 });
+      if (!p) this.host = null;
+      else p.then((r) => { this.host = r?.code === 0 ? r.stdout.trim() : null; }, () => { this.host = null; });
+    }
+    if (this.host === undefined || this.host === "?") return;
+    for (const [s, w] of want) {
+      if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); }
+      this.devs.get(s).address = w.address;
+    }
+    const on = this.active(), now = Date.now();
+    for (const d of this.devs.values()) {
+      if (!on) { this.stopStream(d); continue; }
+      if (d.streaming && now - Math.max(d.startedAt, d.progressAt) > DEAD_MS) this.stopStream(d);
+      else if (!d.streaming && !d.stopping && d.booted && (!d.err || now - d.errAt > ERR_RETRY_MS)) this.startStream(d);
+      else if (d.streaming) this.readHb(d);
+    }
+  }
+
+  addDev(w) {
+    const cfg = slotFor(w.slot, this.host);
+    if (!cfg) return;
+    this.devs.set(w.slot, { slot: w.slot, address: w.address, cfg, serial: cfg.serial, model: null, sdk: null, booted: false,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: null, streaming: false, stopping: null,
+      startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
+  }
+  shown(d) { return d.rot % 2 ? { w: d.h, h: d.w } : { w: d.w, h: d.h }; }
+  aspect(d) { const s = this.shown(d); return s.w > 0 ? s.h / s.w : 2.2; }
+
+  pollInfo(cx) {
+    for (const d of this.devs.values()) {
+      if (d.infoBusy) continue;
+      d.infoBusy = true;
+      cx.spawn(async (cx) => {
+        let r = null;
+        try { r = await H.exec("sh", ["-c", adbLine(d.cfg, d.serial, `shell ${q(INFO_SCRIPT)}`)], { on: d.cfg.on, timeout: 10000 }); } catch { r = null; }
+        d.infoBusy = false;
+        if (this.devs.get(d.slot) !== d) return;
+        const kv = {};
+        for (const line of String(r?.stdout ?? "").split("\n")) { const i = line.indexOf("="); if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
+        if (r?.code === 0 && kv.sdk) {
+          d.model = kv.avd || kv.model || d.slot;
+          d.sdk = kv.sdk;
+          const m = /(\d+)x(\d+)/.exec(kv.size ?? "");
+          if (m) { d.w = Number(m[1]); d.h = Number(m[2]); }
+          const rot = ({ "0": 0, "90": 1, "180": 2, "270": 3 })[kv.rot] ?? 0;
+          const turned = d.streaming && rot % 2 !== d.streamRot % 2;
+          d.rot = rot;
+          d.booted = kv.boot === "1";
+          d.state = d.booted ? "live" : "booting";
+          if (turned) await this.stopStream(d); // the stream's size is fixed when it starts: the next tick starts it the other way round
+        } else d.state = "starting";
+        cx.notify();
+      });
+    }
+  }
+
+  dir(d) { return `${H.appHome()}/${M}/.frames/${d.key}`; }
+  startStream(d) {
+    const s = this.shown(d);
+    const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+    const size = `${even(STREAM_W)}x${even(STREAM_W * s.h / s.w)}`;
+    const local = !d.cfg.ssh;
+    const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
+    d.key = `${d.slot}-${this.copy}-${++GEN}`;
+    d.streamRot = d.rot;
+    Object.assign(d, { streaming: true, startedAt: Date.now(), progressAt: 0, hb: null, err: null, frame: null, ticks: [] });
+    d.stack.length = 0;
+    const sh = `${H.appHome()}/${EMU_DIR}/stream.sh`;
+    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", sh, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size], { timeout: 10000 })
+      .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
+      .catch(() => { d.streaming = false; d.err = "No stream: is the nightglass-emu mod installed?"; d.errAt = Date.now(); });
+  }
+  // As the dock's: kill the stream's process group by its pid file (waiting up to 3 s for a fresh one to write it).
+  stopStream(d) {
+    if (!d.streaming) return d.stopping ?? Promise.resolve();
+    d.streaming = false;
+    const pid = q(this.dir(d) + "/pid");
+    const wait = Date.now() - d.startedAt < 5000 ? `i=0; while [ ! -s ${pid} ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; ` : "";
+    d.stopping = H.exec("sh", ["-c", `${wait}p=$(cat ${pid} 2>/dev/null) && grep -aq stream.sh /proc/"$p"/cmdline 2>/dev/null && kill -TERM -"$p" 2>/dev/null; true`], { timeout: 5000 })
+      .catch(() => {}).finally(() => { d.stopping = null; });
+    return d.stopping;
+  }
+  readHb(d) {
+    if (d.hbBusy) return;
+    d.hbBusy = true;
+    readFile(`${this.dir(d)}/hb`, "utf8").then((v) => v.trim(), () => null).then((v) => {
+      d.hbBusy = false;
+      if (v && v !== d.hb) { d.hb = v; d.progressAt = Date.now(); }
+    });
+  }
+  pollFrames(cx) {
+    for (const d of this.devs.values()) {
+      if (!d.streaming || d.reading) continue;
+      d.reading = true;
+      cx.spawn(async (cx) => {
+        let n = null, err = null;
+        try { n = Number((await readFile(`${this.dir(d)}/latest`, "utf8")).trim()) || null; } catch {
+          try { err = (await readFile(`${this.dir(d)}/error`, "utf8")).trim() || null; } catch { err = null; }
+        }
+        d.reading = false;
+        if (err && d.streaming) { Object.assign(d, { err, errAt: Date.now(), frame: null, streaming: false }); cx.notify(); return; }
+        if (n && n !== d.frame) {
+          d.frame = n;
+          const p = `${M}/.frames/${d.key}/f-${n}.jpg`;
+          if (d.stack[d.stack.length - 1] !== p) { d.stack.push(p); while (d.stack.length > STACK) d.stack.shift(); }
+          const now = Date.now();
+          d.progressAt = now;
+          d.ticks.push(now);
+          while (d.ticks.length && now - d.ticks[0] > 2000) d.ticks.shift();
+          cx.notify();
+        }
+      });
+    }
+  }
+
+  async close() { live.delete(this); await Promise.all([...this.devs.values()].map(d => this.stopStream(d))); }
+
+  // ---- drawing: tiles in the same places as the band's phone cells (PANEL_PAD, TILE_GAP, MID) ----
+  render() {
+    const plan = current.plan;
+    const tiles = plan?.tiles ?? [];
+    const linked = new Map((plan?.links ?? []).map(l => [l.tile, l]));
+    const cells = (f) => tiles.flatMap((d, t) => t ? [div().w(TILE_GAP).flex_none(), f(d, t)] : [f(d, t)]);
+    return div().id("tn-emu-panel").size_full().flex().flex_col().px(PANEL_PAD - 1).pb(12).rounded(16).bg(C.glass)
+      .border(1).border_color(C.rim).shadow_sm()
+      .on_size_change((s, cx) => { const h = s.height / zoom(); if (!(Math.abs(h - (this.panelH ?? 0)) < 1)) { this.panelH = h; cx.notify(); } })
+      // Stations: each linked phone's line comes down from the panel's top edge to here.
+      .child(div().w_full().h(STATIONS_H).flex_none().flex().flex_row().children(cells((d, t) => {
+        const l = linked.get(t), col = l ? slotColor(l.slot) : null;
+        return div().flex_1().min_w(0).flex().flex_row()
+          .child(div().flex_1())
+          .child(div().w(MID).flex_none().h_full().relative()
+            .when(!!l, el => el.child(div().absolute().left((MID - T) / 2).top(-1).w(T).h(9).bg(col))
+              .child(div().absolute().left(0).top(6).size(16).rounded(8).border(T).border_color(col).bg(C.glass))))
+          .child(div().flex_1());
+      })))
+      .child(div().id("tn-emu-tiles").w_full().flex().flex_row()
+        .on_size_change((s, cx) => {
+          const w = (s.width / zoom() - TILE_GAP * Math.max(0, tiles.length - 1)) / Math.max(1, tiles.length);
+          if (!(Math.abs(w - (this.tileW ?? 0)) < 1)) { this.tileW = w; cx.notify(); }
+        })
+        .children(cells((d) => this.tile(d))));
+  }
+
+  tile(w) {
+    const d = this.devs.get(w.slot);
+    const col = slotColor(w.slot);
+    const name = d?.model ?? w.slot;
+    // As wide as the tile, unless that is taller than the panel has room for (one phone: the whole panel's width).
+    const a = d ? this.aspect(d) : 2.2;
+    const room = (this.panelH ?? 0) - 2 - STATIONS_H - LABEL_H - META_H - 2 * 8 - 12;
+    const pw = Math.max(60, Math.floor(Math.min(this.tileW ?? 0, room > 0 ? room / a : Infinity)));
+    const ph = Math.round(pw * a);
+    const live = d?.state === "live";
+    const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
+      : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
+    return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8).cursor_pointer()
+      .tooltip(`Open the agent using ${w.slot}`)
+      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); call("run", "layout.select", { stack: "main-stack", child: "main" }); })
+      .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
+        .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
+        .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
+        .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(w.slot)))
+      .when(this.tileW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
+      .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta));
+  }
+
+  phone(d, w, h) {
+    const b = Math.max(2, Math.round(w * 0.025)), r = Math.round(w * 0.1);
+    const frame = div().w(w).h(h).flex_none().p(b).rounded(Math.round(w * 0.12)).bg("#000000").border(1).border_color("#ffffff26");
+    if (!d || d.state !== "live" || !d.frame) {
+      const pct = d?.state === "booting" ? Math.min(0.95, (Date.now() - d.seenAt) / 1000 / BOOT_S) : 0.1;
+      return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10).px(10)
+        .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (d?.state === "live" ? "Connecting" : "Booting")))
+        .child(div().w(Math.round(w * 0.5)).h(3).rounded(2).bg("#ffffff1f").overflow_hidden()
+          .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * pct))).bg(C.fg))));
+    }
+    return frame.child(div().relative().size_full().rounded(r).overflow_hidden().bg("#101318")
+      .children(d.stack.map(p => div().absolute().top(0).left(0).size_full().child(image(p).size_full().rounded(r)))));
+  }
+}
+
+// ---- the line pieces, in cells laid out like the columns: [col, gutter] x 4, then the panel (30%) ----
+// A horizontal run at `lane` across a whole cell.
+const run = (lane, col) => div().absolute().left(0).right(0).top(lane - T / 2).h(T).bg(col);
+
+// The band above the columns: for each link, its climb's top corner in its gutter, runs across what follows, and the
+// corner down at its phone's centre column.
+export function bandRow(plan) {
+  const links = plan.links, n = plan.tiles.length;
+  const cell = (el, pieces) => el.relative().h_full().children(pieces.filter(Boolean));
+  const kids = [];
+  for (let c = 0; c < COLS.length; c++) {
+    kids.push(cell(div().flex_1().min_w(0), links.filter(l => l.col < c).map(l => run(l.lane, slotColor(l.slot)))));
+    kids.push(cell(div().w(GUT).flex_none(), links.filter(l => l.col <= c).map(l => l.col < c ? run(l.lane, slotColor(l.slot))
+      : div().absolute().left(l.gx - T / 2).top(l.lane - T / 2).right(0).bottom(0)
+        .border_l(T).border_t(T).rounded_tl(R).border_color(slotColor(l.slot)))));
+  }
+  // The panel's cells: its padding, then each phone (half, centre column, half) with the gaps between.
+  const pcells = [cell(div().w(PANEL_PAD).flex_none(), links.map(l => run(l.lane, slotColor(l.slot))))];
+  for (let t = 0; t < n; t++) {
+    if (t) pcells.push(cell(div().w(TILE_GAP).flex_none(), links.filter(l => l.tile >= t).map(l => run(l.lane, slotColor(l.slot)))));
+    const before = links.filter(l => l.tile > t), mine = links.filter(l => l.tile === t);
+    pcells.push(div().flex_1().min_w(0).h_full().flex().flex_row()
+      .child(cell(div().flex_1(), [...before, ...mine].map(l => run(l.lane, slotColor(l.slot)))))
+      .child(cell(div().w(MID).flex_none(), [...before.map(l => run(l.lane, slotColor(l.slot))),
+        ...mine.map(l => div().absolute().left(-R).right((MID - T) / 2).top(l.lane - T / 2).bottom(0)
+          .border_t(T).border_r(T).rounded_tr(R).border_color(slotColor(l.slot)))]))
+      .child(cell(div().flex_1(), before.map(l => run(l.lane, slotColor(l.slot))))));
+  }
+  pcells.push(cell(div().w(PANEL_PAD).flex_none(), []));
+  kids.push(div().w("30%").flex_none().h_full().flex().flex_row().children(pcells));
+  return div().w_full().h(BAND).flex_none().flex().flex_row().children(kids);
+}
+
+// The gutter right of column `c`: each of its links leaves its card's right edge (a station there), turns up at
+// its own x and climbs to the band.
+export function gutter(plan, c) {
+  const mine = plan.links.filter(l => l.col === c);
+  return div().w(GUT).flex_none().h_full().relative().children(mine.flatMap(l => {
+    const col = slotColor(l.slot);
+    return [
+      div().absolute().left(-PAD_IN).top(0).w(PAD_IN + l.gx + T / 2).h(l.y + T / 2).border_r(T).border_b(T).rounded_br(R).border_color(col),
+      div().absolute().left(-PAD_IN - 8).top(l.y - 8).size(16).rounded(8).border(T).border_color(col).bg(C.glass),
+    ];
+  }));
+}
+
+// The card outline for a pinned agent: its first emulator's colour.
+export const pinColor = (plan, address) => plan?.colorOf?.[address] ? slotColor(plan.colorOf[address]) : null;
