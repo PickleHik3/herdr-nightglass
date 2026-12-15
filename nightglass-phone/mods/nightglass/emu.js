@@ -57,6 +57,10 @@ export function wantedDocks(leases) {
 export const EMU_LIVE_KEY = "nightglass.emu.live";
 export const emuLive = (value, address) => typeof value === "string" && value.split(",").includes(address);
 const liveList = (leases) => [...new Set(leases.map(leaseAddress))].sort().join(",");
+// The live emulators and their agents, for the board's Emulators panel (board.js, emuboard.js): a shared value,
+// [{ slot, address }] by slot. Empty when none (or the lease machine can't be read, as for the live list).
+export const EMU_DEVS_KEY = "nightglass.emu.devs";
+const devList = (leases) => [...leases].sort((a, b) => a.slot.localeCompare(b.slot)).map(l => ({ slot: l.slot, address: leaseAddress(l) }));
 
 // One step. `state`: newEmuState(). `api`: { panes, terminals, focused, run, readLeases() -> Promise<string>,
 // label(address, value) -> Promise, machines?, busy?() -> bool, share?(text) }. One claim or one split at a time per
@@ -75,6 +79,8 @@ export function emuTick(state, api, now) {
       state.leases = liveLeases(parseLeases(text), Math.floor(now / 1000));
       const live = liveList(state.leases);
       if (live !== state.live) { state.live = live; api.share?.(live); }
+      const devs = devList(state.leases), sig = JSON.stringify(devs);
+      if (sig !== state.devs) { state.devs = sig; api.shareDevs?.(devs); }
     },
       () => { state.failedAt = now; /* unreachable: keep what we had */ })
       .finally(() => { state.reading = false; });
@@ -82,7 +88,10 @@ export function emuTick(state, api, now) {
   // The lease machine can't be read (a read failed, and none has worked for 30 s): the sidebar's phone glyphs go. Only
   // after a failed read, so a window that was hidden for a while doesn't empty the list before its first new read.
   state.startAt ??= now;
-  if (state.failedAt != null && now - (state.okAt ?? state.startAt) > LIVE_STALE_MS && state.live !== "") { state.live = ""; api.share?.(""); }
+  if (state.failedAt != null && now - (state.okAt ?? state.startAt) > LIVE_STALE_MS && state.live !== "") {
+    state.live = ""; api.share?.("");
+    state.devs = "[]"; api.shareDevs?.([]);
+  }
   if (!state.leases) return false;
 
   const panes = api.panes() ?? [];
@@ -196,7 +205,8 @@ export function startEmuLauncher(cx, h) {
       return h.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 }).then(ok);
     },
     label: (addr, value) => h.hc(emuLabelArgs(addr, value)).then(ok),
-    share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); } };
+    share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); },
+    shareDevs: (devs) => { if (JSON.stringify(h.shared?.(EMU_DEVS_KEY) ?? []) !== JSON.stringify(devs)) h.setShared?.(EMU_DEVS_KEY, devs); } };
   cx.timer.every(1000, () => {
     if (h.hidden?.()) { state.failedAt = null; state.okAt = null; state.startAt = null; return; } // starts afresh when shown
     try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }
