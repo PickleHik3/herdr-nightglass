@@ -10,7 +10,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -689,7 +689,26 @@ eq("three devices: focus + thumb + 80", [L3.thumb > 0, L3.thumb < L3.phone, L3.w
 eq("target: capped at 40% of the pair", [targetWidth(416, 2000), targetWidth(416, 900), targetWidth(416, 0)], [416, 360, 416]);
 eq("rail", RAIL, 52);
 eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), closeDue(5, 0, 60000)], [true, true]);
-eq("self-close: never inside the first 10 s, never on one read", [closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
+// The props name the core as the window that split the dock does (omen: "amal-build"); office-win calls the same
+// core "server". Each window must still find the dock's pane, so the dock can name itself and close when the leases
+// end (2026-12-15: a dock split from omen stayed open on office-win as "nightglass-emu, waiting for a device").
+{
+  const props = { tab: "amal-build/tbadb8", terminal: "amal-build/t18m" };
+  const office = [{ pane: "server/adopt:p:t18m", tab: "server/tbadb8", terminal: "server/t18m" },
+    { pane: "server/p884", tab: "server/tbadb8", mod: "nightglass-emu" },
+    { pane: "server/pbed", tab: "server/tbcede", mod: "nightglass-emu" }];
+  const own = ownPane(office, "nightglass-emu", props.tab, props.terminal);
+  eq("own pane: found in a window that names the core differently, with that window's addresses",
+    own && [own.pane.pane, own.tab, own.terminal], ["server/p884", "server/tbadb8", "server/t18m"]);
+  eq("own pane: the opening window's own names still match",
+    ownPane([{ pane: "amal-build/p884", tab: "amal-build/tbadb8", mod: "nightglass-emu" }], "nightglass-emu", props.tab, props.terminal)?.terminal, "amal-build/t18m");
+  eq("own pane: a local tab (no machine part) gives a bare terminal",
+    ownPane([{ pane: "p1", tab: "tbadb8", mod: "nightglass-emu" }], "nightglass-emu", props.tab, props.terminal)?.terminal, "t18m");
+  eq("own pane: another tab's dock, a terminal pane, no tab: none",
+    [ownPane(office, "nightglass-emu", "amal-build/tbzzz", "x"), ownPane(office.slice(0, 1), "nightglass-emu", props.tab, "x"), ownPane(office, "nightglass-emu", null, null)],
+    [null, null, null]);
+}
+eq("self-close: never inside the first 10 s, never on one read",[closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
 eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);
 eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep(300, 416), resizeStep(415, 416)],
   [{ direction: "right", px: 130 }, { direction: "left", px: 116 }, null]);

@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -59,6 +59,7 @@ export default class EmuDock extends View {
     const p = H.props() ?? {};
     this.terminal = p.terminal ?? null;
     this.tab = p.tab ?? null;
+    this.myPane(); // this window's names for tab and terminal, as soon as the pane is known
     this.copy = Math.random().toString(36).slice(2, 8) || "c";
     this.devs = new Map();   // slot -> device (see addDev)
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
@@ -117,11 +118,20 @@ export default class EmuDock extends View {
 
   // The terminals whose leases this dock shows: the agent it was opened for, and any other in its tab.
   mine() {
+    this.myPane();
     const set = new Set(this.terminal ? [this.terminal] : []);
     for (const p of call("panes") ?? []) if (p.tab === this.tab && p.terminal) set.add(p.terminal);
     return set;
   }
-  myPane() { return (call("panes") ?? []).find(p => p.mod === "nightglass-emu" && p.tab === this.tab) ?? null; }
+  // The dock's pane in this window. The props name the machines as the window that split the dock does, which may not
+  // be this one's names (fit.js ownPane): take this window's, so mine(), tabShown() and closing match its panes.
+  myPane() {
+    const o = ownPane(call("panes"), "nightglass-emu", this.tab, this.terminal);
+    if (!o) return null;
+    this.tab = o.tab;
+    if (o.terminal) this.terminal = o.terminal;
+    return o.pane;
+  }
 
   // ---- leases ----
   pollLeases(cx) {

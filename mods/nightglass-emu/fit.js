@@ -61,6 +61,20 @@ export const toDevice = (fx, fy, dev) => ({
 export const CLOSE_READS = 2, CLOSE_GRACE_MS = 10000;
 export const closeDue = (empty, openedAt, now) => empty >= CLOSE_READS && now - openedAt > CLOSE_GRACE_MS;
 
+// The dock's own pane among `panes` (Herdr's panes()), for the props' `tab` and `terminal`, with those two as this
+// window names them: { pane, tab, terminal }, or null. An address is "<machine>/<id>" (no machine part: this
+// computer), and every window names the machines itself, while the ids are the core's. The props carry the names of
+// the window that split the dock (omen calls amal-build's core "amal-build", office-win calls it "server"), so the
+// pane is found by the tab's id, and the agent terminal, in the same core as its tab, takes the tab's machine part.
+const idOf = (a) => a.slice(a.lastIndexOf("/") + 1);
+export function ownPane(panes, mod, tab, terminal) {
+  if (typeof tab !== "string" || !tab) return null;
+  const p = (panes ?? []).find(x => x.mod === mod && typeof x.tab === "string" && idOf(x.tab) === idOf(tab)) ?? null;
+  if (!p) return null;
+  const machine = p.tab.slice(0, p.tab.lastIndexOf("/") + 1);
+  return { pane: p, tab: p.tab, terminal: typeof terminal === "string" && terminal ? machine + idOf(terminal) : null };
+}
+
 // The pane or window was resized by something other than the dock's own steps: the dock went from `base` to `w`, so
 // the dock and agent pane together (`total`) changed by the same ratio (Herdr keeps split ratios on a window resize).
 export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ? Math.round(total * w / base) : total;
