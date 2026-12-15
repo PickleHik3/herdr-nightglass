@@ -91,7 +91,7 @@ export class EmuMatrix extends View {
     const cfg = slotFor(w.slot, this.host);
     if (!cfg) return;
     this.devs.set(w.slot, { slot: w.slot, address: w.address, cfg, serial: cfg.serial, model: null, sdk: null, booted: false,
-      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null, streaming: false, stopping: null,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: null, streaming: false, stopping: null,
       startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
   }
   shown(d) { return d.rot % 2 ? { w: d.h, h: d.w } : { w: d.w, h: d.h }; }
