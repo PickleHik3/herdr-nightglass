@@ -1,7 +1,7 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - no two lines touch, on many random boards (1-3 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, BAND, LANE0, LANE, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, BAND, LANE0, LANE, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -35,6 +35,15 @@ eq("no emulators: no plan", emuPlan([], cols(["a"])), null);
 eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, padding 18)",
   [pinHeight({}, "working"), pinHeight({ report: "x", branch: "main" }, "done"), pinHeight({ cwd: "/x" }, "waiting"), pinHeight({ report: "x" }, "waiting")],
   [4 + 18 + 18 + 18 + 28 + 10, 4 + 18 + 18 + 18 + 16 + 15 + 28 + 20, 4 + 18 + 18 + 18 + 60 + 15 + 28 + 20, 4 + 18 + 18 + 18 + 60 + 28 + 15]);
+{ // phones: the row's width shared by the phones there now, fitted to the panel's height
+  const row = 646, tall = 1240, a = 2.2;
+  const one = phoneSize(row, tall, 1, a), two = phoneSize(row, tall, 2, a), three = phoneSize(row, tall, 3, a);
+  eq("phones: three in the row each get a third of it, not two's half (a third emulator in an unchanged panel)",
+    [three.w, two.w], [Math.floor((row - 2 * TILE_GAP) / 3), Math.floor((row - TILE_GAP) / 2)]);
+  eq("phones: one alone is held by the panel's height", one.h <= tall - 2 - 28 - 16 - 16 - 16 - 12, true);
+  const fits = [1, 2, 3].every(n => { const p = phoneSize(row, tall, n, a); return n * p.w + (n - 1) * TILE_GAP <= row; });
+  eq("phones: n phones and their gaps fit the row", fits, true);
+}
 eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), [1, 3, 7].includes(slotHue("pong"))], [2, 8, 6, true]);
 eq("slots in a fixed order", sortDevs([{ slot: "office" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "office", "zz"]);
 
