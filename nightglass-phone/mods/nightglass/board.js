@@ -8,7 +8,7 @@ import { run, shared, setShared, layout } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
-import { emuPlan, pinFirst, PIN_H, COLS } from "./emuroute.js";
+import { emuPlan, pinFirst, pinHeight, ROW, COLS } from "./emuroute.js";
 import { setPlan, bandRow, gutter, pinColor } from "./emuboard.js";
 
 // ---- shown or not: the main stack's active child ----
@@ -60,6 +60,8 @@ function card(r, k, pin = null) {
   const q = k === "waiting" ? questionOf(r.address) : null;
   const sub = k === "waiting" ? null : r.report;
   const where = [r.branch, r.cwd].filter(Boolean).join(" · ");
+  // A pinned card's rows have fixed heights (emuroute.js pinHeight adds them up for its line).
+  const fix = (el, px) => pin ? el.h(px).line_height(`${px}px`).flex_none() : el;
   // The whole card opens the agent; the buttons stop the press.
   return h_flex().id(`tn-bc-${r.address}`).w_full().flex_none().items_stretch().rounded(10).overflow_hidden()
     .when(!!pin, el => el.h(pin?.h ?? 0))
@@ -71,19 +73,21 @@ function card(r, k, pin = null) {
     .child(div().w(3).flex_none().bg(tint))
     .child(v_flex().flex_1().min_w(0).pl(10).pr(10).py(9).gap(5)
       // Which machine: its glyph (the sidebar tile's), then where in it; the column already says the status.
-      .child(h_flex().w_full().gap(6).items_center().text_size(11).text_color(C.muted)
+      .child(fix(h_flex().w_full().gap(6).items_center().text_size(11).text_color(C.muted), ROW.machine)
         .child(machineGlyph(r.machine, 18))
         .child(div().flex_none().max_w(110).truncate().font_medium().text_color(C.fg).child(r.machineName))
         .child(div().flex_1().min_w(0).truncate().child(r.spaceName ?? ""))
         .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(k === "waiting" ? tint : C.muted).child(when(r, k))))
-      .child(div().w_full().min_w(0).truncate().text_size(13).font_semibold().text_color(C.fg).child(r.title))
-      .when(k === "waiting", el => el.child(v_flex().w_full().px(8).py(6).gap(2).rounded(7).bg(alpha(tint, 0.10))
-        .child(div().font_family(MONO).text_size(10).font_semibold().text_color(tint).child("ASKS YOU"))
-        .child(div().w_full().min_w(0).text_size(12).text_color(q ? C.fg : C.muted).when(!!pin, el => el.max_h(34).overflow_hidden())
+      .child(fix(div().w_full().min_w(0).truncate().text_size(13).font_semibold().text_color(C.fg), ROW.title).child(r.title))
+      .when(k === "waiting", el => el.child(fix(v_flex().w_full().px(8).py(6).gap(2).rounded(7).bg(alpha(tint, 0.10)), ROW.ask)
+        .child(fix(div().font_family(MONO).text_size(10).font_semibold().text_color(tint), ROW.askLabel).child("ASKS YOU"))
+        // Pinned: two whole lines of the question at most.
+        .child(div().w_full().min_w(0).text_size(12).text_color(q ? C.fg : C.muted)
+          .when(!!pin, el => el.h(2 * ROW.askLine).line_height(`${ROW.askLine}px`).flex_none().overflow_hidden())
           .child(q ?? r.report ?? "reading its screen…"))))
-      .when(!!sub, el => el.child(div().w_full().min_w(0).truncate().text_size(12).text_color(C.muted).child(sub)))
-      .when(!!where, el => el.child(div().w_full().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.dim).child(where)))
-      .child(h_flex().w_full().gap(6).pt(2).items_center()
+      .when(!!sub, el => el.child(fix(div().w_full().min_w(0).truncate().text_size(12).text_color(C.muted), ROW.sub).child(sub)))
+      .when(!!where, el => el.child(fix(div().w_full().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.dim), ROW.where).child(where)))
+      .child(fix(h_flex().w_full().gap(6).pt(2).items_center(), ROW.buttons)
         .child(button(`tn-bo-${r.address}`, k === "waiting" ? "Answer" : "Open", k === "waiting", tint, () => open(r)))
         .when(k === "done", el => el.child(button(`tn-bd-${r.address}`, "Dismiss", false, tint, () => dismiss([r]))))
         .child(div().flex_1())
@@ -97,7 +101,7 @@ function card(r, k, pin = null) {
 function column(k, all, plan = null) {
   const tint = COL[k].color();
   const { pins, rest: rows } = pinFirst(all, plan?.pinned[COLS.indexOf(k)]);
-  const pinOf = (r) => ({ h: k === "waiting" ? PIN_H.waiting : PIN_H.other, color: pinColor(plan, r.address) ?? C.rim });
+  const pinOf = (r) => ({ h: pinHeight(r, k), color: pinColor(plan, r.address) ?? C.rim });
   return v_flex().id(`tn-bcol-${k}`).flex_1().min_w(0).h_full().gap(8).p(8).rounded(16).bg(C.glass).border(1).border_color(C.rim).shadow_sm()
     .child(h_flex().w_full().h(26).flex_none().px(4).gap(8).items_center()
       .child(k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(tint) : k === "done" ? ico("check", 11, tint) : mark(k))

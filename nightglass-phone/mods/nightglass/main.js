@@ -17,7 +17,7 @@ import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, rende
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
-import { EmuMatrix } from "./emuboard.js";
+import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy } from "./emu.js";
@@ -208,6 +208,9 @@ export default class Nightglass extends View {
       cx.notify();
     });
   }
+
+  // The board's emulator streams end with it (a mod reload, the window closing), not 15 s later (emuboard.js).
+  async close() { if (props()?.role === "board") await stopBoardStreams(); }
 
   // Every role gets the design's 13 px body size as its base, so text without its own size
   // never falls back to Herdr's larger UI default.

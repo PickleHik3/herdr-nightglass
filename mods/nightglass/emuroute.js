@@ -20,7 +20,18 @@ export const T = 3, R = 8;       // line width, corner radius
 export const PAD_IN = 9;         // a column's border and padding: from a card's right edge to the gutter
 export const CARD_TOP = 43;      // a column's border, padding, header and gap: to its first card
 export const CARD_GAP = 8;
-export const PIN_H = { waiting: 180, other: 132 }; // a pinned card's height
+// A pinned card's rows, each at a fixed height and line height (board.js card), so its height is known exactly: its
+// border (2 + 2) and padding (9 + 9), then the machine row, the title, a waiting agent's question box (padding 12,
+// label 14, gap 2, two 16 px lines), the report, the branch and folder, the buttons; 5 px between rows.
+export const ROW = { machine: 18, title: 18, ask: 60, askLabel: 14, askLine: 16, sub: 16, where: 15, buttons: 28 };
+export function pinHeight(r, k) {
+  const rows = [ROW.machine, ROW.title];
+  if (k === "waiting") rows.push(ROW.ask);
+  else if (r?.report) rows.push(ROW.sub);
+  if (r?.branch || r?.cwd) rows.push(ROW.where);
+  rows.push(ROW.buttons);
+  return 4 + 18 + rows.reduce((a, b) => a + b, 0) + 5 * (rows.length - 1);
+}
 export const STUB = 10;          // an agent with two emulators: its lines leave the card this far apart
 export const PANEL_PAD = 17;     // the panel's border and side padding, mirrored by the band
 export const TILE_GAP = 12;      // between phones, mirrored by the band
@@ -40,8 +51,6 @@ export function slotHue(slot) {
 }
 const slotRank = (s) => { const i = SLOT_ORDER.indexOf(s); return i < 0 ? SLOT_ORDER.length : i; };
 export const sortDevs = (devs) => [...(devs ?? [])].sort((a, b) => slotRank(a.slot) - slotRank(b.slot) || String(a.slot).localeCompare(String(b.slot)));
-
-const pinH = (k) => k === "waiting" ? PIN_H.waiting : PIN_H.other;
 
 // The plan for `devs` ([{ slot, address }]: the live emulators and their agents) over the board's columns (`cols`:
 // { waiting, working, done, idle } of rows with `address`, as board.js shows them). Returns null without devs, else:
@@ -63,7 +72,7 @@ export function emuPlan(devs, cols) {
       const mine = by.get(r.address);
       if (!mine || pins.includes(r.address)) continue;
       pins.push(r.address);
-      const h = pinH(k), mid = y + h / 2;
+      const h = pinHeight(r, k), mid = y + h / 2;
       mine.forEach((d, s) => links.push({ slot: d.slot, address: d.address, col: c, y: mid + (s - (mine.length - 1) / 2) * STUB }));
       colorOf[r.address] = mine[0].slot;
       y += h + CARD_GAP;

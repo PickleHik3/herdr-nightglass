@@ -17,6 +17,11 @@ const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
 const FRAME_MS = 100, INFO_MS = 5000, ALIVE_MS = 3000, DEAD_MS = 10000, ERR_RETRY_MS = 60000, STACK = 6;
 const STREAM_W = 320; // the stream's width: the phones are about 200 px wide
 const BOOT_S = 60;
+const LABEL_H = 16, META_H = 16, STATIONS_H = 28; // the panel's rows around each phone (its height fits what is left)
+let GEN = 0; // stream folders, unique per app run: an image path once shown is never redrawn, so none is reused
+const live = new Set(); // the panels, for stopBoardStreams
+// Stops every board stream (main.js: the board view closing, a mod reload). stream.sh would stop by itself 15 s later.
+export const stopBoardStreams = () => Promise.all([...live].flatMap(v => [...v.devs.values()].map(d => v.stopStream(d))));
 
 const fn = (name) => typeof H[name] === "function" ? H[name] : null;
 const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
@@ -43,8 +48,10 @@ export class EmuMatrix extends View {
     this.devs = new Map();  // slot -> device
     this.copy = Math.random().toString(36).slice(2, 8) || "b";
     this.tileW = null;      // logical px
+    this.panelH = null;
     this.sig = "";
     if (call("checking")) return;
+    live.add(this);
     cx.timer.every(1000, (cx) => this.tick(cx));
     cx.timer.every(INFO_MS, (cx) => { if (this.active()) this.pollInfo(cx); });
     cx.timer.every(FRAME_MS, (cx) => {
@@ -59,11 +66,14 @@ export class EmuMatrix extends View {
   tick(cx) {
     const want = new Map((current.plan?.tiles ?? []).map(d => [d.slot, d]));
     for (const [s, d] of this.devs) if (!want.has(s)) { this.stopStream(d); this.devs.delete(s); }
+    // This machine's name first: a slot whose emulator is here streams with its adb directly (leases.js slotFor).
     if (this.host === undefined && want.size) {
-      this.host = null;
-      call("exec", "uname", ["-n"], { timeout: 5000 })?.then((r) => { this.host = r?.code === 0 ? r.stdout.trim() : null; }, () => {});
-      return;
+      this.host = "?";
+      const p = call("exec", "uname", ["-n"], { timeout: 5000 });
+      if (!p) this.host = null;
+      else p.then((r) => { this.host = r?.code === 0 ? r.stdout.trim() : null; }, () => { this.host = null; });
     }
+    if (this.host === undefined || this.host === "?") return;
     for (const [s, w] of want) {
       if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); }
       this.devs.get(s).address = w.address;
@@ -122,11 +132,12 @@ export class EmuMatrix extends View {
     const size = `${even(STREAM_W)}x${even(STREAM_W * s.h / s.w)}`;
     const local = !d.cfg.ssh;
     const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
-    d.key = `${d.slot}-${this.copy}-${++d.gen}`;
+    d.key = `${d.slot}-${this.copy}-${++GEN}`;
     d.streamRot = d.rot;
     Object.assign(d, { streaming: true, startedAt: Date.now(), progressAt: 0, hb: null, err: null, frame: null, ticks: [] });
     d.stack.length = 0;
-    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${EMU_DIR}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size], { timeout: 10000 })
+    const sh = `${H.appHome()}/${EMU_DIR}/stream.sh`;
+    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", sh, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
       .catch(() => { d.streaming = false; d.err = "No stream: is the nightglass-emu mod installed?"; d.errAt = Date.now(); });
   }
@@ -173,7 +184,7 @@ export class EmuMatrix extends View {
     }
   }
 
-  async close() { await Promise.all([...this.devs.values()].map(d => this.stopStream(d))); }
+  async close() { live.delete(this); await Promise.all([...this.devs.values()].map(d => this.stopStream(d))); }
 
   // ---- drawing: tiles in the same places as the band's phone cells (PANEL_PAD, TILE_GAP, MID) ----
   render() {
@@ -183,8 +194,9 @@ export class EmuMatrix extends View {
     const cells = (f) => tiles.flatMap((d, t) => t ? [div().w(TILE_GAP).flex_none(), f(d, t)] : [f(d, t)]);
     return div().id("tn-emu-panel").size_full().flex().flex_col().px(PANEL_PAD - 1).pb(12).rounded(16).bg(C.glass)
       .border(1).border_color(C.rim).shadow_sm()
+      .on_size_change((s, cx) => { const h = s.height / zoom(); if (!(Math.abs(h - (this.panelH ?? 0)) < 1)) { this.panelH = h; cx.notify(); } })
       // Stations: each linked phone's line comes down from the panel's top edge to here.
-      .child(div().w_full().h(28).flex_none().flex().flex_row().children(cells((d, t) => {
+      .child(div().w_full().h(STATIONS_H).flex_none().flex().flex_row().children(cells((d, t) => {
         const l = linked.get(t), col = l ? slotColor(l.slot) : null;
         return div().flex_1().min_w(0).flex().flex_row()
           .child(div().flex_1())
@@ -205,20 +217,23 @@ export class EmuMatrix extends View {
     const d = this.devs.get(w.slot);
     const col = slotColor(w.slot);
     const name = d?.model ?? w.slot;
-    const pw = Math.max(60, Math.floor(this.tileW ?? 0));
-    const ph = Math.round(pw * (d ? this.aspect(d) : 2.2));
+    // As wide as the tile, unless that is taller than the panel has room for (one phone: the whole panel's width).
+    const a = d ? this.aspect(d) : 2.2;
+    const room = (this.panelH ?? 0) - 2 - STATIONS_H - LABEL_H - META_H - 2 * 8 - 12;
+    const pw = Math.max(60, Math.floor(Math.min(this.tileW ?? 0, room > 0 ? room / a : Infinity)));
+    const ph = Math.round(pw * a);
     const live = d?.state === "live";
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8).cursor_pointer()
       .tooltip(`Open the agent using ${w.slot}`)
       .on_click(() => { call("run", "agent.focus", { terminal: w.address }); call("run", "layout.select", { stack: "main-stack", child: "main" }); })
-      .child(div().w_full().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
+      .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(w.slot)))
-      .when(this.tileW != null, el => el.child(this.phone(d, pw, ph)))
-      .child(div().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta));
+      .when(this.tileW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
+      .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta));
   }
 
   phone(d, w, h) {
