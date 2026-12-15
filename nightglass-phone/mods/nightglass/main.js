@@ -17,6 +17,7 @@ import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, rende
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
+import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy } from "./emu.js";
@@ -52,6 +53,7 @@ function live(fn) {
 export default class Nightglass extends View {
   init(_p, cx) {
     const role = props()?.role;
+    this.role = role; // for close(), as nightglass-phone does
     this.stats = {};   // machine key -> { tried, at, data, fail }
     this.statsBusy = {};
     this.hover = null;
@@ -93,6 +95,7 @@ export default class Nightglass extends View {
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
     // re-renders every 30 s for the timers.
     if (role === "board") {
+      this.emuMatrix = cx.new(EmuMatrix); // the Emulators panel, shown while an agent's emulator runs (emuboard.js)
       // The block stays alive in the stack when the "board" option is off: no reads then.
       if (boardEnabled()) pollQuestions(cx, snapshot().rows);
       cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
@@ -206,6 +209,9 @@ export default class Nightglass extends View {
       cx.notify();
     });
   }
+
+  // The board's emulator streams end with it (a mod reload, the window closing), not 15 s later (emuboard.js).
+  async close() { if (this.role === "board") await stopBoardStreams(); }
 
   // Every role gets the design's 13 px body size as its base, so text without its own size
   // never falls back to Herdr's larger UI default.
