@@ -37,6 +37,19 @@ export const PANEL_PAD = 17;     // the panel's border and side padding, mirrore
 export const TILE_GAP = 12;      // between phones, mirrored by the band
 export const MID = 16;           // a phone's centre column, where its line comes down: exact centre without measuring
 export const COLS = ["waiting", "working", "done", "idle"];
+// The panel's rows around each phone: its stations, a phone's name and its meta line (emuboard.js).
+export const STATIONS_H = 28, LABEL_H = 16, META_H = 16;
+
+// A phone's size in the panel: as wide as its tile (the tiles row's width shared by `n` phones), unless that is
+// taller than the panel has room for below the stations and the name, and above the meta line. Taken from the row's
+// width every time, not from a tile width worked out once: a phone added in a panel that kept its size would keep
+// the width of one fewer.
+export function phoneSize(rowW, panelH, n, aspect) {
+  const tile = (rowW - TILE_GAP * Math.max(0, n - 1)) / Math.max(1, n);
+  const room = panelH - 2 - STATIONS_H - LABEL_H - META_H - 2 * 8 - 12;
+  const w = Math.max(60, Math.floor(Math.min(tile, room > 0 ? room / aspect : Infinity)));
+  return { w, h: Math.round(w * aspect) };
+}
 
 // The slots in a fixed order, each with its colour: an index into the palette's machine colours (lib.js PALETTES mach:
 // 0 fg, 1 blue, 2 sky, 3 teal, 4 green, 5 amber, 6 orange, 7 rose, 8 violet). Away from the status colours.
