@@ -41,8 +41,8 @@ export function layoutFor(n, W, H, aspect) {
 // The width to ask for: the phones' want, never more than 40% of the dock and the agent's pane together (`total`).
 export const targetWidth = (want, total) => Math.round(total > 0 ? Math.min(want, total * CAP) : want);
 
-// pane.resize for the dock (the right pane) to go from `w` to `target`: "left" moves the border left (wider),
-// "right" narrower. `ratio`: measured width change per px asked (1 when unknown). null when close enough.
+// The step for the dock to go from `w` to `target`: "left" wider, "right" narrower (dockResize turns it into the
+// pane.resize call). `ratio`: measured width change per px asked (1 when unknown). null when close enough.
 export function resizeStep(w, target, ratio = 1) {
   const d = target - w;
   if (Math.abs(d) <= 2) return null;
@@ -137,6 +137,17 @@ export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
   sz.asked = step.direction === "left" ? step.px : -step.px;
   sz.askedAt = now;
   return step;
+}
+
+// The pane.resize call for a sizer step: `dock` is the dock's pane, `agent` the pane on its left (the launcher splits
+// the dock to the right of the agent). Herdr moves the border on the side it is told, else (no pane there) the other
+// one. So only the border between agent and dock moves, whatever is right of the dock (a second column): the dock
+// widens by moving its own left border left, and narrows by the agent's right border moving right. Without the
+// agent's pane in its tab: no narrowing (the dock's own "right" would widen it into its right neighbour).
+export function dockResize(step, dock, agent) {
+  if (!step || !dock) return null;
+  if (step.direction === "left") return { pane: dock, direction: "left", px: step.px };
+  return agent ? { pane: agent, direction: "right", px: step.px } : null;
 }
 
 // ---- the stream's life: `d` = { streaming, stopping, booted, startedAt, progressAt, err, errAt } ----

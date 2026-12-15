@@ -10,7 +10,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -413,6 +413,34 @@ const copy = (want, total) => ({ want, sz: Object.assign(newSizer(), { total, ba
   const d = copy(700, 2 * 900 + 8), S = sizerRig([d], 900);
   S.round();
   eq("over the cap: one refit down to min(want, 40%)", [S.asks, S.w], [1, 700]);
+}
+{ // a second column right of the dock (agent | dock | column): the dock sizes itself by the border it shares with the
+  // agent and never moves the column. Herdr's pane.resize moves the border on the named side, else the other one
+  // (probed on office-win 2026-12-15); the dock's old "right" step widened it into the column, three tries over.
+  const row = { ids: ["agent", "dock", "col2"], w: [1120, 1120, 2250] };
+  const resize = ({ pane, direction, px }) => {
+    const i = row.ids.indexOf(pane), last = row.ids.length - 1;
+    const b = direction === "right" ? (i < last ? i : i - 1) : (i > 0 ? i - 1 : 0); // border between b and b+1
+    const d = direction === "right" ? px : -px;
+    row.w[b] += d; row.w[b + 1] -= d;
+  };
+  const sim = (want, hidden = false) => {
+    const c = copy(want, 2 * row.w[1] + 8);
+    let now = 0;
+    for (let i = 0; i < 12; i++) {
+      now += 1000;
+      if (c.seen !== row.w[1]) { sizerSize(c.sz, row.w[1], c.seen, now, true); c.seen = row.w[1]; }
+      sizerSettle(c.sz, row.w[1], now);
+      const call = dockResize(sizerStep(c.sz, { w: row.w[1], want, hidden, sig: String(hidden), shown: true, now }), "dock", "agent");
+      if (call) resize(call);
+    }
+  };
+  sim(416);
+  eq("second column: the dock narrows to what its phone wants, the column keeps its width", [Math.abs(row.w[1] - 416) <= 2, row.w[2]], [true, 2250]);
+  sim(416, true);
+  eq("second column: folding to the rail moves only the agent's border", [Math.abs(row.w[1] - RAIL) <= 2, row.w[2]], [true, 2250]);
+  const before = row.w[2];
+  eq("second column: no agent pane, no narrowing step", [dockResize({ direction: "right", px: 50 }, "dock", null), row.w[2]], [null, before]);
 }
 { // a lone phone-layout copy never sizes: callers skip it; and a copy not showing its tab does not either
   const c = copy(500, 2000);
