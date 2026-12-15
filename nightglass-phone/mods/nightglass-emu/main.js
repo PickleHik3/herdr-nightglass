@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -397,9 +397,12 @@ export default class EmuDock extends View {
     if (!me || !this.size || onPhone()) return;
     this.measureTotal();
     const { w, h } = this.size;
+    // The agent's pane, on the dock's left: dockResize narrows the dock through it.
+    const agent = this.terminal ? (call("panes") ?? []).find(p => p.terminal === this.terminal && p.tab === me.tab)?.pane ?? null : null;
     const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll()).want, hidden: this.hidden,
-      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now() });
-    if (step) call("run", "pane.resize", { pane: me.pane, direction: step.direction, px: step.px });
+      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now(), narrow: !!agent });
+    const r = dockResize(step, me.pane, agent);
+    if (r) call("run", "pane.resize", r);
   }
   setHidden(v, cx) {
     this.hidden = v;

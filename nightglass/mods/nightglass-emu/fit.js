@@ -41,8 +41,8 @@ export function layoutFor(n, W, H, aspect) {
 // The width to ask for: the phones' want, never more than 40% of the dock and the agent's pane together (`total`).
 export const targetWidth = (want, total) => Math.round(total > 0 ? Math.min(want, total * CAP) : want);
 
-// pane.resize for the dock (the right pane) to go from `w` to `target`: "left" moves the border left (wider),
-// "right" narrower. `ratio`: measured width change per px asked (1 when unknown). null when close enough.
+// The step for the dock to go from `w` to `target`: "left" wider, "right" narrower (dockResize turns it into the
+// pane.resize call). `ratio`: measured width change per px asked (1 when unknown). null when close enough.
 export function resizeStep(w, target, ratio = 1) {
   const d = target - w;
   if (Math.abs(d) <= 2) return null;
@@ -88,7 +88,7 @@ export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ?
 // layout never calls these. All times are ms.
 export const ASK_MS = 1500, SETTLE_MS = 600, MAX_TRIES = 3;
 export const newSizer = () => ({ total: null, ratio: 1, asked: 0, askedAt: 0, before: 0, tries: 0, sig: null, base: null,
-  dirtyAt: 0, moved: false, converging: false, goal: 0 });
+  dirtyAt: 0, moved: false, converging: false, goal: 0, stuck: false });
 
 // A new measured width `w` (`was`: the one before, null at first). `shown`: this window shows the dock's tab (else
 // the size is not the dock's own).
@@ -116,19 +116,23 @@ export function sizerSettle(sz, w, now) {
 }
 
 // The pane.resize to ask for now, or null. `want`: the phones' width (layoutFor), `sig`: what the dock shows.
-export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
+// `narrow`: the agent's pane is in the dock's tab (dockResize narrows through it); false: no narrowing step.
+// A narrowing that gets no size back (the agent's pane is not beside the dock, so its border is another pane's, or the
+// app clamped it) is not asked again until the dock has a new reason of its own (`sig`): one push of a stranger's
+// border per reason at most.
+export function sizerStep(sz, { w, want, hidden, sig, shown, now, narrow = true }) {
   if (!shown || !(w > 0)) return null;
-  if (sz.asked && now - sz.askedAt > ASK_MS) sz.asked = 0; // the app clamped it: no size came back
+  if (sz.asked && now - sz.askedAt > ASK_MS) { if (sz.asked < 0) sz.stuck = true; sz.asked = 0; } // no size came back
   if (sz.asked) return null;
   if (sz.total == null && !hidden) return null;
   let own = sz.converging;
-  if (sig !== sz.sig) { sz.sig = sig; sz.tries = 0; own = true; }
+  if (sig !== sz.sig) { sz.sig = sig; sz.tries = 0; sz.stuck = false; own = true; }
   const over = !sz.dirtyAt && !hidden && sz.total > 0 && w > sz.total * CAP + 2;
   if (!own && !over) return null;
   if (sz.tries >= MAX_TRIES) { sz.converging = false; return null; }
   const goal = hidden ? RAIL : targetWidth(want, sz.total ?? 0);
   const step = resizeStep(w, goal, sz.ratio);
-  if (!step) { sz.converging = false; return null; }
+  if (!step || (step.direction === "right" && (!narrow || sz.stuck))) { sz.converging = false; return null; }
   sz.tries++;
   sz.moved = true;
   sz.converging = own;
@@ -137,6 +141,17 @@ export function sizerStep(sz, { w, want, hidden, sig, shown, now }) {
   sz.asked = step.direction === "left" ? step.px : -step.px;
   sz.askedAt = now;
   return step;
+}
+
+// The pane.resize call for a sizer step: `dock` is the dock's pane, `agent` the pane on its left (the launcher splits
+// the dock to the right of the agent). Herdr moves the border on the side it is told, else (no pane there) the other
+// one. So only the border between agent and dock moves, whatever is right of the dock (a second column): the dock
+// widens by moving its own left border left, and narrows by the agent's right border moving right. Without the
+// agent's pane in its tab: no narrowing (the dock's own "right" would widen it into its right neighbour).
+export function dockResize(step, dock, agent) {
+  if (!step || !dock) return null;
+  if (step.direction === "left") return { pane: dock, direction: "left", px: step.px };
+  return agent ? { pane: agent, direction: "right", px: step.px } : null;
 }
 
 // ---- the stream's life: `d` = { streaming, stopping, booted, startedAt, progressAt, err, errAt } ----

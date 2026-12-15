@@ -10,7 +10,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -387,16 +387,33 @@ const copy = (want, total) => ({ want, sz: Object.assign(newSizer(), { total, ba
   for (let i = 0; i < 60; i++) R2.round();
   eq("two copies: total moves stay few", R2.asks <= 4, true);
 }
-{ // a resize the app clamps (no size comes back): asked does not stay stuck, and the tries end
-  const R = sizerRig([copy(500, 2000)], 900, true);
+{ // a widening the app clamps (no size comes back): asked does not stay stuck, and the tries end
+  const R = sizerRig([copy(900, 3000)], 500, true);
   R.round();
   eq("clamped: asked while waiting", R.copies[0].sz.asked !== 0, true);
   for (let i = 0; i < 20; i++) R.round();
   eq("clamped: the tries end at 3 asks", R.asks, 3);
-  const C = sizerRig([copy(500, 2000)], 900, true);
+  const C = sizerRig([copy(900, 3000)], 500, true);
   C.round(); const a1 = C.asks; C.round(); const a2 = C.asks; C.round();
   eq("clamped: waits for the answer, then asks again (not stuck)", [a1, a2, C.asks], [1, 1, 2]);
+  // a narrowing (the agent's border) with no size back: the agent's pane is not beside the dock, so its border is
+  // another one; one ask per reason of the dock's own, not three
+  const N = sizerRig([copy(500, 2000)], 900, true);
+  for (let i = 0; i < 20; i++) N.round();
+  eq("narrowing with no size back: one ask, then none until a new reason", N.asks, 1);
+  N.copies[0].sig = "b";
+  for (let i = 0; i < 20; i++) N.round();
+  eq("narrowing with no size back: a new reason asks once more", N.asks, 2);
 }
+{ // no agent pane: no narrowing step, and nothing recorded as asked (a drag meanwhile is not taken as our result)
+  const c = copy(500, 2000);
+  eq("no agent pane: no step", sizerStep(c.sz, { w: 900, want: 500, hidden: false, sig: "a", shown: true, now: 1, narrow: false }), null);
+  eq("no agent pane: nothing asked, no try used", [c.sz.asked, c.sz.tries], [0, 0]);
+  eq("no agent pane: widening still asked", sizerStep(copy(900, 3000).sz, { w: 500, want: 900, hidden: false, sig: "a", shown: true, now: 1, narrow: false })?.direction, "left");
+}
+eq("dockResize: wider moves the dock's left border, narrower the agent's right one, none without a step or agent",
+  [dockResize({ direction: "left", px: 9 }, "d", "a"), dockResize({ direction: "right", px: 9 }, "d", "a"), dockResize(null, "d", "a"), dockResize({ direction: "right", px: 9 }, "d", null)],
+  [{ pane: "d", direction: "left", px: 9 }, { pane: "a", direction: "right", px: 9 }, null, null]);
 { // an outside window resize keeping the ratio: total rescaled, no refit; a dock over its cap: one refit
   const c = copy(700, 2000);
   const R = sizerRig([c], 800);
@@ -413,6 +430,52 @@ const copy = (want, total) => ({ want, sz: Object.assign(newSizer(), { total, ba
   const d = copy(700, 2 * 900 + 8), S = sizerRig([d], 900);
   S.round();
   eq("over the cap: one refit down to min(want, 40%)", [S.asks, S.w], [1, 700]);
+}
+{ // a second column right of the dock (agent | dock | column): the dock sizes itself by the border it shares with the
+  // agent and never moves the column. Herdr's pane.resize moves the border on the named side, else the other one
+  // (probed on office-win 2026-12-15); the dock's old "right" step widened it into the column, three tries over.
+  const row = { ids: ["agent", "dock", "col2"], w: [1120, 1120, 2250] };
+  const resize = ({ pane, direction, px }) => {
+    const i = row.ids.indexOf(pane), last = row.ids.length - 1;
+    const b = direction === "right" ? (i < last ? i : i - 1) : (i > 0 ? i - 1 : 0); // border between b and b+1
+    const d = direction === "right" ? px : -px;
+    row.w[b] += d; row.w[b + 1] -= d;
+  };
+  const sim = (want, hidden = false) => {
+    const c = copy(want, 2 * row.w[1] + 8);
+    let now = 0;
+    for (let i = 0; i < 12; i++) {
+      now += 1000;
+      if (c.seen !== row.w[1]) { sizerSize(c.sz, row.w[1], c.seen, now, true); c.seen = row.w[1]; }
+      sizerSettle(c.sz, row.w[1], now);
+      const call = dockResize(sizerStep(c.sz, { w: row.w[1], want, hidden, sig: String(hidden), shown: true, now }), "dock", "agent");
+      if (call) resize(call);
+    }
+  };
+  sim(416);
+  eq("second column: the dock narrows to what its phone wants, the column keeps its width", [Math.abs(row.w[1] - 416) <= 2, row.w[2]], [true, 2250]);
+  sim(416, true);
+  eq("second column: folding to the rail moves only the agent's border", [Math.abs(row.w[1] - RAIL) <= 2, row.w[2]], [true, 2250]);
+  // the person moved a pane X between the agent and the dock: the agent's border is X's, so the dock's width does not
+  // change; X moves by one step for each reason the dock has, not three
+  const row4 = { ids: ["agent", "X", "dock", "col2"], w: [800, 800, 1120, 1780] };
+  const resize4 = ({ pane, direction, px }) => {
+    const i = row4.ids.indexOf(pane), last = row4.ids.length - 1;
+    const b = direction === "right" ? (i < last ? i : i - 1) : (i > 0 ? i - 1 : 0);
+    const d = direction === "right" ? px : -px;
+    row4.w[b] += d; row4.w[b + 1] -= d;
+  };
+  { const c = copy(416, 2 * 1120 + 8); let now = 0, first = null;
+    for (let i = 0; i < 12; i++) {
+      now += 1000;
+      if (c.seen !== row4.w[2]) { sizerSize(c.sz, row4.w[2], c.seen, now, true); c.seen = row4.w[2]; }
+      sizerSettle(c.sz, row4.w[2], now);
+      const call = dockResize(sizerStep(c.sz, { w: row4.w[2], want: 416, hidden: false, sig: "a", shown: true, now }), "dock", "agent");
+      if (call) { resize4(call); first ??= call.px; }
+    }
+    eq("agent not beside the dock: X moves one step at most, the column not at all", [800 - row4.w[1] <= first, row4.w[3]], [true, 1780]); }
+  const before = row.w[2];
+  eq("second column: no agent pane, no narrowing step", [dockResize({ direction: "right", px: 50 }, "dock", null), row.w[2]], [null, before]);
 }
 { // a lone phone-layout copy never sizes: callers skip it; and a copy not showing its tab does not either
   const c = copy(500, 2000);
