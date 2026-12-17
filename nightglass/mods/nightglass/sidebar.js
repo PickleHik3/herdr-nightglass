@@ -121,12 +121,12 @@ const closeSlot = (id, shown, radius, tip, act, view) => h_flex().id(id).absolut
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("win-close", 10, "#ffffff"));
 // The "+" (new terminal tab) beside the close slot: the same fade, solid (`base`, the capsule's own colour flattened
-// onto what is under it) so the name doesn't show through it. On glass `base` is the band's frost: the branch under it
-// fades out with the hover instead.
+// onto what is under it) so the name doesn't show through it. On glass a frost fill would stack on the band's and let
+// the name show, so the slot is smoked instead: the canvas colour at 85%, a dark button beside the red one.
 const plusSlot = (id, shown, tip, act, base) => h_flex().id(id).absolute().top(0).right(30).w(28).h_full()
-  .justify_center().items_center().bg(base)
+  .justify_center().items_center().bg(C.frost ? alpha(C.wall, 0.85) : base)
   .opacity(shown ? 1 : 0).transition("opacity", revealMotion(shown))
-  .when(shown, el => el.hover(s => s.bg(C.frost ? C.frostRim : over(C.raisedHi, base))).cursor_pointer().tooltip(tip)
+  .when(shown, el => el.hover(s => s.bg(C.frost ? alpha(mix("#ffffff", C.wall, 0.16), 0.9) : over(C.raisedHi, base))).cursor_pointer().tooltip(tip)
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("plus", 12, C.muted));
 // What the close button covers fades out under it on the same clock.
