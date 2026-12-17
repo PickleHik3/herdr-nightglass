@@ -117,6 +117,8 @@ export function syncPaneTint(view) {
   const tree = layout();
   const pane = findNode(tree, "main")?.content?.pane, body = findNode(tree, "panel-body");
   if (!pane || (pane.background === want && (!body || body.background === want))) return;
+  // A panel change syncPanels just queued isn't in layout() yet: sending this tree now would undo it. Wait it out.
+  if (view.panelPending) return;
   // Compared with the live tree each render (the file can change under it); one write per colour every 2 s at most.
   const now = Date.now();
   if (view.paneTint?.want === want && now - view.paneTint.at < 2000) return;
@@ -127,7 +129,8 @@ export function syncPaneTint(view) {
   if (nb) nb.background = want;
   // Through the app's own CLI: run() refuses an argument nested more than 16 levels, and a layout tree is deeper.
   exec("sh", ["-c", 'h="$(command -v herdr-app || echo "$HOME/.local/bin/herdr-app")"; exec "$h" do layout.set "$1"', "sh", JSON.stringify({ layout: next })])
-    .catch(() => { view.paneTint = null; });
+    .then(r => { if (r.code !== 0) view.paneTint = { want, at: now + 58000 }; }) // failing: try once a minute
+    .catch(() => { view.paneTint = { want, at: now + 58000 }; });
 }
 // Called from the sidebar's render (one per window): keeps the panel as the shown space last had it.
 export function syncPanels(view) {
