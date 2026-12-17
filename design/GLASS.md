@@ -25,8 +25,9 @@ This is a restyle only.
 
 1. **One wallpaper behind everything**, a single even tone with sparse line art. No colour glows.
 2. **Three surface tones, two text tones.** Do not add in-between greys.
-3. **One outline per stack.** The machine card has the coloured outline; capsules, rows, tiles,
-   tags and buttons inside have no border, only fill.
+3. **One outline per level.** The machine card has the coloured outline, a space capsule a grey rim,
+   and a split tab's box a magenta one (the `split` token); rows, tiles, tags and buttons inside have
+   no border, only fill.
 4. **Flat fills only.** No sheen or whitewash gradients on surfaces. Depth comes from the rim,
    the shadow preset and the wallpaper showing through.
 
@@ -76,7 +77,8 @@ primary text). The per-space badge colours (`BADGES`) are no longer used in the 
 | sidebar boxes | 16 | padding 10, gap 8 between the two boxes, 8 from the window edge |
 | machine tile | 10 | 58 high, width as computed today |
 | machine card | 12 | padding 4, gap 4; header 26 high |
-| capsule | 9 | padding 3, gap 1; header 28 high, initial tile 20 (radius 6) |
+| capsule | 9 | 1px rim; header band 34 high, initial tile 22 (radius 6); body padding 3, gap 1 |
+| split box | 8 | 1px `split` outline at 50%, `split` fill at 8%; label 18 high; padding 0×2×2, margin 3 above and below |
 | terminal row | 6 | 30 high; focused row 42 high with a mono sub line |
 | id tag | 5 | mono 10.5, padding 1×6 |
 | New space | 9 | 28 high, no border, secondary text |
