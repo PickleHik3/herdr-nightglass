@@ -212,7 +212,7 @@ function capsule(view, sp, m, compact, onPick, under) {
   const band = over(C.raisedHi, base);
   return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).overflow_hidden().bg(base)
     .border(1).border_color(wants ? alpha(wants, strong ? 0.45 : 0.35) : C.rim).when(strong, e => e.shadow_md())
-    .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(SPACE_HEAD).flex_none().relative().items_stretch().rounded_t(8).bg(band)
+    .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(SPACE_HEAD).flex_none().relative().items_stretch().rounded_t(8).when(rows.length === 0, e => e.rounded_b(8)).bg(band)
       .on_hover((h, cx) => { const id = h ? sp.id : view.spHover === sp.id ? null : view.spHover; if (id !== view.spHover) { view.spHover = id; cx.notify(); } })
       .child(h_flex().flex_1().min_w(0).gap(9).pl(6).pr(9).items_center()
       .child(h_flex().size(22).flex_none().rounded(6).justify_center().items_center().bg(C.fg)
@@ -230,8 +230,9 @@ function capsule(view, sp, m, compact, onPick, under) {
         showMain(); // from the board or the empty view too, whether or not the space was the active one
         onPick?.();
       }, band)))
-      // Rounded like the band's top-right corner it sits in.
-      .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 8, "Close space", () => run("space.close", { id: sp.id })))))
+      // Rounded like the band's corners it sits in: the top-right one, and the bottom-right when no rows follow.
+      .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 0, "Close space", () => run("space.close", { id: sp.id }))
+        .rounded_tr(8).when(rows.length === 0, e => e.rounded_br(8)))))
     .when(rows.length > 0, el => el.child(v_flex().w_full().min_w(0).p(3).pt(4).gap(1).children(rows)));
 }
 
