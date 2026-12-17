@@ -90,6 +90,8 @@ function build(t) {
     accent: t.accent ?? p.accent, onAccent: t.accent_foreground ?? p.ink, ink: p.ink,
     red: t.blocked ?? p.err, green: t.working ?? p.ok, amber: p.warn, idle: t.muted ?? p.muted,
     teal: p.cyan, light, hi: light ? p.fg : "#ffffff", shade: light ? alpha(p.fg, 0.06) : alpha("#000000", 0.45),
+    split: light ? "#b8329c" : "#f07ad8", // a split tab's box in the sidebar: magenta, a hue no machine slot uses (Rose is the nearest)
+    splitText: light ? "#8a1f74" : "#f07ad8", // its label: deeper in light so 10.5 px text keeps 4.5:1 on the box's tint
   };
 }
 // A theme that is not one of ours (a pick in Settings): alpha fills over its own colours, which assumes dark.
@@ -104,7 +106,7 @@ function foreignTokens(t) {
     fg: t.foreground ?? "#eceef2", muted: t.muted ?? "#a8adba", dim: t.muted ?? "#a8adba",
     accent: hue, onAccent: t.accent_foreground ?? "#0f1012", ink: "#0f1012",
     red: t.blocked ?? "#f0708a", green: t.working ?? "#5fd38d", amber: "#e0af68", idle: t.muted ?? "#a8adba",
-    ...LIT, light: false, hi: "#ffffff", shade: alpha("#000000", 0.45),
+    ...LIT, light: false, hi: "#ffffff", shade: alpha("#000000", 0.45), split: "#f07ad8", splitText: "#f07ad8",
   };
 }
 let sig = null, cache = null;
