@@ -16,7 +16,7 @@ Inside Herdr, ask your agent:
 Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/PickleHik3/nightglass
 ```
 
-For the phone layout, use `herdr.dev/layouts/PickleHik3/nightglass-phone` instead. On an Android phone with [Termux Launcher](https://github.com/PickleHik3/termux-launcher), run `tlstore install herdr-gui herdr-nightglass`.
+For the phone layout, use `herdr.dev/layouts/PickleHik3/nightglass-phone` instead. On an Android phone with [Termux Launcher](https://github.com/PickleHik3/termux-launcher), run `tlstore install herdr-gui herdr-nightglass`, then `herdr-nightglass` and `herdr-nightglass phone` ([steps](FOR-AGENTS.md#phone)).
 
 For the extras, ask your agent:
 
