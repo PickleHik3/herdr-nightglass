@@ -6,7 +6,7 @@ import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
   shownPalette, paletteSwatches, pickOf, over } from "./lib.js";
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
-import { usageParts, syncPanels, changesKey, CHANGES_KEY } from "./header.js";
+import { usageParts, syncPanels, syncPaneTint, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
 import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
@@ -659,6 +659,7 @@ function rail(base, view, snap) {
 export function renderSidebar(view) {
   const snap = snapshot();
   syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the dock holds its buttons)
+  syncPaneTint(view); // opt-in: the terminal cards in the active machine's colour
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
   const w = view.width ?? nodePx("sidebar") ?? 264;
   const base = v_flex().id("tn-sidebar").size_full().overflow_hidden()
