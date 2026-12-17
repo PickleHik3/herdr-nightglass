@@ -172,25 +172,29 @@ function rowEl(view, r, compact, onPick) {
 
 const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
 
-// A tab holding more than one terminal: its panes in one magenta-outlined box under a "Split · N panes" label, so a
-// split reads apart from tabs of one pane each (the plain rows around it).
+// A split tab (more than one pane, of any kind: an agent beside its emulator dock counts): its terminal rows in one
+// magenta-outlined box under a split icon and "N panes", so a split reads apart from the one-pane tabs around it.
 const SPLIT_LABEL = 18; // design: 18 px label row; the box adds 1 px border, 2 px padding below and 3 px margin each side
 function splitBox(view, g, compact, onPick) {
   const sc = C.split;
   return v_flex().id(`tn-split-${g.tab}`).w_full().flex_none().my(3).rounded(8).border(1).border_color(alpha(sc, 0.5))
     .bg(alpha(sc, 0.08)).px(2).pb(2).gap(1)
     .child(h_flex().w_full().h(SPLIT_LABEL).flex_none().pl(6).gap(6).items_center()
-      .child(ico("split", 12, sc))
-      .child(div().text_size(10).font_semibold().text_color(sc).child(`SPLIT · ${g.rows.length} PANES`)))
+      .child(ico("split", 12, C.splitText))
+      .child(div().text_size(10.5).font_medium().text_color(C.splitText).child(`${g.panes} panes`)))
     .children(g.rows.map(r => rowEl(view, r, compact, onPick)));
 }
-// The space's terminal rows, one group per tab (data.js lists a tab's panes together, tabs in order).
+// The space's terminal rows, one group per tab (data.js lists a tab's panes together, tabs in order), each with the
+// number of panes its tab holds and whether that makes it a split.
 function tabGroups(sp) {
+  const count = new Map();
+  for (const p of panes()) count.set(p.tab, (count.get(p.tab) ?? 0) + 1);
   const groups = [];
   for (const r of sp.rows) {
     const g = groups[groups.length - 1];
     if (g && g.tab === r.tab) g.rows.push(r); else groups.push({ tab: r.tab, rows: [r] });
   }
+  for (const g of groups) { g.panes = Math.max(g.rows.length, count.get(g.tab) ?? 0); g.split = g.panes > 1; }
   return groups;
 }
 
@@ -200,28 +204,34 @@ const SPACE_HEAD = 34; // design: 34 px header band
 // The space's name sits on a header band a step lighter than the body, 14 px bold behind a solid initial chip, so it
 // reads as the title of the tabs under it; the capsule has a grey rim (red or green when an agent wants you).
 function capsule(view, sp, m, compact, onPick, under) {
-  const initial = ([...(sp.name || "?")][0] ?? "?").toUpperCase();
+  const chars = [...(sp.name || "?").trim()];
+  const initial = (chars[0] ?? "?").toUpperCase();
+  const oneChar = chars.length <= 1; // the chip would repeat the name: it shows a folder instead
   const seenAt = lastSeen(m.key);
   const hover = view.spHover === sp.id;
   // A space with a terminal waiting on you turns red; one with an unseen finished agent, green.
   const wants = sp.rows.some(r => r.kind === "waiting") ? C.red : sp.rows.some(r => r.kind === "done") ? C.green : null;
   const strong = wants === C.red;
-  const rows = [...tabGroups(sp).map(g => g.rows.length > 1 ? splitBox(view, g, compact, onPick) : rowEl(view, g.rows[0], compact, onPick)),
+  const rows = [...tabGroups(sp).map(g => g.split ? splitBox(view, g, compact, onPick) : rowEl(view, g.rows[0], compact, onPick)),
     ...(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)))];
   const base = over(wants ? alpha(wants, strong ? 0.16 : 0.10) : C.raised, under);
   const band = over(C.raisedHi, base);
+  // The branch on the band: muted text alone fell to about 3:1 there; 45% toward the text colour keeps about 5:1.
+  const branchTone = mix(C.fg, C.muted, 0.45);
   return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).overflow_hidden().bg(base)
     .border(1).border_color(wants ? alpha(wants, strong ? 0.45 : 0.35) : C.rim).when(strong, e => e.shadow_md())
     .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(SPACE_HEAD).flex_none().relative().items_stretch().rounded_t(8).when(rows.length === 0, e => e.rounded_b(8)).bg(band)
       .on_hover((h, cx) => { const id = h ? sp.id : view.spHover === sp.id ? null : view.spHover; if (id !== view.spHover) { view.spHover = id; cx.notify(); } })
       .child(h_flex().flex_1().min_w(0).gap(9).pl(6).pr(9).items_center()
       .child(h_flex().size(22).flex_none().rounded(6).justify_center().items_center().bg(C.fg)
-        .text_color(C.wall).text_size(12).font_weight(800).child(initial))
-      .child(div().flex_1().min_w(0).truncate().text_size(14).font_bold().text_color(C.fg).child(sp.name))
-      .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_none().max_w(96).gap(4).items_center()
-        .child(ico("branch", 11, C.muted))
-        .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(sp.branch)), hover)))
-      .when(m.offline, el => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.amber).whitespace_nowrap()
+        .text_color(C.wall).text_size(12).font_weight(800).child(oneChar ? ico("folder", 12, C.wall) : initial))
+      // The name comes first: it takes its full width when it fits; the branch starts at zero and grows into what is
+      // left (right-aligned; the branch name up to 81 px), so it truncates first, down to its icon, before the name does.
+      .child(div().flex_grow(0).flex_shrink(1).min_w(0).truncate().text_size(14).font_bold().text_color(C.fg).child(sp.name))
+      .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_basis(0).flex_grow(1).flex_shrink(0).min_w(11).justify_end().gap(4).items_center()
+        .child(ico("branch", 11, branchTone))
+        .child(div().min_w(0).max_w(81).truncate().font_family(MONO).text_size(10.5).text_color(branchTone).child(sp.branch)), hover)))
+      .when(m.offline, el => el.child(div().flex_none().ml_auto().font_family(MONO).text_size(10.5).text_color(C.amber).whitespace_nowrap()
         .child(seenAt ? `last seen ${dur(Date.now() - seenAt)}` : "offline"))))
       // space.close asks first, so a stray click can't take a whole space.
       .when(!m.offline, el => el.child(plusSlot(`tn-sp-n-${sp.id}`, hover, "New terminal tab", () => {
@@ -277,7 +287,7 @@ function sectionTitle(view, snap, m) {
   const w = (view.width ?? nodePx("sidebar") ?? 264) / zoom();
   const tight = w < 200, tiny = w < 180;
   return h_flex().w_full().h(24).flex_none().gap(8).px(4).items_center()
-    .child(div().flex_shrink(1).min_w(0).max_w(140).whitespace_nowrap().truncate().text_size(14).font_semibold().text_color(C.fg).child(m.name))
+    .child(div().flex_shrink(1).min_w(0).max_w(140).whitespace_nowrap().truncate().text_size(15).font_bold().text_color(C.fg).child(m.name))
     .child(div().flex_1().min_w(0).whitespace_nowrap().truncate().text_size(12).text_color(C.muted).child(tight ? "" : metaText(view, m)))
     .when(m.offline, el => el.child(mono("offline", C.amber)))
     .when(!m.offline && !m.total, el => el.child(mono("no terminals")))
@@ -310,12 +320,12 @@ function allGroups(view, snap, compact, onHead, onPick, under) {
     const collapsed = empty || m.offline;
     return v_flex().id(`tn-all-${m.key}`).w_full().flex_none().rounded(12).p(4).gap(4)
       .bg(alpha(color, 0.09)).border(1).border_color(alpha(color, 0.36)).opacity(m.offline ? 0.62 : 1)
-      .child(h_flex().id(`tn-all-h-${m.key}`).w_full().h(26).flex_none().gap(8).px(6).items_center().rounded(8)
+      .child(h_flex().id(`tn-all-h-${m.key}`).w_full().h(28).flex_none().gap(8).px(6).items_center().rounded(8)
         .when(!!onHead, el => el.cursor_pointer().hover(s => s.bg(alpha(color, 0.14))).on_mouse_down("left", stop).on_click((_e, cx) => onHead(m, cx)))
         .on_mouse_down("right", pickColor(m))
-        .child(machineIcon(m, 13, color))
-        // The name keeps its width; a long summary is what gets cut.
-        .child(div().flex_none().max_w(140).truncate().text_size(12).font_semibold().text_color(C.fg).child(m.name))
+        .child(machineIcon(m, 14, color))
+        // The name keeps its width; a long summary is what gets cut. 15 px bold, above its spaces' 14 px names.
+        .child(div().flex_none().max_w(150).truncate().text_size(15).font_bold().text_color(C.fg).child(m.name))
         .when(!newBtn, el => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11)
           .text_color(m.offline ? C.amber : m.count.waiting ? C.red : C.muted).child(m.summary)))
         .when(newBtn, el => el.child(div().flex_1())
@@ -721,11 +731,11 @@ export function renderAgentMenu(view) {
 function spacesHeight(snap, key) {
   // a capsule: 2 px rim, the 34 px header band and the 8 px gap after it; its rows (30 px + 1 px gap) in 7 px of
   // padding, and per split tab its box (the label, 2 px border, 2 px padding, 6 px margin)
-  const splits = (s) => tabGroups(s).filter(g => g.rows.length > 1).length;
+  const splits = (s) => tabGroups(s).filter(g => g.split).length;
   const group = (m) => m.spaces.reduce((n, s) => n + 2 + SPACE_HEAD + 8
     + (s.rows.length ? 7 + s.rows.length * 31 + splits(s) * (SPLIT_LABEL + 10) : 0), 0);
   if (key === ALL) {
-    const body = snap.machines.reduce((n, m) => n + 12 + 24 + 6 + group(m) + (m.spaces.length ? 0 : 20) + 28 + 6, 0);
+    const body = snap.machines.reduce((n, m) => n + 12 + 28 + 6 + group(m) + (m.spaces.length ? 0 : 20) + 28 + 6, 0);
     return Math.min(520, 16 + 22 + 8 + Math.max(body, 40));
   }
   return Math.min(640, 16 + 22 + 8 + Math.max(group(snap.mBy.get(key)), 40));
