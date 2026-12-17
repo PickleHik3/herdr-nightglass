@@ -5,7 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, spaces, panes, machines, focused, shared, setShared, exec, hc } from "herdr";
 import { C, MONO, alpha, dur, ring, level, windowHidden } from "./lib.js";
-import { USAGE_MACHINE, parseUsageJson, snapshot, STATS_SCRIPT, parseStats, onArg } from "./data.js";
+import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, snapshot, STATS_SCRIPT, parseStats, onArg, mkey } from "./data.js";
 import { swipeArea, swipeBody } from "./phone.js";
 
 export const USAGE_KEY = "nightglass.usage";            // the desktop mod's key: same data, same format
@@ -69,19 +69,19 @@ export function pollStats(view, cx, force) {
     return; // one per tick
   }
 }
-// Opt-in, as the desktop's: the inbox block's prop "usage" is a machine name, or true for USAGE_MACHINE; no prop, no polling
+// Opt-in, as the desktop's: the inbox block's prop "usage" is a machine name, or true for this device (USAGE_MACHINE); no prop, no polling
 // and no usage row. main.js reads it at init into view.usageM (timers run outside props()).
 export function usageMachine() {
   const u = props()?.usage;
   if (u === true) return USAGE_MACHINE;
   return typeof u === "string" && u ? u : null;
 }
-// ai-usage-tui --json (by path: ~/.local/bin isn't on sh's PATH there) on the usage machine every 120 s, shared as parsed data.
+// USAGE_CMD on the usage machine every 120 s, shared as parsed data.
 export function pollUsage(view, cx) {
   if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const um = view.usageM;
   if (!um || view.usageBusy) return;
-  const m = machines().find(x => x.name === um);
+  const m = machines().find(x => mkey(x.name) === um);
   if (!m || m.layout !== "ready") return;
   const now = Date.now(), cur = shared(USAGE_KEY);
   const wait = cur?.rows?.length ? 120000 : 20000;
@@ -90,7 +90,7 @@ export function pollUsage(view, cx) {
   cx.spawn(async (cx) => {
     let rows = null;
     try {
-      const r = await exec("sh", ["-c", '"$HOME/.local/bin/ai-usage-tui" --json'], { on: um, timeout: 60000 });
+      const r = await exec("sh", ["-c", USAGE_CMD], { on: onArg(um), timeout: 60000 });
       if (r.code === 0) rows = parseUsageJson(r.stdout);
     } catch { rows = null; }
     view.usageBusy = false;
