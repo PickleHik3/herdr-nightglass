@@ -121,11 +121,12 @@ const closeSlot = (id, shown, radius, tip, act, view) => h_flex().id(id).absolut
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("win-close", 10, "#ffffff"));
 // The "+" (new terminal tab) beside the close slot: the same fade, solid (`base`, the capsule's own colour flattened
-// onto what is under it) so the name doesn't show through it.
+// onto what is under it) so the name doesn't show through it. On glass a frost fill would stack on the band's and let
+// the name show, so the slot is smoked instead: the canvas colour at 85%, a dark button beside the red one.
 const plusSlot = (id, shown, tip, act, base) => h_flex().id(id).absolute().top(0).right(30).w(28).h_full()
-  .justify_center().items_center().bg(base)
+  .justify_center().items_center().bg(C.frost ? alpha(C.wall, 0.85) : base)
   .opacity(shown ? 1 : 0).transition("opacity", revealMotion(shown))
-  .when(shown, el => el.hover(s => s.bg(over(C.raisedHi, base))).cursor_pointer().tooltip(tip)
+  .when(shown, el => el.hover(s => s.bg(C.frost ? alpha(mix("#ffffff", C.wall, 0.16), 0.9) : over(C.raisedHi, base))).cursor_pointer().tooltip(tip)
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); act(); }))
   .child(ico("plus", 12, C.muted));
 // What the close button covers fades out under it on the same clock.
@@ -214,12 +215,12 @@ function capsule(view, sp, m, compact, onPick, under) {
   const strong = wants === C.red;
   const rows = [...tabGroups(sp).map(g => g.split ? splitBox(view, g, compact, onPick) : rowEl(view, g.rows[0], compact, onPick)),
     ...(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)))];
-  const base = over(wants ? alpha(wants, strong ? 0.16 : 0.10) : C.raised, under);
-  const band = over(C.raisedHi, base);
+  const base = C.frost ? (wants ? alpha(wants, strong ? 0.20 : 0.13) : C.frostBody) : over(wants ? alpha(wants, strong ? 0.16 : 0.10) : C.raised, under);
+  const band = C.frost ? C.frostBand : over(C.raisedHi, base);
   // The branch on the band: muted text alone fell to about 3:1 there; 45% toward the text colour keeps about 5:1.
   const branchTone = mix(C.fg, C.muted, 0.45);
   return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).overflow_hidden().bg(base)
-    .border(1).border_color(wants ? alpha(wants, strong ? 0.45 : 0.35) : C.rim).when(strong, e => e.shadow_md())
+    .border(1).border_color(wants ? alpha(wants, strong ? 0.45 : 0.35) : C.frost ? C.frostRim : C.rim).when(strong, e => e.shadow_md())
     .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(SPACE_HEAD).flex_none().relative().items_stretch().rounded_t(8).when(rows.length === 0, e => e.rounded_b(8)).bg(band)
       .on_hover((h, cx) => { const id = h ? sp.id : view.spHover === sp.id ? null : view.spHover; if (id !== view.spHover) { view.spHover = id; cx.notify(); } })
       .child(h_flex().flex_1().min_w(0).gap(9).pl(6).pr(9).items_center()
