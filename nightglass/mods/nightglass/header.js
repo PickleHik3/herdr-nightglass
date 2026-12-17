@@ -4,7 +4,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
 import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop } from "./lib.js";
-import { USAGE_MACHINE, parseUsageJson } from "./data.js";
+import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, mkey, mname, onArg } from "./data.js";
 
 export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
 const USAGE_KEY = "nightglass.usage";
@@ -47,18 +47,18 @@ export function pollChanges(view, cx) {
     cx.notify();
   });
 }
-// Opt-in: the sidebar block's prop "usage" is a machine name, or true for USAGE_MACHINE; no prop, no polling and no usage UI.
+// Opt-in: the sidebar block's prop "usage" is a machine name, or true for this computer (USAGE_MACHINE); no prop, no polling and no usage UI.
 export function usageMachine() {
   const u = props()?.usage;
   if (u === true) return USAGE_MACHINE;
   return typeof u === "string" && u ? u : null;
 }
-// ai-usage-tui --json (by path: ~/.local/bin isn't on sh's PATH there) on USAGE_MACHINE every 120 s (it calls the Anthropic usage endpoints), shared as parsed data.
+// USAGE_CMD on the usage machine every 120 s (it calls the Claude and Codex usage endpoints), shared as parsed data.
 export function pollUsage(view, cx) {
   if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
   const um = view.usageM;
   if (!um || view.usageBusy) return;
-  const m = machines().find(x => x.name === um);
+  const m = machines().find(x => mkey(x.name) === um);
   if (!m || m.layout !== "ready") return;
   const now = Date.now(), cur = shared(USAGE_KEY);
   const wait = cur?.rows?.length ? 120000 : 20000;
@@ -67,7 +67,7 @@ export function pollUsage(view, cx) {
   cx.spawn(async (cx) => {
     let rows = null;
     try {
-      const r = await exec("sh", ["-c", '"$HOME/.local/bin/ai-usage-tui" --json'], { on: um, timeout: 60000 });
+      const r = await exec("sh", ["-c", USAGE_CMD], { on: onArg(um), timeout: 60000 });
       if (r.code === 0) rows = parseUsageJson(r.stdout);
     } catch { rows = null; }
     view.usageBusy = false;
@@ -125,7 +125,7 @@ export function usageParts(view) {
   if (!um) return null;
   const u = shared(USAGE_KEY);
   const rows = u?.rows ?? [];
-  if (!rows.length || !machines().some(m => m.name === um)) return null;
+  if (!rows.length || !machines().some(m => mkey(m.name) === um)) return null;
   const openState = view.usageOpen ?? (view.usageOpen = (() => { try { return localStorage.getItem("usageOpen") === "1"; } catch { return false; } })());
   const toggle = (_e, cx) => {
     view.usageOpen = !openState;
@@ -148,7 +148,7 @@ export function usageParts(view) {
   const ringOf = (r) => { const [wc, hc] = ringColors(r); return ring(RING, r.week, r.five, wc, hc); };
   const head = h_flex().id("tn-usage-head").w_full().h(34).flex_none().gap(GAP).items_center().cursor_pointer().on_mouse_down("left", stop).on_click(toggle)
     .opacity(u.stale ? 0.6 : 1)
-    .tooltip(openState ? "" : `Claude usage · ${rows.length} account${rows.length === 1 ? "" : "s"} · ai-usage-tui on ${um}`)
+    .tooltip(openState ? "" : `AI usage · ${rows.length} account${rows.length === 1 ? "" : "s"} · on ${mname(um)}`)
     .children(groups.map(g => h_flex().h(34).px(8).gap(8).items_center().rounded(10).bg(C.well).overflow_hidden()
       .when(fit.includes(g), el => el.flex_none())
       .when(!fit.includes(g), el => el.flex_1().min_w(0))

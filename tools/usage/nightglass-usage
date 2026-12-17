@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""nightglass-usage: plan usage for one Claude Code login and one Codex login, as
+JSON for the Nightglass usage rings.
+
+  nightglass-usage --json     print one snapshot and exit (what the mod runs)
+  nightglass-usage            the same snapshot as plain text
+
+Reads the login each CLI saved (Claude: $CLAUDE_CONFIG_DIR or ~/.claude, and the
+macOS Keychain; Codex: $CODEX_HOME or ~/.codex) and asks the endpoints behind
+Claude's /usage and Codex's /status. Read-only: it never refreshes a token, so an
+expired login reports an error until that CLI is opened once. Python 3 stdlib only.
+The endpoints are undocumented and may change.
+
+For several accounts per tool, use ai-usage-tui instead (same JSON); the mod
+prefers it when both are installed.
+"""
+import json, os, subprocess, sys, time, urllib.error, urllib.request
+from datetime import datetime
+
+HOME = os.path.expanduser("~")
+# Where each CLI keeps its login. Change these when the logins live elsewhere.
+CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+CODEX_DIR = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
+
+
+def get_json(url, headers):
+    req = urllib.request.Request(url, headers={"User-Agent": "codex-cli", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.load(r), None
+    except urllib.error.HTTPError as e:
+        return None, {401: "login rejected (401), open the CLI once", 403: "access denied (403)",
+                      429: "rate limited (429)"}.get(e.code, f"HTTP {e.code}")
+    except Exception as e:  # network, DNS, bad JSON
+        return None, f"network: {getattr(e, 'reason', e)}"[:60]
+
+
+def epoch(s):
+    return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()) if s else None
+
+
+def account(tool, plan="", error=None, limits=()):
+    return {"tool": tool, "label": {"claude": "Claude", "codex": "Codex"}[tool], "plan": plan,
+            "error": error, "saved_at": None, "limits": list(limits)}
+
+
+def limit(name, percent, resets_at):
+    return {"name": name, "percent": float(percent or 0), "resets_at": resets_at}
+
+
+def claude_oauth():
+    try:
+        with open(os.path.join(CLAUDE_DIR, ".credentials.json")) as f:
+            return json.load(f).get("claudeAiOauth")
+    except (OSError, ValueError):
+        pass
+    if sys.platform == "darwin":  # Claude Code on macOS keeps the login in the Keychain
+        try:
+            out = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            return json.loads(out).get("claudeAiOauth")
+        except Exception:
+            pass
+    return None
+
+
+def claude():
+    oauth = claude_oauth()
+    if not oauth:
+        return None
+    plan = (oauth.get("rateLimitTier") or oauth.get("subscriptionType") or "").removeprefix("default_").removeprefix("claude_")
+    if (oauth.get("expiresAt") or 0) / 1000 < time.time():
+        return account("claude", plan, "login expired, open claude once")
+    data, err = get_json("https://api.anthropic.com/api/oauth/usage",
+                         {"Authorization": f"Bearer {oauth.get('accessToken')}", "anthropic-beta": "oauth-2025-04-20"})
+    if not data:
+        return account("claude", plan, err)
+    lims = []
+    for lim in data.get("limits") or []:
+        name = {"session": "5-hour", "weekly_all": "Weekly"}.get(lim.get("kind"))
+        if name:
+            lims.append(limit(name, lim.get("percent"), epoch(lim.get("resets_at"))))
+    if not lims:  # older response shape
+        for key, name in (("five_hour", "5-hour"), ("seven_day", "Weekly")):
+            if data.get(key):
+                lims.append(limit(name, data[key].get("utilization"), epoch(data[key].get("resets_at"))))
+    return account("claude", plan, None if lims else "no limits in the answer", lims)
+
+
+def codex():
+    try:
+        with open(os.path.join(CODEX_DIR, "auth.json")) as f:
+            auth = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if auth.get("auth_mode") != "chatgpt":
+        return account("codex", "API key", "API-key login has no plan limits")
+    tok = auth.get("tokens") or {}
+    data, err = get_json("https://chatgpt.com/backend-api/wham/usage",
+                         {"Authorization": f"Bearer {tok.get('access_token')}", "ChatGPT-Account-Id": tok.get("account_id", "")})
+    if not data:
+        return account("codex", "", err)
+    lims = []
+    for key in ("primary_window", "secondary_window"):
+        w = (data.get("rate_limit") or {}).get(key)
+        if w:
+            secs = w.get("limit_window_seconds")
+            name = {5 * 3600: "5-hour", 7 * 86400: "Weekly"}.get(secs, f"{(secs or 0) // 3600}-hour")
+            lims.append(limit(name, w.get("used_percent"), w.get("reset_at")))
+    return account("codex", data.get("plan_type") or "", None if lims else "no limits in the answer", lims)
+
+
+def main():
+    accounts = [a for a in (claude(), codex()) if a]
+    if "--json" in sys.argv[1:]:
+        print(json.dumps({"fetched_at": int(time.time()), "accounts": accounts}, indent=2))
+        return
+    if not accounts:
+        print("No Claude Code or Codex login found.")
+    for a in accounts:
+        print(f"{a['label']} {a['plan']}".rstrip())
+        if a["error"]:
+            print(f"  {a['error']}")
+        for l in a["limits"]:
+            when = datetime.fromtimestamp(l["resets_at"]).strftime("%a %H:%M") if l["resets_at"] else "-"
+            print(f"  {l['name']:<8} {l['percent']:5.1f}%  resets {when}")
+
+
+if __name__ == "__main__":
+    main()
