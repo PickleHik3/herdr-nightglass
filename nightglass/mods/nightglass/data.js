@@ -165,8 +165,12 @@ export function upText(sec) {
   return h >= 1 ? `up ${h}h` : `up ${Math.max(1, Math.floor(sec / 60))}m`;
 }
 
-// ---- ai-usage ----
-export const USAGE_MACHINE = "amal-build";
+// ---- AI usage ----
+// "usage": true polls this computer. The command prefers ai-usage-tui (every account) and falls back to
+// nightglass-usage (tools/usage/ in the repo: one ~/.claude and one ~/.codex), both by path: ~/.local/bin
+// isn't on sh's PATH there. Both print the same JSON.
+export const USAGE_MACHINE = LOCAL;
+export const USAGE_CMD = 'b="$HOME/.local/bin"; [ -x "$b/ai-usage-tui" ] && exec "$b/ai-usage-tui" --json; exec "$b/nightglass-usage" --json';
 // `ai-usage-tui --json`: { fetched_at, accounts: [{ tool, label, plan, error, saved_at,
 // limits: [{ name: "5-hour" | "Weekly" | ..., percent, resets_at }] }] }. Emails are dropped here.
 export function parseUsageJson(text) {
