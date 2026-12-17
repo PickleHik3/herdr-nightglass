@@ -1,6 +1,6 @@
 # Nightglass: setup guide for agents
 
-For an agent setting up Nightglass for its person: what to install, the steps, and when each one is done. The Herdr home is `~/.config/herdr-app` (or `$HERDR_APP_HOME`), and the app reloads its files there within a second. Run the `herdr-app` commands on the machine the window runs on.
+For an agent setting up Nightglass for its person: what to install, the steps, and when each one is done. The Herdr home is `~/.config/herdr-app` (`$XDG_CONFIG_HOME/herdr-app` when that is set, or `$HERDR_APP_HOME`), and the app reloads its files there within a second. Run the `herdr-app` commands on the machine the window runs on.
 
 | The person wants | Go to |
 |---|---|
@@ -23,7 +23,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
    | Bare side panels, the Settings > Look options, the palette entry | 0.1.19 |
 
    Done when you know which of these the person's app has.
-2. **Disclose.** Tell the person what the mod runs and reads before you copy anything. The *Tell the person before installing* lines in `nightglass/RECIPE.md` list it: git, sh and `hc` on every connected machine, and nothing on the network. Done when the person agrees.
+2. **Disclose.** Tell the person what the mod runs and reads before you copy anything. The *Tell the person before installing* lines in `nightglass/RECIPE.md` list it: git, sh and `hc` on every connected machine. The layout itself uses no network; the usage rings, if the person turns them on later, do. Done when the person agrees.
 3. **Copy.** Pick one way:
    - Gallery: follow `~/.config/herdr-app/AGENTS.md` with `herdr.dev/layouts/PickleHik3/nightglass` (or `.../nightglass-phone`).
    - From this repo: copy `nightglass/layouts`, `nightglass/mods` and `nightglass/themes` (or the same three from `nightglass-phone/`) into the Herdr home.
@@ -66,9 +66,10 @@ Before the first start, the person runs the benchmark once under Settings > Linu
 
 These rings show the Claude Code and Codex plan limits (5-hour inside, weekly outside) in the sidebar's bottom dock. On the phone they sit in the header. They are off until a layout prop turns them on. The mod runs `~/.local/bin/ai-usage-tui --json` if it exists, and otherwise `~/.local/bin/nightglass-usage --json`, which this repo ships for one login per tool.
 
-1. **Pick the machine** that holds the person's logins: `~/.claude` and `~/.codex`. On macOS, Claude Code keeps its login in the Keychain, which the script also reads. This is usually the computer the window runs on.
-2. **Install the script there.** It needs `python3` and nothing else. Copy `tools/usage/nightglass-usage` to `~/.local/bin/nightglass-usage` and run `chmod +x` on it. Without a clone, download it from `https://raw.githubusercontent.com/PickleHik3/herdr-nightglass/main/tools/usage/nightglass-usage`.
-3. **Run `~/.local/bin/nightglass-usage`.** It's done when it prints a plan and its limits for each tool the person uses. If it doesn't:
+1. **Disclose.** Every 120 s the script sends the person's saved Claude Code and ChatGPT login tokens to `api.anthropic.com` and `chatgpt.com`, the same calls the CLIs' own `/usage` and `/status` make, and only reads the answer. Done when the person agrees.
+2. **Pick the machine** that holds the person's logins: `~/.claude` and `~/.codex`. On macOS, Claude Code keeps its login in the Keychain, which the script also reads. This is usually the computer the window runs on.
+3. **Install the script there.** It needs Python 3.9 or newer and nothing else. Copy `tools/usage/nightglass-usage` to `~/.local/bin/nightglass-usage` and run `chmod +x` on it. Without a clone, download it from `https://raw.githubusercontent.com/PickleHik3/herdr-nightglass/main/tools/usage/nightglass-usage`.
+4. **Run `~/.local/bin/nightglass-usage`.** It's done when it prints a plan and its limits for each tool the person uses. If it doesn't:
 
    | It prints | Do this |
    |---|---|
@@ -76,8 +77,8 @@ These rings show the Claude Code and Codex plan limits (5-hour inside, weekly ou
    | `API-key login has no plan limits` | Nothing: Codex signed in with an API key has no plan limits. |
    | Nothing for a tool | The login is somewhere else. The script reads `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME`, but the app's environment may not set them, so change the defaults at the top of the script instead. |
 
-4. **Turn it on in the layout.** In `~/.config/herdr-app/layouts/nightglass.json`, find the block whose props have `"role": "sidebar"` and add `"usage": true`. For the phone, use the `"role": "inbox"` block in `nightglass-phone.json`. If the script is on a different connected machine, give that machine's name instead of `true`, for example `"usage": "server"`. Afterwards, check that the Herdr home has no `layout.error` file.
-5. **Check.** Done when, within a minute, a well with the tool's icon and two rings shows above CPU, and clicking it lists each login with its bars. The mod reads the prop when its view starts, so if nothing shows, restart Herdr.
+5. **Turn it on in the layout.** In `~/.config/herdr-app/layouts/nightglass.json`, find the block whose props have `"role": "sidebar"` and add `"usage": true`. For the phone, use the `"role": "inbox"` block in `nightglass-phone.json`. If the script is on a different connected machine, give that machine's name instead of `true`, for example `"usage": "server"`. Afterwards, check that the Herdr home has no `layout.error` file.
+6. **Check.** Done when, within a minute, a well with the tool's icon and two rings shows above CPU, and clicking it lists each login with its bars. The mod reads the prop when its view starts, so if nothing shows, restart Herdr.
 
 **Several accounts per tool.** `nightglass-usage` reads one login per tool on purpose. To show more, extend the script, or point the mod at any program that prints the same JSON. `parseUsageJson` in `mods/nightglass/data.js` defines that format, and the script's `--json` output is an example. `USAGE_CMD` in the same file is the command the mod runs.
 
@@ -86,7 +87,7 @@ These rings show the Claude Code and Codex plan limits (5-hour inside, weekly ou
 1. Copy `mods/layout-cycle/` into `~/.config/herdr-app/mods/`.
 2. In `~/.config/herdr-app/keys.json`, bind `"ctrl-shift-l": "mod.open:layout-cycle"`.
 
-Done when `ctrl-shift-l` steps through `nightglass`, `nightglass-phone` and `main`. The mod also adds *Cycle layout* to the palette.
+Done when `ctrl-shift-l` steps through the installed ones of `nightglass`, `nightglass-phone` and `main`. The mod also adds *Cycle layout* to the palette.
 
 ## Browser panes
 

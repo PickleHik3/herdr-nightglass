@@ -8,13 +8,13 @@ JSON for the Nightglass usage rings.
 Reads the login each CLI saved (Claude: $CLAUDE_CONFIG_DIR or ~/.claude, and the
 macOS Keychain; Codex: $CODEX_HOME or ~/.codex) and asks the endpoints behind
 Claude's /usage and Codex's /status. Read-only: it never refreshes a token, so an
-expired login reports an error until that CLI is opened once. Python 3 stdlib only.
+expired login reports an error until that CLI is opened once. Python 3.9+, stdlib only.
 The endpoints are undocumented and may change.
 
 For several accounts per tool, use ai-usage-tui instead (same JSON); the mod
 prefers it when both are installed.
 """
-import json, os, subprocess, sys, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
@@ -36,7 +36,10 @@ def get_json(url, headers):
 
 
 def epoch(s):
-    return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()) if s else None
+    if not s:
+        return None
+    s = re.sub(r"\.\d+", "", s.replace("Z", "+00:00"))  # fromisoformat before 3.11 takes only 3 or 6 digits
+    return int(datetime.fromisoformat(s).timestamp())
 
 
 def account(tool, plan="", error=None, limits=()):
