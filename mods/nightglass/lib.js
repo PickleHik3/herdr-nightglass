@@ -81,8 +81,13 @@ function build(t) {
   const p = PALETTES.find(x => x.fg === t.foreground) ?? (isLight(t.surface ?? t.background) ? PALETTES.find(x => x.light) : null);
   if (!p) return foreignTokens(t);
   const light = !!p.light;
+  // Glass: a theme whose canvas is see-through (#rrggbbaa below ff) sits on a window with window_blur, the desktop
+  // frosted behind it. wall then keeps only its colour (it is text on the chips and the ground colours are mixed on),
+  // and the capsules turn to frost (see frostTokens) instead of a solid grey.
+  const see = /^#[0-9a-f]{8}$/i.test(t.canvas ?? "") && parseInt(t.canvas.slice(7), 16) < 255;
   return {
-    wall: t.canvas ?? p.canvas, glassBase: t.chrome ?? p.chrome, glassSolid: t.surface ?? p.pane,
+    ...(see ? frostTokens(light) : {}),
+    wall: see ? t.canvas.slice(0, 7) : t.canvas ?? p.canvas, glassBase: t.chrome ?? p.chrome, glassSolid: t.surface ?? p.pane,
     glass: t.surface ?? p.pane, // a card: popups, board columns, the phone's boxes
     raised: alpha(p.fg, light ? 0.06 : 0.07), raisedHi: alpha(p.fg, light ? 0.10 : 0.11),
     well: light ? alpha(p.fg, 0.06) : alpha("#000000", 0.3), rim: p.rim,
@@ -93,6 +98,13 @@ function build(t) {
     split: light ? "#b8329c" : "#f07ad8", // a split tab's box in the sidebar: magenta, a hue no machine slot uses (Rose is the nearest)
     splitText: light ? "#8a1f74" : "#f07ad8", // its label: deeper in light so 10.5 px text keeps 4.5:1 on the box's tint
   };
+}
+// The capsules on glass: frosted, a milky tint lighter than the clear backdrop around them (and than the smoked terminal
+// cards the layout draws), a brighter band for the space's name and a light edge. Fills are translucent: nothing mixes
+// onto them.
+function frostTokens(light) {
+  const w = "#ffffff"; // white frost in both halves; on light it has to be thicker to read
+  return { frost: true, frostBody: alpha(w, light ? 0.30 : 0.06), frostBand: alpha(w, light ? 0.45 : 0.11), frostRim: alpha(w, light ? 0.55 : 0.16) };
 }
 // A theme that is not one of ours (a pick in Settings): alpha fills over its own colours, which assumes dark.
 function foreignTokens(t) {
