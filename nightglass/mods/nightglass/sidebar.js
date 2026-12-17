@@ -172,7 +172,33 @@ function rowEl(view, r, compact, onPick) {
 
 const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
 
+// A tab holding more than one terminal: its panes in one magenta-outlined box under a "Split · N panes" label, so a
+// split reads apart from tabs of one pane each (the plain rows around it).
+const SPLIT_LABEL = 18; // design: 18 px label row; the box adds 1 px border, 2 px padding below and 3 px margin each side
+function splitBox(view, g, compact, onPick) {
+  const sc = C.split;
+  return v_flex().id(`tn-split-${g.tab}`).w_full().flex_none().my(3).rounded(8).border(1).border_color(alpha(sc, 0.5))
+    .bg(alpha(sc, 0.08)).px(2).pb(2).gap(1)
+    .child(h_flex().w_full().h(SPLIT_LABEL).flex_none().pl(6).gap(6).items_center()
+      .child(ico("split", 12, sc))
+      .child(div().text_size(10).font_semibold().text_color(sc).child(`SPLIT · ${g.rows.length} PANES`)))
+    .children(g.rows.map(r => rowEl(view, r, compact, onPick)));
+}
+// The space's terminal rows, one group per tab (data.js lists a tab's panes together, tabs in order).
+function tabGroups(sp) {
+  const groups = [];
+  for (const r of sp.rows) {
+    const g = groups[groups.length - 1];
+    if (g && g.tab === r.tab) g.rows.push(r); else groups.push({ tab: r.tab, rows: [r] });
+  }
+  return groups;
+}
+
+const SPACE_HEAD = 34; // design: 34 px header band
+
 // `under`: the opaque colour behind the capsule (the machine card's tint flattened on the sidebar or popup).
+// The space's name sits on a header band a step lighter than the body, 14 px bold behind a solid initial chip, so it
+// reads as the title of the tabs under it; the capsule has a grey rim (red or green when an agent wants you).
 function capsule(view, sp, m, compact, onPick, under) {
   const initial = ([...(sp.name || "?")][0] ?? "?").toUpperCase();
   const seenAt = lastSeen(m.key);
@@ -180,17 +206,18 @@ function capsule(view, sp, m, compact, onPick, under) {
   // A space with a terminal waiting on you turns red; one with an unseen finished agent, green.
   const wants = sp.rows.some(r => r.kind === "waiting") ? C.red : sp.rows.some(r => r.kind === "done") ? C.green : null;
   const strong = wants === C.red;
-  const rows = [...sp.rows.map(r => rowEl(view, r, compact, onPick)),
+  const rows = [...tabGroups(sp).map(g => g.rows.length > 1 ? splitBox(view, g, compact, onPick) : rowEl(view, g.rows[0], compact, onPick)),
     ...(m.offline ? [] : modTabs(sp).map(t => modTabRow(view, sp, t, onPick)))];
   const base = over(wants ? alpha(wants, strong ? 0.16 : 0.10) : C.raised, under);
-  return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).p(3).gap(1).bg(base)
-    .when(!!wants, el => el.border(1).border_color(alpha(wants, strong ? 0.45 : 0.35)).when(strong, e => e.shadow_md()))
-    .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(28).relative().items_stretch().rounded(6).overflow_hidden()
+  const band = over(C.raisedHi, base);
+  return v_flex().id(`tn-sp-${sp.id}`).w_full().flex_none().rounded(9).overflow_hidden().bg(base)
+    .border(1).border_color(wants ? alpha(wants, strong ? 0.45 : 0.35) : C.rim).when(strong, e => e.shadow_md())
+    .child(h_flex().id(`tn-sph-${sp.id}`).w_full().h(SPACE_HEAD).flex_none().relative().items_stretch().rounded_t(8).bg(band)
       .on_hover((h, cx) => { const id = h ? sp.id : view.spHover === sp.id ? null : view.spHover; if (id !== view.spHover) { view.spHover = id; cx.notify(); } })
-      .child(h_flex().flex_1().min_w(0).gap(8).pl(4).pr(8).items_center()
-      .child(h_flex().size(20).flex_none().rounded(6).justify_center().items_center().bg(C.raised)
-        .text_color(C.fg).text_size(11).font_semibold().child(initial))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(C.fg).child(sp.name))
+      .child(h_flex().flex_1().min_w(0).gap(9).pl(6).pr(9).items_center()
+      .child(h_flex().size(22).flex_none().rounded(6).justify_center().items_center().bg(C.fg)
+        .text_color(C.wall).text_size(12).font_weight(800).child(initial))
+      .child(div().flex_1().min_w(0).truncate().text_size(14).font_bold().text_color(C.fg).child(sp.name))
       .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_none().max_w(96).gap(4).items_center()
         .child(ico("branch", 11, C.muted))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(sp.branch)), hover)))
@@ -202,13 +229,10 @@ function capsule(view, sp, m, compact, onPick, under) {
         run("tab.new", { space: sp.id });
         showMain(); // from the board or the empty view too, whether or not the space was the active one
         onPick?.();
-      }, base)))
-      .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 6, "Close space", () => run("space.close", { id: sp.id })))))
-    // The space's tabs sit under a hairline, indented behind a guide line, so the header reads as their parent and
-    // not as the first row of one list.
-    .when(rows.length > 0, el => el.child(h_flex().w_full().mt(3).pt(4).border_t(1).border_color(C.rim)
-      .when(!compact, e => e.child(div().w(13).flex_none()))
-      .child(v_flex().flex_1().min_w(0).gap(1).when(!compact, e => e.pl(4).border_l(1).border_color(C.rim)).children(rows))));
+      }, band)))
+      // Rounded like the band's top-right corner it sits in.
+      .when(!m.offline, el => el.child(closeSlot(`tn-sp-x-${sp.id}`, hover, 8, "Close space", () => run("space.close", { id: sp.id })))))
+    .when(rows.length > 0, el => el.child(v_flex().w_full().min_w(0).p(3).pt(4).gap(1).children(rows)));
 }
 
 // Tabs with no terminal (a mod's tab: Files, a browser, ...) get a row of their own: the tab's name.
@@ -694,8 +718,11 @@ export function renderAgentMenu(view) {
 
 // ---- popup: a machine's spaces (or all machines), from the rail ----
 function spacesHeight(snap, key) {
-  // a capsule: 28 px header, padding and gap; its rows (30 px + 1 px gap) under a hairline (margin, rule, padding: 9 px)
-  const group = (m) => m.spaces.reduce((n, s) => n + 10 + 28 + 8 + (s.rows.length ? 9 + s.rows.length * 31 : 0), 0);
+  // a capsule: 2 px rim, the 34 px header band and the 8 px gap after it; its rows (30 px + 1 px gap) in 7 px of
+  // padding, and per split tab its box (the label, 2 px border, 2 px padding, 6 px margin)
+  const splits = (s) => tabGroups(s).filter(g => g.rows.length > 1).length;
+  const group = (m) => m.spaces.reduce((n, s) => n + 2 + SPACE_HEAD + 8
+    + (s.rows.length ? 7 + s.rows.length * 31 + splits(s) * (SPLIT_LABEL + 10) : 0), 0);
   if (key === ALL) {
     const body = snap.machines.reduce((n, m) => n + 12 + 24 + 6 + group(m) + (m.spaces.length ? 0 : 20) + 28 + 6, 0);
     return Math.min(520, 16 + 22 + 8 + Math.max(body, 40));
