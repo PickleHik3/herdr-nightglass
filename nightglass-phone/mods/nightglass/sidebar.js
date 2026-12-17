@@ -226,9 +226,9 @@ function capsule(view, sp, m, compact, onPick, under) {
       .child(h_flex().size(22).flex_none().rounded(6).justify_center().items_center().bg(C.fg)
         .text_color(C.wall).text_size(12).font_weight(800).child(oneChar ? ico("folder", 12, C.wall) : initial))
       // The name comes first: it takes its full width when it fits; the branch starts at zero and grows into what is
-      // left (right-aligned; the branch name up to 81 px), so it truncates first, down to its icon, before the name does.
+      // left (right-aligned; the branch name up to 81 px), so it truncates first, down to its icon (15 px: icon and gap), before the name does.
       .child(div().flex_grow(0).flex_shrink(1).min_w(0).truncate().text_size(14).font_bold().text_color(C.fg).child(sp.name))
-      .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_basis(0).flex_grow(1).flex_shrink(0).min_w(11).justify_end().gap(4).items_center()
+      .when(!m.offline && !!sp.branch, el => el.child(fadeUnder(h_flex().id(`tn-spb-${sp.id}`).flex_basis(0).flex_grow(1).flex_shrink(0).min_w(15).justify_end().gap(4).items_center()
         .child(ico("branch", 11, branchTone))
         .child(div().min_w(0).max_w(81).truncate().font_family(MONO).text_size(10.5).text_color(branchTone).child(sp.branch)), hover)))
       .when(m.offline, el => el.child(div().flex_none().ml_auto().font_family(MONO).text_size(10.5).text_color(C.amber).whitespace_nowrap()
@@ -324,8 +324,10 @@ function allGroups(view, snap, compact, onHead, onPick, under) {
         .when(!!onHead, el => el.cursor_pointer().hover(s => s.bg(alpha(color, 0.14))).on_mouse_down("left", stop).on_click((_e, cx) => onHead(m, cx)))
         .on_mouse_down("right", pickColor(m))
         .child(machineIcon(m, 14, color))
-        // The name keeps its width; a long summary is what gets cut. 15 px bold, above its spaces' 14 px names.
-        .child(div().flex_none().max_w(150).truncate().text_size(15).font_bold().text_color(C.fg).child(m.name))
+        // The name keeps its width; a long summary is what gets cut (it has no width of its own to keep), and beside
+        // the New space button a long name truncates rather than push the button out. 15 px bold, above its spaces'
+        // 14 px names.
+        .child(div().flex_shrink(1).min_w(0).max_w(150).truncate().text_size(15).font_bold().text_color(C.fg).child(m.name))
         .when(!newBtn, el => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11)
           .text_color(m.offline ? C.amber : m.count.waiting ? C.red : C.muted).child(m.summary)))
         .when(newBtn, el => el.child(div().flex_1())
