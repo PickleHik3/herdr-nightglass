@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
-import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop } from "./lib.js";
+import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop, machineColor } from "./lib.js";
 import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, mkey, mname, onArg } from "./data.js";
 
 export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
@@ -103,6 +103,31 @@ export function syncPanel(view, space, panel, body, enabled) {
   if (view.panels[space.id] === now) return;
   view.panels[space.id] = now;
   try { localStorage.setItem("panels", JSON.stringify(view.panels)); } catch { /* storage unavailable */ }
+}
+// Opt-in: the sidebar block's prop "pane_tint" (0..1) gives the terminal cards (the tab block "main"'s pane frame and
+// the side panel "panel-body") the active space's machine colour at that alpha. Every pane on screen is in the shown
+// tab, so on one machine. Meant for glass layouts (a translucent frame over the blurred desktop). Written with
+// `herdr-app do layout.set` only when the colour changes, which rewrites the layout file with the saved clicks.
+export function syncPaneTint(view) {
+  const a = props()?.pane_tint;
+  if (typeof a !== "number" || !(a > 0)) return;
+  const sp = spaces().find(s => s.active);
+  if (!sp) return;
+  const want = alpha(machineColor(mkey(sp.machine)), Math.min(1, a));
+  const tree = layout();
+  const pane = findNode(tree, "main")?.content?.pane, body = findNode(tree, "panel-body");
+  if (!pane || (pane.background === want && (!body || body.background === want))) return;
+  // Compared with the live tree each render (the file can change under it); one write per colour every 2 s at most.
+  const now = Date.now();
+  if (view.paneTint?.want === want && now - view.paneTint.at < 2000) return;
+  view.paneTint = { want, at: now };
+  const next = JSON.parse(JSON.stringify(tree));
+  findNode(next, "main").content.pane.background = want;
+  const nb = findNode(next, "panel-body");
+  if (nb) nb.background = want;
+  // Through the app's own CLI: run() refuses an argument nested more than 16 levels, and a layout tree is deeper.
+  exec("sh", ["-c", 'h="$(command -v herdr-app || echo "$HOME/.local/bin/herdr-app")"; exec "$h" do layout.set "$1"', "sh", JSON.stringify({ layout: next })])
+    .catch(() => { view.paneTint = null; });
 }
 // Called from the sidebar's render (one per window): keeps the panel as the shown space last had it.
 export function syncPanels(view) {
