@@ -6,6 +6,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 |---|---|
 | the desktop layout, or the phone layout on a desktop app | [Install](#install) |
 | Herdr on an Android phone (Termux Launcher) | [Phone](#phone) |
+| a see-through, blurred window | [Glass](#glass) |
 | Claude Code / Codex usage rings in the sidebar | [Usage rings](#usage-rings) |
 | `ctrl-shift-l` to cycle the Nightglass layouts | [Layout cycle](#layout-cycle) |
 | a browser pane next to an agent | [Browser panes](#browser-panes) |
@@ -61,6 +62,10 @@ herdr-nightglass phone      # or: herdr-nightglass desktop
 ```
 
 Before the first start, the person runs the benchmark once under Settings > Linux apps > Graphics acceleration. Then **Herdr** opens from the app drawer, or by running `herdr-app`.
+
+## Glass
+
+Nightglass has one dark and one light theme. Glass is a switch in the layout, not another theme: **Settings > Look > Glass** (desktop layout, herdr-app 0.1.19 or newer). With it on, the sidebar writes `window_blur` and see-through fills for the half on screen into `layouts/nightglass.json` through `herdr-app do layout.set`, and turning it off puts the solid look back. It needs a desktop that blurs windows: macOS, Windows, or a Wayland compositor such as Hyprland. WSLg and Termux Launcher can't show it. Done when the desktop shows, blurred, through the gaps, the sidebar and the terminal cards. Check it with a screenshot of the screen (for example `grim` on Wayland): `herdr-app shot` never shows glass.
 
 ## Usage rings
 

@@ -51,6 +51,8 @@ function since(addr, status, term, tab, now, own) {
 }
 
 // Everything the mod draws, from one pass over Herdr's live data.
+// A name someone typed, trimmed, or null.
+const named = (n) => typeof n === "string" && n.trim() ? n.trim() : null;
 export function snapshot() {
   const sp = spaces(), ps = panes(), foc = focused(), terms = terminals();
   const termBy = new Map(terms.map(t => [t.address, t]));
@@ -84,9 +86,12 @@ export function snapshot() {
         const cwd = tildePath(p.cwd);
         const r = {
           address: p.terminal, short: addr, pane: p.pane, space: s.id, spaceName: s.name, tab: tab.id, tabName: tab.name,
+          tabNamed: named(tab.named && tab.name),
           tabActive: tab.active, spaceActive: s.active, machine: m.key, machineName: m.name,
           status, kind: offline ? "offline" : status, agent, program: prog,
-          title: (agent && a?.title) || p.title || prog?.name || addr,
+          // A name someone gave it wins: the pane's (pane.rename), then its tab's (tab.rename) when the tab is this one
+          // pane; a split tab shows its name on the split box instead (sidebar.js).
+          title: named(p.name) || (tab.panes <= 1 && named(tab.named && tab.name)) || (agent && a?.title) || p.title || prog?.name || addr,
           cwd, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
           pinned: !!a?.pinned, seq: a?.seq ?? 0,
           ms: since(p.terminal, raw, term, tab, now, a?.since),

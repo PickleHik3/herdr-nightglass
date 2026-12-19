@@ -6,7 +6,7 @@ import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
   shownPalette, paletteSwatches, pickOf, over } from "./lib.js";
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
-import { usageParts, syncPanels, syncPaneTint, changesKey, CHANGES_KEY } from "./header.js";
+import { usageParts, syncPanels, syncLook, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
 import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
@@ -174,7 +174,8 @@ function rowEl(view, r, compact, onPick) {
 const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
 
 // A split tab (more than one pane, of any kind: an agent beside its emulator dock counts): its terminal rows in one
-// magenta-outlined box under a split icon and "N panes", so a split reads apart from the one-pane tabs around it.
+// magenta-outlined box under a split icon and "N panes" (after the tab's name when someone named it), so a split reads
+// apart from the one-pane tabs around it.
 const SPLIT_LABEL = 18; // design: 18 px label row; the box adds 1 px border, 2 px padding below and 3 px margin each side
 function splitBox(view, g, compact, onPick) {
   const sc = C.split;
@@ -182,7 +183,8 @@ function splitBox(view, g, compact, onPick) {
     .bg(alpha(sc, 0.08)).px(2).pb(2).gap(1)
     .child(h_flex().w_full().h(SPLIT_LABEL).flex_none().pl(6).gap(6).items_center()
       .child(ico("split", 12, C.splitText))
-      .child(div().text_size(10.5).font_medium().text_color(C.splitText).child(`${g.panes} panes`)))
+      .when(!!g.name, el => el.child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(C.splitText).child(g.name)))
+      .child(div().flex_none().pr(6).text_size(10.5).font_medium().text_color(C.splitText).child(g.name ? `· ${g.panes} panes` : `${g.panes} panes`)))
     .children(g.rows.map(r => rowEl(view, r, compact, onPick)));
 }
 // The space's terminal rows, one group per tab (data.js lists a tab's panes together, tabs in order), each with the
@@ -193,7 +195,7 @@ function tabGroups(sp) {
   const groups = [];
   for (const r of sp.rows) {
     const g = groups[groups.length - 1];
-    if (g && g.tab === r.tab) g.rows.push(r); else groups.push({ tab: r.tab, rows: [r] });
+    if (g && g.tab === r.tab) g.rows.push(r); else groups.push({ tab: r.tab, name: r.tabNamed, rows: [r] });
   }
   for (const g of groups) { g.panes = Math.max(g.rows.length, count.get(g.tab) ?? 0); g.split = g.panes > 1; }
   return groups;
@@ -659,7 +661,7 @@ function rail(base, view, snap) {
 export function renderSidebar(view) {
   const snap = snapshot();
   syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the dock holds its buttons)
-  syncPaneTint(view); // opt-in: the terminal cards in the active machine's colour
+  syncLook(view); // the glass switch and the opt-in pane_tint, written into the layout
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
   const w = view.width ?? nodePx("sidebar") ?? 264;
   const base = v_flex().id("tn-sidebar").size_full().overflow_hidden()

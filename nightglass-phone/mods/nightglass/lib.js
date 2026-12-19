@@ -15,6 +15,8 @@ export function layoutOption(key) {
 // Timers keep running while a window is hidden: poll timers skip their tick on this, render reads it so the view
 // draws again when the window comes back.
 export const windowHidden = () => window()?.visible === false;
+// The layout's `glass` switch (Settings > Look): a see-through, blurred window. Off in a layout without it (the phone).
+export const glassOn = () => layoutOption("glass") === true;
 
 export const M = "mods/nightglass";
 export const MONO = "JetBrains Mono";
@@ -75,19 +77,18 @@ export function adoptThemes(layoutName) {
 // (canvas), glass and glassSolid = a card (surface), rim = the faint line around a card. raised / raisedHi are the
 // text colour at a few percent, so a hover or a selected row reads on the backdrop and on a card alike.
 // light / hi (the strongest mark: white on dark) / shade (a box under terminal text) follow the palette's lightness.
-function build(t) {
+function build(t, glass) {
   // A light theme that is not ours (a pick in Settings) takes the light half's tones under its own canvas, chrome,
   // pane and text: foreignTokens assumes dark.
   const p = PALETTES.find(x => x.fg === t.foreground) ?? (isLight(t.surface ?? t.background) ? PALETTES.find(x => x.light) : null);
   if (!p) return foreignTokens(t);
   const light = !!p.light;
-  // Glass: a theme whose canvas is see-through (#rrggbbaa below ff) sits on a window with window_blur, the desktop
-  // frosted behind it. wall then keeps only its colour (it is text on the chips and the ground colours are mixed on),
-  // and the capsules turn to frost (see frostTokens) instead of a solid grey.
-  const see = /^#[0-9a-f]{8}$/i.test(t.canvas ?? "") && parseInt(t.canvas.slice(7), 16) < 255;
+  // Glass (the layout's `glass` switch; header.js syncLook makes the window see-through, the desktop frosted behind
+  // it): the capsules turn to frost (see frostTokens) instead of a solid grey. wall keeps only its colour (it is text
+  // on the chips and the ground colours are mixed on); an older hand-made glass theme's canvas has alpha.
   return {
-    ...(see ? frostTokens(light) : {}),
-    wall: see ? t.canvas.slice(0, 7) : t.canvas ?? p.canvas, glassBase: t.chrome ?? p.chrome, glassSolid: t.surface ?? p.pane,
+    ...(glass ? frostTokens(light) : {}),
+    wall: (t.canvas ?? p.canvas).slice(0, 7), glassBase: t.chrome ?? p.chrome, glassSolid: t.surface ?? p.pane,
     glass: t.surface ?? p.pane, // a card: popups, board columns, the phone's boxes
     raised: alpha(p.fg, light ? 0.06 : 0.07), raisedHi: alpha(p.fg, light ? 0.10 : 0.11),
     well: light ? alpha(p.fg, 0.06) : alpha("#000000", 0.3), rim: p.rim,
@@ -124,9 +125,9 @@ function foreignTokens(t) {
 let sig = null, cache = null;
 export const C = new Proxy({}, {
   get(_o, k) {
-    const t = theme();
-    const s = `${t.canvas}|${t.chrome}|${t.surface}|${t.accent}|${t.foreground}|${t.blocked}|${t.working}|${t.muted}`;
-    if (s !== sig) { sig = s; cache = build(t); }
+    const t = theme(), glass = glassOn();
+    const s = `${t.canvas}|${t.chrome}|${t.surface}|${t.accent}|${t.foreground}|${t.blocked}|${t.working}|${t.muted}|${glass}`;
+    if (s !== sig) { sig = s; cache = build(t, glass); }
     return cache[k];
   },
 });

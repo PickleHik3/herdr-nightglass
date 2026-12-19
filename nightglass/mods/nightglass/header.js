@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
-import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop, machineColor } from "./lib.js";
+import { windowHidden, C, MONO, CLEAR, alpha, mix, dur, ico, ring, level, findNode, stop, machineColor, glassOn, shownPalette } from "./lib.js";
 import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, mkey, mname, onArg } from "./data.js";
 
 export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
@@ -104,33 +104,87 @@ export function syncPanel(view, space, panel, body, enabled) {
   view.panels[space.id] = now;
   try { localStorage.setItem("panels", JSON.stringify(view.panels)); } catch { /* storage unavailable */ }
 }
-// Opt-in: the sidebar block's prop "pane_tint" (0..1) gives the terminal cards (the tab block "main"'s pane frame and
-// the side panel "panel-body") the active space's machine colour at that alpha. Every pane on screen is in the shown
-// tab, so on one machine. Meant for glass layouts (a translucent frame over the blurred desktop). Written with
-// `herdr-app do layout.set` only when the colour changes, which rewrites the layout file with the saved clicks.
-export function syncPaneTint(view) {
-  const a = props()?.pane_tint;
-  if (typeof a !== "number" || !(a > 0)) return;
-  const sp = spaces().find(s => s.active);
-  if (!sp) return;
-  const want = alpha(machineColor(mkey(sp.machine)), Math.min(1, a));
+// ---- the look the mod writes into the layout: the `glass` switch and the `pane_tint` prop ----
+// A layout option's `set` can't change the theme or the root's window_blur, and gives the same colour in both
+// appearances, so the `glass` option declares only the switch and this writes the rest into the layout file with
+// `herdr-app do layout.set`: window_blur, a clear window colour (the root's `colors.background`: the app paints it under
+// the whole window), no terminal background, and fills for the appearance shown: a faint tint on the wall, a smoked
+// sidebar, frosted terminal cards. The theme files stay the one solid pair.
+// Opt-in pane_tint (a sidebar prop, 0..1): the terminal cards (the tab block "main"'s pane frame and the side panel
+// "panel-body") take the active space's machine colour at that alpha. Every pane on screen is in the shown tab, so on
+// one machine. Both write the same fields, so one writer does both.
+const SOLID_KEY = "nightglass.solid"; // { [layout]: the fields as they were before glass went on }
+// The fields written, each with its value in the shipped layout (what glass going off puts back when nothing was saved).
+// undefined = the key is absent.
+const FIELDS = {
+  blur: [t => t, "window_blur", undefined],
+  clear: [t => t.colors, "background", undefined],
+  ground: [t => t, "background", "canvas"],
+  opacity: [t => t, "terminal_opacity", 0.82],
+  wall: [t => findNode(t, "wall"), "background", "canvas"],
+  side: [t => findNode(t, "sidebar"), "background", undefined],
+  sideRadius: [t => findNode(t, "sidebar"), "radius", undefined],
+  frame: [t => findNode(t, "main")?.content?.pane, "background", "surface"],
+  body: [t => findNode(t, "panel-body"), "background", "surface"],
+};
+const read = (tree, k) => { const [at, key] = FIELDS[k]; return at(tree)?.[key]; };
+function write(tree, k, v) {
+  const [at, key] = FIELDS[k];
+  if (k === "clear" && !tree.colors) { if (v === undefined) return; tree.colors = {}; }
+  const o = at(tree);
+  if (!o) return;
+  if (v === undefined || v === null) delete o[key]; else o[key] = v;
+  if (k === "clear" && Object.keys(tree.colors).length === 0) delete tree.colors;
+}
+// Glass in the appearance shown. Dark: a faint wall, a smoked sidebar and a cool light frost on the cards (on a dark
+// desktop a darkening tint reads as solid black). Light: thicker milky fills, so dark text keeps its contrast.
+function glassLook(tint) {
+  const p = shownPalette(), light = !!p.light;
+  const card = light ? alpha(p.pane, 0.78) : "#9db8ff1f";
+  return {
+    blur: true, clear: CLEAR, ground: CLEAR, opacity: 0,
+    wall: alpha(p.canvas, light ? 0.30 : 0.15), side: alpha(p.chrome, light ? 0.72 : 0.55), sideRadius: 16,
+    frame: tint ? (light ? alpha(mix(tint.c, p.pane, tint.a), 0.78) : alpha(tint.c, tint.a)) : card,
+    body: tint ? (light ? alpha(mix(tint.c, p.pane, tint.a), 0.78) : alpha(tint.c, tint.a)) : card,
+  };
+}
+// Called from the sidebar's render (one per window). Writes only when a field differs from the live tree.
+export function syncLook(view) {
   const tree = layout();
-  const pane = findNode(tree, "main")?.content?.pane, body = findNode(tree, "panel-body");
-  if (!pane || (pane.background === want && (!body || body.background === want))) return;
+  if (!tree || !findNode(tree, "main")?.content?.pane) return;
+  const name = shared("layout") ?? "nightglass";
+  const a = props()?.pane_tint;
+  const sp = typeof a === "number" && a > 0 ? spaces().find(s => s.active) : null;
+  const tint = sp ? { c: machineColor(mkey(sp.machine)), a: Math.min(1, a) } : null;
+  const glass = glassOn(), applied = tree.window_blur === true;
+  let want;
+  if (glass) want = glassLook(tint);
+  else if (applied) {
+    // Glass went off: put back what the fields were (or the shipped layout's values).
+    const saved = shared(SOLID_KEY)?.[name] ?? {};
+    want = Object.fromEntries(Object.keys(FIELDS).map(k => [k, k in saved ? saved[k] ?? undefined : FIELDS[k][2]]));
+  } else want = {};
+  if (tint && !glass) { const c = alpha(tint.c, tint.a); want.frame = c; want.body = c; }
+  const diff = Object.keys(want).filter(k => read(tree, k) !== want[k] && !(k === "body" && !findNode(tree, "panel-body")));
+  if (!diff.length) return;
   // A panel change syncPanels just queued isn't in layout() yet: sending this tree now would undo it. Wait it out.
   if (view.panelPending) return;
-  // Compared with the live tree each render (the file can change under it); one write per colour every 2 s at most.
-  const now = Date.now();
-  if (view.paneTint?.want === want && now - view.paneTint.at < 2000) return;
-  view.paneTint = { want, at: now };
+  // Compared with the live tree each render (the file can change under it); one write per look every 2 s at most.
+  const key = JSON.stringify(want), now = Date.now();
+  if (view.look?.key === key && now - view.look.at < 2000) return;
+  view.look = { key, at: now };
+  if (glass && !applied) {
+    // Glass going on: remember the solid fields, to put them back when it goes off.
+    // Numbers come back as f32 (0.82 reads 0.8199999928474426): round them.
+    const keep = Object.fromEntries(Object.keys(FIELDS).map(k => { const v = read(tree, k); return [k, typeof v === "number" ? Math.round(v * 1000) / 1000 : v ?? null]; }));
+    setShared(SOLID_KEY, { ...(shared(SOLID_KEY) ?? {}), [name]: keep });
+  }
   const next = JSON.parse(JSON.stringify(tree));
-  findNode(next, "main").content.pane.background = want;
-  const nb = findNode(next, "panel-body");
-  if (nb) nb.background = want;
+  for (const k of Object.keys(want)) write(next, k, want[k]);
   // Through the app's own CLI: run() refuses an argument nested more than 16 levels, and a layout tree is deeper.
   exec("sh", ["-c", 'h="$(command -v herdr-app || echo "$HOME/.local/bin/herdr-app")"; exec "$h" do layout.set "$1"', "sh", JSON.stringify({ layout: next })])
-    .then(r => { if (r.code !== 0) view.paneTint = { want, at: now + 58000 }; }) // failing: try once a minute
-    .catch(() => { view.paneTint = { want, at: now + 58000 }; });
+    .then(r => { if (r.code !== 0) view.look = { key, at: now + 58000 }; }) // failing: try once a minute
+    .catch(() => { view.look = { key, at: now + 58000 }; });
 }
 // Called from the sidebar's render (one per window): keeps the panel as the shown space last had it.
 export function syncPanels(view) {

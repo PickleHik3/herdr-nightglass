@@ -3,7 +3,8 @@
 
 Nightglass has one look in two appearances, soft cards: the sidebar and title row sit flush on a tinted backdrop
 (warm grey in light, deep slate in dark) and the work (terminals, side panel, board columns, popups) floats on it as
-cards with 16 px corners and soft shadows. No wallpaper, no glass. Colour is
+cards with 16 px corners and soft shadows. No wallpaper. Glass is not a theme: it is the layout's `glass` switch,
+which mods/nightglass/header.js (syncLook) writes into the layout, so these two files stay solid. Colour is
 kept for what it tells you: which machine (the machine colours, on glyphs and tiles) and what an agent is doing
 (working, waiting, done, idle). The window itself never takes a machine's colour.
 

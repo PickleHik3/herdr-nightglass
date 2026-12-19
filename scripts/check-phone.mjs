@@ -108,7 +108,7 @@ console.log(`phone-only API names (not used by the desktop mod): ${phoneApi.map(
 // --- theme tokens: every C.<name> the phone reads must be one lib.js's build() provides (Glass renamed/removed several) ---
 {
   const lib = readFileSync(join(PHONE, "lib.js"), "utf8");
-  const fn = lib.slice(lib.indexOf("function build(t)"), lib.indexOf("let sig = null"));
+  const fn = lib.slice(lib.indexOf("function build(t"), lib.indexOf("let sig = null"));
   const have = new Set([...fn.matchAll(/\b([A-Za-z_]\w*)\s*:/g)].map((m) => m[1]));
   for (const m of lib.matchAll(/export const LIT = \{([^}]*)\}/g)) for (const k of m[1].matchAll(/(\w+)\s*:/g)) have.add(k[1]);
   const used = new Set();

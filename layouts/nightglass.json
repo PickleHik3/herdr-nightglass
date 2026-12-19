@@ -2,6 +2,12 @@
   "id": "root",
   "title": "Nightglass",
   "options": {
+    "glass": {
+      "kind": "switch",
+      "label": "Glass",
+      "description": "A see-through window: the desktop shows, blurred, behind the sidebar and the terminals. Needs a desktop that blurs windows (macOS, Windows, some Wayland compositors).",
+      "default": false
+    },
     "fade": {
       "kind": "choice",
       "label": "Fade other panes",
