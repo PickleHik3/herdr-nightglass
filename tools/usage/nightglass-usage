@@ -7,32 +7,44 @@ JSON for the Nightglass usage rings.
 
 Reads the login each CLI saved (Claude: $CLAUDE_CONFIG_DIR or ~/.claude, and the
 macOS Keychain; Codex: $CODEX_HOME or ~/.codex) and asks the endpoints behind
-Claude's /usage and Codex's /status. Read-only: it never refreshes a token, so an
-expired login reports an error until that CLI is opened once. Python 3.9+, stdlib only.
+Claude's /usage and Codex's /status. It never refreshes a token, so an expired
+login reports an error until that CLI is opened once. It keeps a shared cache,
+backoff state and request log in ~/.cache/nightglass-usage/ (POSIX only, uses fcntl). Python 3.9+, stdlib only.
 The endpoints are undocumented and may change.
 
 For several accounts per tool, use ai-usage-tui instead (same JSON); the mod
 prefers it when both are installed.
 """
-import json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import fcntl, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
 # Where each CLI keeps its login. Change these when the logins live elsewhere.
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 CODEX_DIR = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
+# One cache for every caller: the endpoints are asked at most once per TTL however often this runs.
+CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "nightglass-usage")
+# Seconds between real requests per tool. Claude's /api/oauth/usage 429s on tight polling (undocumented, often with Retry-After: 0).
+TTL = {"claude": 300, "codex": 120}
+MIN_429_BACKOFF = 300  # a 429 waits at least this, whatever Retry-After says
+MAX_BACKOFF = 900      # a failing endpoint is retried after TTL * 2^failures, up to this
 
 
 def get_json(url, headers):
+    """-> (data, error, retry_after_seconds)"""
     req = urllib.request.Request(url, headers={"User-Agent": "codex-cli", **headers})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
-            return json.load(r), None
+            return json.load(r), None, 0
     except urllib.error.HTTPError as e:
+        try:
+            wait = int(e.headers.get("Retry-After") or 0)
+        except ValueError:
+            wait = 0
         return None, {401: "login rejected (401), open the CLI once", 403: "access denied (403)",
-                      429: "rate limited (429)"}.get(e.code, f"HTTP {e.code}")
+                      429: "rate limited (429)"}.get(e.code, f"HTTP {e.code}"), wait
     except Exception as e:  # network, DNS, bad JSON
-        return None, f"network: {getattr(e, 'reason', e)}"[:60]
+        return None, f"network: {getattr(e, 'reason', e)}"[:60], 0
 
 
 def epoch(s):
@@ -70,14 +82,14 @@ def claude_oauth():
 def claude():
     oauth = claude_oauth()
     if not oauth:
-        return None
+        return None, 0
     plan = (oauth.get("rateLimitTier") or oauth.get("subscriptionType") or "").removeprefix("default_").removeprefix("claude_")
     if (oauth.get("expiresAt") or 0) / 1000 < time.time():
-        return account("claude", plan, "login expired, open claude once")
-    data, err = get_json("https://api.anthropic.com/api/oauth/usage",
+        return account("claude", plan, "login expired, open claude once"), 0
+    data, err, wait = get_json("https://api.anthropic.com/api/oauth/usage",
                          {"Authorization": f"Bearer {oauth.get('accessToken')}", "anthropic-beta": "oauth-2025-04-20"})
     if not data:
-        return account("claude", plan, err)
+        return account("claude", plan, err), wait
     lims = []
     for lim in data.get("limits") or []:
         name = {"session": "5-hour", "weekly_all": "Weekly"}.get(lim.get("kind"))
@@ -87,7 +99,7 @@ def claude():
         for key, name in (("five_hour", "5-hour"), ("seven_day", "Weekly")):
             if data.get(key):
                 lims.append(limit(name, data[key].get("utilization"), epoch(data[key].get("resets_at"))))
-    return account("claude", plan, None if lims else "no limits in the answer", lims)
+    return account("claude", plan, None if lims else "no limits in the answer", lims), 0
 
 
 def codex():
@@ -95,14 +107,14 @@ def codex():
         with open(os.path.join(CODEX_DIR, "auth.json")) as f:
             auth = json.load(f)
     except (OSError, ValueError):
-        return None
+        return None, 0
     if auth.get("auth_mode") != "chatgpt":
-        return account("codex", "API key", "API-key login has no plan limits")
+        return account("codex", "API key", "API-key login has no plan limits"), 0
     tok = auth.get("tokens") or {}
-    data, err = get_json("https://chatgpt.com/backend-api/wham/usage",
+    data, err, wait = get_json("https://chatgpt.com/backend-api/wham/usage",
                          {"Authorization": f"Bearer {tok.get('access_token')}", "ChatGPT-Account-Id": tok.get("account_id", "")})
     if not data:
-        return account("codex", "", err)
+        return account("codex", "", err), wait
     lims = []
     for key in ("primary_window", "secondary_window"):
         w = (data.get("rate_limit") or {}).get(key)
@@ -110,11 +122,62 @@ def codex():
             secs = w.get("limit_window_seconds")
             name = {5 * 3600: "5-hour", 7 * 86400: "Weekly"}.get(secs, f"{(secs or 0) // 3600}-hour")
             lims.append(limit(name, w.get("used_percent"), w.get("reset_at")))
-    return account("codex", data.get("plan_type") or "", None if lims else "no limits in the answer", lims)
+    return account("codex", data.get("plan_type") or "", None if lims else "no limits in the answer", lims), 0
+
+
+def cached(tool, fetch, entry, log):
+    """One tool's account: from the cache until its next_try, else one real request.
+    A failed request keeps the last good numbers (as a saved snapshot) and backs off."""
+    now = int(time.time())
+    if now >= entry.get("next_try", 0):
+        acct, wait = fetch()
+        if acct is None:
+            return None, {}
+        if acct["error"] is None:
+            log.append({"t": now, "tool": tool, "result": "ok"})
+            return acct, {"good": acct, "good_at": now, "next_try": now + TTL[tool], "fails": 0}
+        if acct["error"].startswith(("login expired", "API-key")):  # local verdict, no request was made: nothing to cache
+            return acct, {}
+        fails = entry.get("fails", 0) + 1
+        backoff = min(TTL[tool] * 2 ** fails, MAX_BACKOFF)
+        if "(429)" in acct["error"]:
+            backoff = max(backoff, MIN_429_BACKOFF)
+        entry.update(fails=fails, next_try=now + max(wait, backoff), error=acct["error"])
+        log.append({"t": now, "tool": tool, "result": acct["error"], "retry_after": wait})
+        entry["failed"] = acct
+    good = entry.get("good")
+    if not good:  # never worked: keep showing its error until the next try
+        return entry.get("failed"), entry
+    if entry.get("fails"):  # last request failed: serve the last good numbers, flagged as a snapshot
+        return {**good, "error": entry.get("error"), "saved_at": entry.get("good_at")}, entry
+    return good, entry
+
+
+def snapshot():
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    path = os.path.join(CACHE_DIR, "state.json")
+    with open(os.path.join(CACHE_DIR, "lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # callers queue here; the first one fetches, the rest read its result
+        try:
+            with open(path) as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+        log, out = state.get("log", []), []
+        for tool, fetch in (("claude", claude), ("codex", codex)):
+            acct, state[tool] = cached(tool, fetch, state.get(tool, {}), log)
+            if acct:
+                out.append(acct)
+        state["log"] = log[-50:]  # one line per real request, for checking the rate
+        fd, tmp = tempfile.mkstemp(dir=CACHE_DIR)
+        with os.fdopen(fd, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, path)
+    return out
 
 
 def main():
-    accounts = [a for a in (claude(), codex()) if a]
+    accounts = snapshot()
     if "--json" in sys.argv[1:]:
         print(json.dumps({"fetched_at": int(time.time()), "accounts": accounts}, indent=2))
         return
