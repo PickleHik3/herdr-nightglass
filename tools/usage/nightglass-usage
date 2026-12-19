@@ -9,14 +9,29 @@ Reads the login each CLI saved (Claude: $CLAUDE_CONFIG_DIR or ~/.claude, and the
 macOS Keychain; Codex: $CODEX_HOME or ~/.codex) and asks the endpoints behind
 Claude's /usage and Codex's /status. It never refreshes a token, so an expired
 login reports an error until that CLI is opened once. It keeps a shared cache,
-backoff state and request log in ~/.cache/nightglass-usage/ (POSIX only, uses fcntl). Python 3.9+, stdlib only.
+backoff state and request log in ~/.cache/nightglass-usage/ (file lock via fcntl, or msvcrt on Windows). Python 3.9+, stdlib only.
 The endpoints are undocumented and may change.
 
 For several accounts per tool, use ai-usage-tui instead (same JSON); the mod
 prefers it when both are installed.
 """
-import fcntl, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime
+
+try:
+    import fcntl
+
+    def lock_exclusive(f):
+        fcntl.flock(f, fcntl.LOCK_EX)
+except ImportError:  # Windows
+    import msvcrt
+
+    def lock_exclusive(f):
+        while True:  # LK_LOCK gives up after ~10 s; keep waiting
+            try:
+                return msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+            except OSError:
+                pass
 
 HOME = os.path.expanduser("~")
 # Where each CLI keeps its login. Change these when the logins live elsewhere.
@@ -157,7 +172,7 @@ def snapshot():
     os.makedirs(CACHE_DIR, exist_ok=True)
     path = os.path.join(CACHE_DIR, "state.json")
     with open(os.path.join(CACHE_DIR, "lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # callers queue here; the first one fetches, the rest read its result
+        lock_exclusive(lock)  # callers queue here; the first one fetches, the rest read its result
         try:
             with open(path) as f:
                 state = json.load(f)
