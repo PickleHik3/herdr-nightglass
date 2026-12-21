@@ -1,11 +1,11 @@
 // nightglass: opens the emulator dock (mods/nightglass-emu) beside an agent that leased an Android emulator.
 // The sidebar's timer runs emuTick every second (main.js, desktop only). Every 5 s it reads the leases on the lease
-// machine (leases.js); for each live lease whose terminal has a pane and no dock in that pane's tab yet, it splits that
-// pane to the right with the dock. The dock sizes itself and closes its own pane when the leases end.
+// machine (leases.js); for each live lease whose terminal has a pane and no dock of its own yet (leases.js dockOf: each
+// agent has its own, beside it), it splits that pane to the right with the dock. The dock sizes itself and closes its
+// own pane when the leases end.
 // No imports from Herdr: its calls come in as `api`, so node can test this file (scripts/check-emu.mjs).
-import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, leaseMachine, useLeaseMachine } from "./leases.js";
+import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, leaseMachine, useLeaseMachine, DOCK_MOD, dockOf } from "./leases.js";
 
-export const DOCK_MOD = "nightglass-emu";
 const LEASE_MS = 5000;     // how often the leases are read
 const SETTLE_MS = 2000;    // a lease is acted on after being seen without a dock this long (startup, other windows)
 const WAIT_MS = 8000;      // after the split, wait this long for the dock's pane; none: the claim is not marked done
@@ -108,7 +108,7 @@ export function emuTick(state, api, now) {
   const paneBy = new Map();
   for (const p of panes) if (p.terminal) paneBy.set(p.terminal, p);
   const termBy = new Map(terms.map(t => [t.address, t]));
-  const dockIn = (tab) => panes.some(p => p.mod === DOCK_MOD && p.tab === tab);
+  const hasDock = (tab, address) => !!dockOf(panes, tab, address);
   const write = (address, value) => {
     const c = { address, value, ok: false, failed: false, wrote: null };
     try { Promise.resolve(api.label(address, value)).then(() => { c.ok = true; }, () => { c.failed = true; }); }
@@ -119,10 +119,10 @@ export function emuTick(state, api, now) {
 
   const pend = state.pending;
   if (pend) {
-    if (!dockIn(pend.tab) && now - pend.since < WAIT_MS) return false;
+    if (!hasDock(pend.tab, pend.address) && now - pend.since < WAIT_MS) return false;
     // Done only once the dock's pane is seen. None: the claim stays as it is, goes stale, and a window (this one
     // too) tries once more, as hdw.js does.
-    if (dockIn(pend.tab)) done(pend.address, pend.lease);
+    if (hasDock(pend.tab, pend.address)) done(pend.address, pend.lease);
     state.pending = null;
     return true;
   }
@@ -132,7 +132,7 @@ export function emuTick(state, api, now) {
   for (const w of wants) {
     const v = claimOf(termBy.get(w.address)), s = state.stale[w.address];
     const p = paneBy.get(w.address);
-    if (!v || (p && dockIn(p.tab))) delete state.stale[w.address];
+    if (!v || (p && hasDock(p.tab, w.address))) delete state.stale[w.address];
     else if (!s || s.value !== v) state.stale[w.address] = { value: v, since: now };
   }
   for (const k of ["seen", "stale"]) for (const a of Object.keys(state[k])) if (!live.has(a)) delete state[k][a];
@@ -152,7 +152,7 @@ export function emuTick(state, api, now) {
     }
     // Ours: split, unless its pane went or a dock showed up meanwhile.
     const p = paneBy.get(w.address);
-    if (!p || dockIn(p.tab)) { state.claim = null; done(w.address, w.lease); return true; }
+    if (!p || hasDock(p.tab, w.address)) { state.claim = null; done(w.address, w.lease); return true; }
     if (api.busy?.() || !isReady(api, w.address)) return false;
     state.claim = null;
     const foc = api.focused?.() ?? null;
@@ -166,7 +166,7 @@ export function emuTick(state, api, now) {
 
   for (const w of wants) {
     const p = paneBy.get(w.address);
-    if (!p || dockIn(p.tab)) { delete state.seen[w.address]; continue; }
+    if (!p || hasDock(p.tab, w.address)) { delete state.seen[w.address]; continue; }
     const v = claimOf(termBy.get(w.address));
     const c = parseEmuClaim(v);
     let kind = "";

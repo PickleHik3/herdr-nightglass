@@ -107,3 +107,33 @@ export function liveLeases(parsed, nowS) {
 
 // The app address of the terminal that holds a lease: "server/t142".
 export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${machine}/${l.terminal}`;
+
+// ---- whose dock ----
+// Each agent has its own dock, beside it. Herdr's panes() gives a mod pane no props, so the dock's pane carries its
+// agent in its name, "Emulators · t142" (pane.rename, kept with the tab and seen by every window). A dock not named
+// yet (just split, or from before this) is known by its place: panes() lists a tab in layout order, and the launcher
+// splits the dock to the right of its agent, so it follows that agent's pane.
+export const DOCK_MOD = "nightglass-emu";
+export const DOCK_NAME = "Emulators";
+// An address without its machine part: windows name the machines differently, the ids are the core's.
+export const bareId = (a) => a.slice(a.lastIndexOf("/") + 1);
+export const dockName = (terminal) => `${DOCK_NAME} · ${bareId(terminal)}`;
+// The agent's bare terminal id in a dock pane's name, or null.
+export const dockTag = (p) => typeof p?.name === "string" && p.name.startsWith(`${DOCK_NAME} · `) ? p.name.slice(DOCK_NAME.length + 3).trim() || null : null;
+// The bare terminal id of the pane just before `p` in its tab, or null (none, or a mod pane).
+function before(panes, p) {
+  const mine = panes.filter(x => x.tab === p.tab), t = mine[mine.findIndex(x => x.pane === p.pane) - 1]?.terminal;
+  return t ? bareId(t) : null;
+}
+// The dock of agent `terminal` in `tab` (this window's names), or null.
+export function dockOf(panes, tab, terminal) {
+  const docks = (panes ?? []).filter(p => p.mod === DOCK_MOD && p.tab === tab), id = bareId(terminal);
+  return docks.find(p => dockTag(p) === id) ?? docks.find(p => !dockTag(p) && before(panes, p) === id) ?? null;
+}
+// The agent's pane when the dock `p` sits right after it, nothing zoomed: the two are drawn as a pair. Else null.
+export function joinedTo(panes, p, terminal) {
+  if (!p || !terminal || p.zoomed) return null;
+  const mine = (panes ?? []).filter(x => x.tab === p.tab);
+  const a = mine[mine.findIndex(x => x.pane === p.pane) - 1];
+  return a?.terminal && bareId(a.terminal) === bareId(terminal) && !a.zoomed ? a : null;
+}

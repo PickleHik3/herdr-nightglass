@@ -108,7 +108,7 @@ The Nightglass sidebar (`tbplace.js`) is what gives the browser a pane. Without 
 
 ## Emulator dock
 
-The dock streams Android emulators held by android-control (`ad`) leases into a pane beside the agent that holds them, and into an Emulators panel on the Board. It is wired to the author's machines:
+The dock streams Android emulators held by android-control (`ad`) leases into a pane beside the agent that holds them (each agent has its own dock, tagged and coloured like its pane), and into an Emulators panel on the Board. It is wired to the author's machines:
 
 - The leases are read on a machine named `server` or `amal-build` (`LEASE_MACHINES` in `mods/nightglass/leases.js`).
 - The screens are streamed with `ssh amal-build`.
