@@ -11,6 +11,7 @@ import { snapshot, short } from "./data.js";
 import { pico, detailAddress, setViewState, sheetShown, setSheet, DETAIL_IDS, dismissRows, needsRows } from "./phone.js";
 import { openComposer, closeComposer, targetTerminal } from "./composer.js";
 import { EMU_LIVE_KEY, emuLive } from "./emuzoom.js";
+import { zoomDockTab } from "./emudock.js";
 
 // ---- acting on a row (copy of the desktop sidebar's focusRow) ----
 export function focusRow(r) {
@@ -25,6 +26,7 @@ export function openDetail(r) {
   if (r.agent && r.kind === "done") dismissRows([r]);
   focusRow(r);
   setViewState({ view: "detail", address: r.address });
+  zoomDockTab(); // the agent's pane alone over an emulator dock, before the detail first draws (emudock.js)
   // the message box follows the keyboard button's last choice (shown unless it was turned off)
   if (kbOn()) openComposer(r.address); else closeComposer();
   // show the detail first, then hide the inbox: the column is never empty in between
