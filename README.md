@@ -18,6 +18,14 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/Pick
 
 For the phone layout, use `herdr.dev/layouts/PickleHik3/nightglass-phone` instead. On an Android phone with [Termux Launcher](https://github.com/PickleHik3/termux-launcher), run `tlstore install herdr-gui herdr-nightglass`, then `herdr-nightglass` and `herdr-nightglass phone` ([steps](FOR-AGENTS.md#phone)).
 
+**Updating.** An installed copy does not follow this repo: Herdr copies a layout once and never checks for a newer one, and asked to add it again, an agent puts a renamed second copy beside yours. To update, ask your agent:
+
+```
+Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and update my Nightglass
+```
+
+On the phone, `tlstore upgrade herdr-nightglass` brings the store's newest copy, which Herdr picks up the next time it starts.
+
 For the extras, ask your agent:
 
 ```
@@ -28,7 +36,8 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 
 [FOR-AGENTS.md](FOR-AGENTS.md) has each setup as steps, each with a check that says when it is done:
 
-- install, version requirements and updating an older copy
+- install and version requirements
+- updating an installed copy, keeping the person's own settings
 - the mods it installs
 - the phone setup
 - the Claude Code / Codex usage rings, with a one-login script in `tools/usage/`
