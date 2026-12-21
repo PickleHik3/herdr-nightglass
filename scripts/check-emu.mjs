@@ -32,18 +32,26 @@ eq("leases.js copies are byte-identical",
   const other = { pane: "p3", tab: "T", terminal: "server/t2", focused: false, zoomed: false };
   const dock = { pane: "p2", tab: "T", terminal: null, mod: "nightglass-emu", focused: false, zoomed: false };
   const lone = { pane: "p9", tab: "U", terminal: "server/t9", focused: true, zoomed: false };
-  eq("phone zoom: no dock in the tab, nothing to zoom (look again later)", dockZoom([agent, other, lone], "T", "server/t1"), { dock: null, pane: null });
-  eq("phone zoom: the focused terminal pane", dockZoom([agent, dock, { ...other, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p3" });
-  eq("phone zoom: focus on the dock: the opened terminal's pane", dockZoom([other, agent, { ...dock, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p1" });
-  eq("phone zoom: else the tab's first terminal", dockZoom([dock, other, agent], "T", "server/t7"), { dock: "p2", pane: "p3" });
-  eq("phone zoom: something zoomed already (the person): left alone", dockZoom([agent, { ...dock, zoomed: true }], "T", "server/t1"), { dock: "p2", pane: null });
-  eq("phone zoom: another tab's dock doesn't count", dockZoom([lone, dock], "U", "server/t9"), { dock: null, pane: null });
-  eq("phone zoom: no tab", dockZoom([agent, dock], null, null), { dock: null, pane: null });
+  eq("phone zoom: no dock in the tab, nothing to zoom (look again later)", dockZoom([agent, other, lone], "T", "server/t1"), { docks: [], pane: null });
+  eq("phone zoom: the focused terminal pane", dockZoom([agent, dock, { ...other, focused: true }], "T", "server/t1"), { docks: ["p2"], pane: "p3" });
+  eq("phone zoom: focus on the dock: the opened terminal's pane", dockZoom([other, agent, { ...dock, focused: true }], "T", "server/t1"), { docks: ["p2"], pane: "p1" });
+  eq("phone zoom: else the tab's first terminal", dockZoom([dock, other, agent], "T", "server/t7"), { docks: ["p2"], pane: "p3" });
+  eq("phone zoom: something zoomed already (the person): left alone", dockZoom([agent, { ...dock, zoomed: true }], "T", "server/t1"), { docks: ["p2"], pane: null });
+  eq("phone zoom: another tab's dock doesn't count", dockZoom([lone, dock], "U", "server/t9"), { docks: [], pane: null });
+  eq("phone zoom: no tab", dockZoom([agent, dock], null, null), { docks: [], pane: null });
   const z = (tab, zoomed = true, d = "p2") => ({ tab, dock: d, zoomed });
-  eq("zoom list: appended once, closed tabs dropped", zoomList([z("T"), z("gone"), z("U", false, "p8")], "T", "p2", [agent, lone], true), [z("U", false, "p8"), z("T")]);
-  eq("zoom list: from nothing (or junk)", [zoomList(undefined, "T", "p2", [agent], false), zoomList(["T", null], "T", "p2", [agent], true)], [[z("T", false)], [z("T")]]);
+  eq("zoom list: appended once, closed tabs dropped", zoomList([z("T"), z("gone"), z("U", false, "p8")], "T", ["p2"], [agent, lone], true), [z("U", false, "p8"), z("T")]);
+  eq("zoom list: from nothing (or junk)", [zoomList(undefined, "T", ["p2"], [agent], false), zoomList(["T", null], "T", ["p2"], [agent], true)], [[z("T", false)], [z("T")]]);
   eq("zoom list: seen is per dock: a new dock (a new lease) in a handled tab is not seen",
-    [zoomSeen([z("T", false)], "T", "p2"), zoomSeen([z("T")], "T", "p5"), zoomSeen([z("U")], "T", "p2"), zoomSeen(null, "T", "p2")], [true, false, false, false]);
+    [zoomSeen([z("T", false)], "T", ["p2"]), zoomSeen([z("T")], "T", ["p5"]), zoomSeen([z("U")], "T", ["p2"]), zoomSeen(null, "T", ["p2"])], [true, false, false, false]);
+  { // a second agent's dock comes before the first in a tab the phone zoomed, then the first one closes
+    const zoomed = { ...agent, zoomed: true }, d5 = { ...dock, pane: "p5" }, tab = [zoomed, d5, other, dock], had = [z("T")];
+    const { docks, pane } = dockZoom(tab, "T", "server/t1"), after = zoomList(had, "T", docks, tab, !!pane);
+    eq("zoom list: a second dock in a tab the phone zoomed: handled, still marked zoomed",
+      [zoomSeen(had, "T", docks), after, phoneUnzoom(after, tab)], [false, [z("T", true, "p5"), z("T", true, "p2")], ["p1"]]);
+    eq("zoom list: one of two docks closes: nothing new to handle", [zoomSeen(after, "T", ["p2"]), zoomSeen(after, "T", ["p5"])], [true, true]);
+    eq("zoom list: a second dock in a tab the person zoomed: still the person's", zoomList([z("T", false)], "T", docks, tab, false).map(e => e.zoomed), [false, false]);
+  }
   eq("fresh list at load: a zoom the window lost goes (zoomed again), a kept one and a left-alone one stay, closed tabs go",
     freshList([z("T"), z("U"), z("V", false), z("gone")], [agent, { ...lone, zoomed: true }, { pane: "p7", tab: "V", terminal: "x", zoomed: false }]),
     [z("U"), z("V", false)]);
