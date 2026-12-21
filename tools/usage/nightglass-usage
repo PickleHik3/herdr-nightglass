@@ -15,7 +15,7 @@ The endpoints are undocumented and may change.
 For several accounts per tool, use ai-usage-tui instead (same JSON); the mod
 prefers it when both are installed.
 """
-import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime
 
 try:
@@ -94,8 +94,21 @@ def claude_oauth():
     return None
 
 
-def claude():
-    oauth = claude_oauth()
+def codex_auth():
+    try:
+        with open(os.path.join(CODEX_DIR, "auth.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def login_key(folder, token):
+    """Which login a cache entry belongs to: its folder and a hash of its token (never the token itself). A new
+    login, another folder or a token the CLI refreshed misses the cache, so a fixed login is asked again at once."""
+    return hashlib.sha256(f"{folder}\0{token}".encode()).hexdigest()[:16] if token else None
+
+
+def claude(oauth):
     if not oauth:
         return None, 0
     plan = (oauth.get("rateLimitTier") or oauth.get("subscriptionType") or "").removeprefix("default_").removeprefix("claude_")
@@ -117,11 +130,8 @@ def claude():
     return account("claude", plan, None if lims else "no limits in the answer", lims), 0
 
 
-def codex():
-    try:
-        with open(os.path.join(CODEX_DIR, "auth.json")) as f:
-            auth = json.load(f)
-    except (OSError, ValueError):
+def codex(auth):
+    if not auth:
         return None, 0
     if auth.get("auth_mode") != "chatgpt":
         return account("codex", "API key", "API-key login has no plan limits"), 0
@@ -140,24 +150,27 @@ def codex():
     return account("codex", data.get("plan_type") or "", None if lims else "no limits in the answer", lims), 0
 
 
-def cached(tool, fetch, entry, log):
+def cached(tool, login, fetch, entry, log):
     """One tool's account: from the cache until its next_try, else one real request.
-    A failed request keeps the last good numbers (as a saved snapshot) and backs off."""
+    A failed request keeps the last good numbers (as a saved snapshot) and backs off.
+    `login`: login_key of the login this caller sees; an entry from another login (or none) is not used."""
     now = int(time.time())
+    if entry.get("login") != login:
+        entry = {}
     if now >= entry.get("next_try", 0):
         acct, wait = fetch()
         if acct is None:
             return None, {}
         if acct["error"] is None:
             log.append({"t": now, "tool": tool, "result": "ok"})
-            return acct, {"good": acct, "good_at": now, "next_try": now + TTL[tool], "fails": 0}
+            return acct, {"login": login, "good": acct, "good_at": now, "next_try": now + TTL[tool], "fails": 0}
         if acct["error"].startswith(("login expired", "API-key")):  # local verdict, no request was made: nothing to cache
             return acct, {}
         fails = entry.get("fails", 0) + 1
         backoff = min(TTL[tool] * 2 ** fails, MAX_BACKOFF)
         if "(429)" in acct["error"]:
             backoff = max(backoff, MIN_429_BACKOFF)
-        entry.update(fails=fails, next_try=now + max(wait, backoff), error=acct["error"])
+        entry.update(login=login, fails=fails, next_try=now + max(wait, backoff), error=acct["error"])
         log.append({"t": now, "tool": tool, "result": acct["error"], "retry_after": wait})
         entry["failed"] = acct
     good = entry.get("good")
@@ -168,7 +181,14 @@ def cached(tool, fetch, entry, log):
     return good, entry
 
 
-def snapshot():
+def logins():
+    """(tool, login_key, fetch) per tool, read before the lock (the macOS Keychain read can take seconds)."""
+    oauth, auth = claude_oauth(), codex_auth()
+    return (("claude", login_key(CLAUDE_DIR, (oauth or {}).get("accessToken")), lambda: claude(oauth)),
+            ("codex", login_key(CODEX_DIR, ((auth or {}).get("tokens") or {}).get("access_token")), lambda: codex(auth)))
+
+
+def snapshot(tools):
     os.makedirs(CACHE_DIR, exist_ok=True)
     path = os.path.join(CACHE_DIR, "state.json")
     with open(os.path.join(CACHE_DIR, "lock"), "w") as lock:
@@ -179,8 +199,8 @@ def snapshot():
         except (OSError, ValueError):
             state = {}
         log, out = state.get("log", []), []
-        for tool, fetch in (("claude", claude), ("codex", codex)):
-            acct, state[tool] = cached(tool, fetch, state.get(tool, {}), log)
+        for tool, login, fetch in tools:
+            acct, state[tool] = cached(tool, login, fetch, state.get(tool, {}), log)
             if acct:
                 out.append(acct)
         state["log"] = log[-50:]  # one line per real request, for checking the rate
@@ -192,7 +212,11 @@ def snapshot():
 
 
 def main():
-    accounts = snapshot()
+    tools = logins()
+    try:
+        accounts = snapshot(tools)
+    except OSError:  # the cache folder can't be written: ask directly, as before the cache
+        accounts = [a for a in (fetch()[0] for _, _, fetch in tools) if a]
     if "--json" in sys.argv[1:]:
         print(json.dumps({"fetched_at": int(time.time()), "accounts": accounts}, indent=2))
         return
