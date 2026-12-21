@@ -76,6 +76,9 @@ eq("slotFor: the office emulator over ssh from other machines, its adb directly 
   [slotFor("office", "Omencachy").ssh, slotFor("office", null).ssh, slotFor("office", "LTP-922").ssh, slotFor("office", "LTP-922").on,
     slotFor("emu", "LTP-922") === SLOTS.emu, slotFor("nope", "x")],
   ["office-win", "office-win", null, null, true, undefined]);
+eq("slotFor: omen's two emulators over ssh from other machines, directly from the app on omen",
+  ["omen", "omen2"].map(k => [slotFor(k, "LTP-922").ssh, slotFor(k, "Omencachy").ssh, SLOTS[k].serial]),
+  [["omencachy", null, "127.0.0.1:5561"], ["omencachy", null, "127.0.0.1:5563"]]);
 // adbLine over ssh: the remote login shell may be fish (office-win's is), which reads \' and \\ inside single quotes
 // as escapes. A fake ssh hands the remote command to fish (when installed) and to sh; adb (a stand-in printing its
 // arguments) must get the same words from both, quotes and backslashes intact.

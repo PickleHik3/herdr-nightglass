@@ -35,6 +35,9 @@ export const SLOTS = {
   // running in that WSL itself (`local`: its `uname -n`) uses its adb directly. scrcpy and python3 there give the
   // exact-frame stream (stream.sh).
   office: { serial: "127.0.0.1:5555", on: null, ssh: "office-win", adb: "~/.local/bin/adb", local: "LTP-922" },
+  // omencachy's two emulators, reached like the office one; the app on omen itself uses its adb directly.
+  omen: { serial: "127.0.0.1:5561", on: null, ssh: "omencachy", adb: "adb", local: "Omencachy" },
+  omen2: { serial: "127.0.0.1:5563", on: null, ssh: "omencachy", adb: "adb", local: "Omencachy" },
 };
 
 // A slot's settings as seen from the app's machine (`host`: its `uname -n`): a slot whose emulator is on that very

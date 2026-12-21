@@ -53,9 +53,9 @@ export function phoneSize(rowW, panelH, n, aspect) {
 
 // The slots in a fixed order, each with its colour: an index into the palette's machine colours (lib.js PALETTES mach:
 // 0 fg, 1 blue, 2 sky, 3 teal, 4 green, 5 amber, 6 orange, 7 rose, 8 violet). Away from the status colours.
-export const SLOT_ORDER = ["emu", "emu2", "office"];
-const SLOT_HUE = { emu: 2, emu2: 8, office: 6 };
-const SPARE_HUES = [1, 3, 7];
+export const SLOT_ORDER = ["emu", "emu2", "office", "omen", "omen2"];
+const SLOT_HUE = { emu: 2, emu2: 8, office: 6, omen: 3, omen2: 7 };
+const SPARE_HUES = [1];
 export function slotHue(slot) {
   if (slot in SLOT_HUE) return SLOT_HUE[slot];
   let h = 0;
