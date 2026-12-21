@@ -76,6 +76,9 @@ eq("slotFor: the office emulator over ssh from other machines, its adb directly 
   [slotFor("office", "desk-host").ssh, slotFor("office", null).ssh, slotFor("office", "laptop-host").ssh, slotFor("office", "laptop-host").on,
     slotFor("emu", "laptop-host") === SLOTS.emu, slotFor("nope", "x")],
   ["laptop", "laptop", null, null, true, undefined]);
+eq("slotFor: desk's two emulators over ssh from other machines, directly from the app on desk",
+  ["desk", "desk2"].map(k => [slotFor(k, "laptop-host").ssh, slotFor(k, "desk-host").ssh, SLOTS[k].serial]),
+  [["desk-ssh", null, "127.0.0.1:5561"], ["desk-ssh", null, "127.0.0.1:5563"]]);
 // adbLine over ssh: the remote login shell may be fish (laptop's is), which reads \' and \\ inside single quotes
 // as escapes. A fake ssh hands the remote command to fish (when installed) and to sh; adb (a stand-in printing its
 // arguments) must get the same words from both, quotes and backslashes intact.
