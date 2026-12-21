@@ -20,7 +20,7 @@ import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js
 import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
-import { startEmuLauncher, emuBusy } from "./emu.js";
+import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
 import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
@@ -36,6 +36,13 @@ function restoreZoom() {
   const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
   const n = Math.round((z0 - z) * 10);
   for (let i = 0; i < Math.abs(n); i++) run(n > 0 ? "app.zoom_in" : "app.zoom_out", {});
+}
+// The phone layout zoomed agents' panes over their emulator docks (emu.js PHONE_ZOOM_KEY): show those tabs whole again.
+function restorePaneZoom() {
+  const list = shared(PHONE_ZOOM_KEY);
+  if (!Array.isArray(list) || !list.length) return;
+  setShared(PHONE_ZOOM_KEY, []);
+  for (const pane of phoneUnzoom(list, panes())) run("pane.zoom", { pane });
 }
 
 // A timer tick that does nothing while the window is hidden (windows keep their timers running; lib.js windowHidden).
@@ -62,6 +69,7 @@ export default class Nightglass extends View {
     if (role === "sidebar") {
       adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();
+      restorePaneZoom();
       this.pollStats(cx, true);
       cx.timer.every(3000, live((cx, back) => this.pollStats(cx, back)));
       cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times

@@ -23,7 +23,9 @@ const fn = (name) => typeof H[name] === "function" ? H[name] : null;
 const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
 const hidden = () => call("window")?.visible === false;
 // The phone layout has no room for a dock. A dock pane belongs to its tab, so a copy started on the desktop layout
-// lives on after a switch to the phone one: it stops its streams there and starts them again on the way back.
+// lives on after a switch to the phone one: it stops its streams there and starts them again on the way back. It still
+// reads the leases there, so it closes its pane when they end even with no desktop window open. (The phone shows the
+// agent's pane alone over it: nightglass-phone emudock.js.)
 const onPhone = () => String(call("shared", "layout") ?? "").includes("phone");
 // Hidden window, phone layout: no streams. (The dock's own tab and rail are checked by this.idle().)
 const idle = () => hidden() || onPhone();
@@ -70,11 +72,8 @@ export default class EmuDock extends View {
     this.emptyReads = 0;
     this.hidden = this.load("hidden") === true;
     if (call("checking")) return;
-    if (!onPhone()) this.pollLeases(cx); // none there (see onPhone)
-    cx.timer.every(LEASE_MS, (cx) => {
-      if (onPhone()) cx.notify();
-      else if (!hidden()) this.pollLeases(cx);
-    });
+    this.pollLeases(cx);
+    cx.timer.every(LEASE_MS, (cx) => { if (!hidden()) this.pollLeases(cx); });
     cx.timer.every(INFO_MS, (cx) => { if (!this.idle()) this.pollInfo(cx); });
     cx.timer.every(FRAME_MS, (cx) => { if (!this.idle()) this.pollFrames(cx); });
     cx.timer.every(1000, (cx) => this.watch(cx));

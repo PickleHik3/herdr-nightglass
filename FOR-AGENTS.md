@@ -107,7 +107,7 @@ The dock streams Android emulators held by android-control (`ad`) leases into a 
 - The stream needs `adb`, `scrcpy` 4.0 or newer and `python3` on the lease machine.
 - `ffmpeg` must be installed on the machine the app runs on, and that machine must run Linux.
 
-To set it up for someone else, change those names. Everything it needs is listed in the `nightglass-emu` paragraph of `nightglass/RECIPE.md`. Tests: `node scripts/check-emu.mjs` and `node scripts/check-emuboard.mjs`.
+On the phone layout there is no room for the dock: the agent's pane is zoomed over it, and a phone glyph in the bar marks an agent that holds an emulator. To set it up for someone else, change those names. Everything it needs is listed in the `nightglass-emu` paragraph of `nightglass/RECIPE.md`. Tests: `node scripts/check-emu.mjs` and `node scripts/check-emuboard.mjs`.
 
 ## Develop
 

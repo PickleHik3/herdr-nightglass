@@ -1,5 +1,7 @@
 // Tests for the emulator dock's pure parts (no Herdr needed): node scripts/check-emu.mjs
-//  - leases.js: parsing the lease files, which are live, the agent's address; its two copies are byte-identical
+//  - leases.js: parsing the lease files, which are live, the agent's address; its three copies are byte-identical
+//  - the phone (nightglass-phone emuzoom.js): which pane it zooms over a dock, the list of zoomed tabs, and the desktop's
+//    zooming out of them (emu.js phoneUnzoom)
 //  - emu.js: the launcher against a small fake app: one split per agent, two windows racing, a dock already there,
 //    no pane, a dock the person closed, a new lease, a stale claim, a failed label write
 //    a busy window, a layout that is not ready, a pane that never appears, focus with no pane, a throwing split
@@ -9,7 +11,9 @@ import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf,
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
-import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL } from "../mods/nightglass/emu.js";
+import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
+import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
+import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
 import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
@@ -20,7 +24,39 @@ const eq = (name, got, want, why) => {
 };
 const here = new URL("..", import.meta.url).pathname;
 eq("leases.js copies are byte-identical",
-  readFileSync(`${here}mods/nightglass/leases.js`, "utf8") === readFileSync(`${here}mods/nightglass-emu/leases.js`, "utf8"), true);
+  ["nightglass-emu", "nightglass-phone"].map(m => readFileSync(`${here}mods/nightglass/leases.js`, "utf8") === readFileSync(`${here}mods/${m}/leases.js`, "utf8")), [true, true]);
+
+// ---- the phone: the agent's pane alone over its dock ----
+{
+  const agent = { pane: "p1", tab: "T", terminal: "server/t1", focused: false, zoomed: false };
+  const other = { pane: "p3", tab: "T", terminal: "server/t2", focused: false, zoomed: false };
+  const dock = { pane: "p2", tab: "T", terminal: null, mod: "nightglass-emu", focused: false, zoomed: false };
+  const lone = { pane: "p9", tab: "U", terminal: "server/t9", focused: true, zoomed: false };
+  eq("phone zoom: no dock in the tab, nothing to zoom (look again later)", dockZoom([agent, other, lone], "T", "server/t1"), { dock: null, pane: null });
+  eq("phone zoom: the focused terminal pane", dockZoom([agent, dock, { ...other, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p3" });
+  eq("phone zoom: focus on the dock: the opened terminal's pane", dockZoom([other, agent, { ...dock, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p1" });
+  eq("phone zoom: else the tab's first terminal", dockZoom([dock, other, agent], "T", "server/t7"), { dock: "p2", pane: "p3" });
+  eq("phone zoom: something zoomed already (the person): left alone", dockZoom([agent, { ...dock, zoomed: true }], "T", "server/t1"), { dock: "p2", pane: null });
+  eq("phone zoom: another tab's dock doesn't count", dockZoom([lone, dock], "U", "server/t9"), { dock: null, pane: null });
+  eq("phone zoom: no tab", dockZoom([agent, dock], null, null), { dock: null, pane: null });
+  const z = (tab, zoomed = true, d = "p2") => ({ tab, dock: d, zoomed });
+  eq("zoom list: appended once, closed tabs dropped", zoomList([z("T"), z("gone"), z("U", false, "p8")], "T", "p2", [agent, lone], true), [z("U", false, "p8"), z("T")]);
+  eq("zoom list: from nothing (or junk)", [zoomList(undefined, "T", "p2", [agent], false), zoomList(["T", null], "T", "p2", [agent], true)], [[z("T", false)], [z("T")]]);
+  eq("zoom list: seen is per dock: a new dock (a new lease) in a handled tab is not seen",
+    [zoomSeen([z("T", false)], "T", "p2"), zoomSeen([z("T")], "T", "p5"), zoomSeen([z("U")], "T", "p2"), zoomSeen(null, "T", "p2")], [true, false, false, false]);
+  eq("fresh list at load: a zoom the window lost goes (zoomed again), a kept one and a left-alone one stay, closed tabs go",
+    freshList([z("T"), z("U"), z("V", false), z("gone")], [agent, { ...lone, zoomed: true }, { pane: "p7", tab: "V", terminal: "x", zoomed: false }]),
+    [z("U"), z("V", false)]);
+  eq("desktop unzoom: the zoomed pane of each tab the phone zoomed",
+    phoneUnzoom([z("T"), z("gone")], [{ ...agent, zoomed: true }, dock, { ...lone, zoomed: true }]), ["p1"]);
+  eq("desktop unzoom: a tab the person had zoomed is left zoomed", phoneUnzoom([z("T", false)], [{ ...agent, zoomed: true }]), []);
+  eq("desktop unzoom: no list", [phoneUnzoom(null, [{ ...agent, zoomed: true }]), phoneUnzoom([], [{ ...agent, zoomed: true }])], [[], []]);
+  eq("phone keys match the desktop's", [PHONE_ZOOM_KEY === ZOOM_KEY, PHONE_LIVE_KEY === EMU_LIVE_KEY], [true, true]);
+  eq("layout-cycle uses the same zoom key", readFileSync(`${here}mods/layout-cycle/main.js`, "utf8").includes(`"${ZOOM_KEY}"`), true);
+  const live = liveList([{ terminal: "t2" }, { terminal: "t1" }, { terminal: "t2" }], (l) => `server/${l.terminal}`);
+  eq("phone live list: sorted, once each, the desktop's format", [live, phoneEmuLive(live, "server/t1"), phoneEmuLive(live, "server/t3"), phoneEmuLive(live, null), emuLive(live, "server/t2")],
+    ["server/t1,server/t2", true, false, false, true]);
+}
 
 // ---- leases ----
 const leaseText = (rows, now = 1000) => `now=${now}\n` + rows.map(([slot, f]) =>
