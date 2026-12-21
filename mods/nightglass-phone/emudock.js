@@ -5,23 +5,25 @@
 //  - every 5 s the leases are read on the lease machine (leases.js, a copy of the desktop's) and the agents holding one
 //    are shared as `nightglass.emu.live`, the desktop launcher's key, for the phone glyph in the slim bar (detail.js);
 //  - the detail view shows the agent's pane alone (pane.zoom) when its tab holds a dock, so the terminal gets the full
-//    width. Once per tab while this layout shows: zoomed out by hand, a tab stays as the person left it. Zoom belongs
-//    to this window; the tabs handled here are listed (emuzoom.js ZOOM_KEY) for the next layout shown to zoom out again.
+//    width. Once per dock: zoomed out by hand, a tab stays as the person left it until a new dock comes. Zoom belongs
+//    to this window; the docks handled here are listed (emuzoom.js ZOOM_KEY) for the next layout shown to zoom out again.
 import { run, exec, machines, panes, focused, shared, setShared } from "herdr";
 import { LEASE_SCRIPT, leaseMachine, useLeaseMachine, parseLeases, liveLeases, leaseAddress } from "./leases.js";
-import { EMU_LIVE_KEY, ZOOM_KEY, liveList, dockZoom, zoomList, zoomSeen } from "./emuzoom.js";
+import { EMU_LIVE_KEY, ZOOM_KEY, liveList, dockZoom, zoomList, zoomSeen, freshList } from "./emuzoom.js";
 import { detailOpen, detailAddress } from "./phone.js";
 
 export const LEASE_MS = 5000;
 const STALE_MS = 30000; // no good read for this long: the glyphs go
 
-// The lease read's state, one per load of the mod.
-const ST = { busy: false, okAt: Date.now() };
+// One per load of the mod: the lease read's state, and whether the zoom list was checked against this window yet.
+const ST = { busy: false, at: 0, okAt: Date.now(), fresh: false };
 const share = (live) => { if (shared(EMU_LIVE_KEY) !== live) { setShared(EMU_LIVE_KEY, live); return true; } return false; };
 
 export function pollEmuLeases(cx) {
   const st = ST;
-  if (st.busy) return;
+  // The inbox's and the slim bar's timers both call this (a layout loaded on the detail view has no inbox copy).
+  if (st.busy || Date.now() - st.at < LEASE_MS - 500) return;
+  st.at = Date.now();
   // No machine of that name (a gallery install without one): nothing to read, no exec, no glyphs.
   if (!useLeaseMachine(machines())) { if (share("")) cx.notify(); return; }
   st.busy = true;
@@ -41,12 +43,13 @@ export function pollEmuLeases(cx) {
 // The shown tab holds a dock: zoom the agent's pane (once per tab, see above).
 export function zoomDockTab() {
   if (!detailOpen()) return;
-  const tab = focused()?.tab;
-  const list = shared(ZOOM_KEY);
-  if (!tab || zoomSeen(list, tab)) return;
   const ps = panes() ?? [];
+  if (!ST.fresh) { ST.fresh = true; setShared(ZOOM_KEY, freshList(shared(ZOOM_KEY), ps)); }
+  const tab = focused()?.tab;
+  if (!tab) return;
+  const list = shared(ZOOM_KEY);
   const { dock, pane } = dockZoom(ps, tab, detailAddress());
-  if (!dock) return; // a dock may still come: look again next tick
-  setShared(ZOOM_KEY, zoomList(list, tab, ps, !!pane)); // zoomed now, or already by the person: leave it from here on
+  if (!dock || zoomSeen(list, tab, dock)) return; // no dock yet (one may come: look again next tick), or handled
+  setShared(ZOOM_KEY, zoomList(list, tab, dock, ps, !!pane)); // zoomed now, or already by the person: leave it be
   if (pane) run("pane.zoom", { pane });
 }

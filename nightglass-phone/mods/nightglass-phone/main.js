@@ -77,6 +77,7 @@ export default class NightglassPhone extends View {
     // status, title and the needs badge follow the agents; and the zoom over an emulator dock (emudock.js), because a
     // layout loaded with the detail view showing has no inbox copy (its timers) until the inbox shows again
     if (role === "dbar") cx.timer.every(1000, live((cx) => { zoomDockTab(); cx.notify(); }));
+    if (role === "dbar") cx.timer.every(LEASE_MS, live((cx) => pollEmuLeases(cx))); // the same reason: the phone glyph
     // The inbox re-renders once when the waiting pulse's window opens or closes (lib.js pulsing; the dbar ticks anyway).
     if (role === "inbox") cx.timer.every(1000, (cx) => { const on = pulsing(); if (on !== this.pulse) { this.pulse = on; cx.notify(); } });
     if (role === "composer") initComposer(this, cx);

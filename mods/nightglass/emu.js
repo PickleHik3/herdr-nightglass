@@ -58,7 +58,7 @@ export const EMU_LIVE_KEY = "nightglass.emu.live";
 export const emuLive = (value, address) => typeof value === "string" && value.split(",").includes(address);
 const liveList = (leases) => [...new Set(leases.map(leaseAddress))].sort().join(",");
 // The phone layout shows an agent's pane alone over its dock (pane.zoom; nightglass-phone emudock.js) and lists the
-// tabs it handled under this key, [{ tab, zoomed }]. Zoom belongs to the window, so this layout zooms out the ones the
+// docks it handled under this key, [{ tab, dock, zoomed }]. Zoom belongs to the window, so this layout zooms out the ones the
 // phone zoomed: in each, the zoomed pane (pane.zoom toggles). Same key and format in nightglass-phone/emuzoom.js and
 // layout-cycle.
 export const PHONE_ZOOM_KEY = "nightglass-phone.emuZoom";
