@@ -1,7 +1,7 @@
 // nightglass-emu: the emulator dock. A mod pane split to the right of an agent's pane (by mods/nightglass/emu.js)
 // with props { terminal, tab, at }: the agent's address, its tab, and when the split was made. It shows the live screen
-// of every emulator leased by a terminal in that tab (leases.js), sizes its own pane (fit.js), and closes its pane
-// when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
+// of every emulator that agent leased (leases.js; each agent has its own dock), marks the edge it shares
+// with the agent's pane (edge), sizes its own pane (fit.js), and closes its pane when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
 //   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
 //   Hidden: a 52 px rail with one live dot per device.
 // Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, joinedTo } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -115,17 +115,10 @@ export default class EmuDock extends View {
   load(k) { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } }
   save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } }
 
-  // The terminals whose leases this dock shows: the agent it was opened for, and any other in its tab.
-  mine() {
-    this.myPane();
-    const set = new Set(this.terminal ? [this.terminal] : []);
-    for (const p of call("panes") ?? []) if (p.tab === this.tab && p.terminal) set.add(p.terminal);
-    return set;
-  }
   // The dock's pane in this window. The props name the machines as the window that split the dock does, which may not
-  // be this one's names (fit.js ownPane): take this window's, so mine(), tabShown() and closing match its panes.
+  // be this one's names (fit.js ownPane): take this window's, so the leases, tabShown() and closing match its panes.
   myPane() {
-    const o = ownPane(call("panes"), "nightglass-emu", this.tab, this.terminal);
+    const o = ownPane(call("panes"), this.tab, this.terminal);
     if (!o) return null;
     this.tab = o.tab;
     if (o.terminal) this.terminal = o.terminal;
@@ -152,8 +145,8 @@ export default class EmuDock extends View {
       } catch { list = null; }
       this.leaseBusy = false;
       if (!list) return; // unreachable: keep what shows
-      const mine = this.mine();
-      const want = list.filter(l => mine.has(leaseAddress(l)));
+      const me = this.myPane(); // first: it gives this.terminal this window's name for the machine
+      const want = list.filter(l => leaseAddress(l) === this.terminal);
       const slots = new Set(want.map(l => l.slot));
       for (const l of want) if (!this.devs.has(l.slot)) this.addDev(l);
       for (const s of [...this.devs.keys()]) if (!slots.has(s)) this.dropDev(s);
@@ -162,9 +155,8 @@ export default class EmuDock extends View {
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
       if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
       if (want.length && !this.idle()) this.pollInfo(cx);
-      // The pane's header shows its name, else the mod's: name it once.
-      const me = this.myPane();
-      if (me && !me.name && !this.named) { this.named = true; call("run", "pane.rename", { pane: me.pane, name: "Emulators" }); }
+      // The pane's name says whose dock it is (leases.js): name it once, unless the person did.
+      if (me && this.terminal && (!me.name || me.name === DOCK_NAME) && !this.named) { this.named = true; call("run", "pane.rename", { pane: me.pane, name: dockName(this.terminal) }); }
       this.fit(cx);
       cx.notify();
     });
@@ -418,15 +410,26 @@ export default class EmuDock extends View {
   render(_cx) {
     hidden(); // read so the view draws again when the window shows (the frame timer pauses while it is hidden)
     const c = colors();
-    const root = div().id("emu-root").size_full().flex().flex_col().overflow_hidden().bg(c.bg).text_color(c.fg).text_size(12)
+    const root = div().id("emu-root").size_full().flex().flex_col().relative().overflow_hidden().bg(c.bg).text_color(c.fg).text_size(12)
       .on_size_change((s, cx) => this.onSize(s, cx));
     if (onPhone()) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
-    if (this.hidden) return root.child(this.rail(c));
+    if (this.hidden) return root.child(this.rail(c)).child(this.edge());
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return root
       .child(this.header(c, devs))
       .child(this.stage(c, devs))
-      .child(this.footer(c, devs));
+      .child(this.footer(c, devs))
+      .child(this.edge());
+  }
+
+  // The edge facing the agent's pane, in the agent's machine colour, while the dock sits right beside it. The two pane
+  // headers carry the same colour (nightglass strip.js), so the pair reads as one. A pane clips what it draws, so
+  // nothing can cross the gap itself; a Popup can, but it also covers menus, the palette and dialogs.
+  edge() {
+    const el = div().absolute().top(0).bottom(16).left(0).w(3); // stops at the card's rounded corner
+    if (!joinedTo(call("panes"), this.myPane(), this.terminal)) return el;
+    const i = this.terminal.indexOf("/"), map = call("shared", "nightglass.colors") ?? {};
+    return el.bg(map[i < 0 ? "@local" : this.terminal.slice(0, i)] ?? call("theme")?.accent ?? "#4fd1b8");
   }
 
   dot(c, d, size = 7) { return div().size(size).flex_none().rounded(size).bg(d.state === "live" ? c.green : c.amber); }
