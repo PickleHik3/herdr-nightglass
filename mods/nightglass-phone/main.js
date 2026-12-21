@@ -70,11 +70,13 @@ export default class NightglassPhone extends View {
       cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
       cx.timer.every(500, live((cx) => this.previewTick(cx)));
       // Emulators (emudock.js): who holds one, for the slim bar's phone glyph; the agent's pane alone over its dock.
-      pollEmuLeases(this, cx);
-      cx.timer.every(LEASE_MS, live((cx) => pollEmuLeases(this, cx)));
-      cx.timer.every(500, live(() => zoomDockTab(this)));
+      pollEmuLeases(cx);
+      cx.timer.every(LEASE_MS, live((cx) => pollEmuLeases(cx)));
+      cx.timer.every(500, live(() => zoomDockTab())); // a dock that comes while the detail view shows
     }
-    if (role === "dbar") cx.timer.every(1000, live((cx) => cx.notify())); // status, title and the needs badge follow the agents
+    // status, title and the needs badge follow the agents; and the zoom over an emulator dock (emudock.js), because a
+    // layout loaded with the detail view showing has no inbox copy (its timers) until the inbox shows again
+    if (role === "dbar") cx.timer.every(1000, live((cx) => { zoomDockTab(); cx.notify(); }));
     // The inbox re-renders once when the waiting pulse's window opens or closes (lib.js pulsing; the dbar ticks anyway).
     if (role === "inbox") cx.timer.every(1000, (cx) => { const on = pulsing(); if (on !== this.pulse) { this.pulse = on; cx.notify(); } });
     if (role === "composer") initComposer(this, cx);

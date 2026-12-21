@@ -33,7 +33,8 @@ export default class LayoutCycle extends View {
       const zl = shared("nightglass-phone.emuZoom");
       if (next !== "nightglass-phone" && Array.isArray(zl) && zl.length) {
         setShared("nightglass-phone.emuZoom", []);
-        for (const p of panes() ?? []) if (p.zoomed && zl.includes(p.tab)) run("pane.zoom", { pane: p.pane });
+        const tabs = new Set(zl.filter(e => e?.zoomed).map(e => e.tab)); // [{ tab, zoomed }]
+        for (const p of panes() ?? []) if (p.zoomed && tabs.has(p.tab)) run("pane.zoom", { pane: p.pane });
       }
       run("layout.switch", { name: next });
     });
