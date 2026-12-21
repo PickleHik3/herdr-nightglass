@@ -1,8 +1,9 @@
 // nightglass: Android emulator leases, as the android-control `ad` tool keeps them. One file per slot in
 // ~/.local/state/ad/leases/<slot> on the lease machine, with lines owner=, purpose=, expires= (epoch s), started_emu=,
 // since=, terminal=<HC_TERMINAL_ID of the agent that took it> and terminal_core=<name of the core that terminal lives in>.
-// The same file is in mods/nightglass/ (the launcher) and mods/nightglass-emu/ (the dock); keep them byte-identical
-// (scripts/check-emu.mjs fails otherwise). No imports, so node can test it.
+// The same file is in mods/nightglass/ (the launcher), mods/nightglass-emu/ (the dock) and mods/nightglass-phone/ (the
+// phone's emulator glyph); keep them byte-identical (scripts/check-emu.mjs fails otherwise). No imports, so node can
+// test it.
 
 // The Herdr machine that keeps the leases (and runs the emu/emu2 emulators). Each app names its machines itself, so
 // this is the first of these names that the app has (`useLeaseMachine`, from its `machines()`); "server" until then.

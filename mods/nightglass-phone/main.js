@@ -2,7 +2,7 @@
 // (design/PhoneConcepts.html).
 //   inbox     the home view (inbox.js): header (search, "+", usage row when prop "usage" is true or a machine name), machine cards (the filter,
 //             with cpu / ram / disk), Needs you / All agents. Owns the pollers (changes, stats of every machine, usage
-//             when on, the shown card's terminal text), fit_zoom, the scheme of the focused machine; resets to the inbox
+//             when on, the shown card's terminal text, emulator leases (emudock.js)), fit_zoom, the scheme of the focused machine; resets to the inbox
 //             view at load. Its copy lives while the block is hidden (detail view), so its timers keep running.
 //   dbar      the detail view's slim bar (detail.js): Back, agent name and address, Files / Changes
 //   sheet     the head of the Files / Changes sheet under the terminal (detail.js); the sheet itself is the app's mods
@@ -14,6 +14,7 @@ import { props, run, shared, setShared } from "herdr";
 import { renderInbox, renderColorsPopup, currentCard } from "./inbox.js";
 import { pollChanges, pollStats, pollUsage, pollPreview, renderUsage, usageMachine } from "./polls.js";
 import { prefetchAgents } from "./newmenu.js";
+import { pollEmuLeases, zoomDockTab, LEASE_MS } from "./emudock.js";
 import { renderDbar, renderSheetHead, showInbox } from "./detail.js";
 import { renderComposer, initComposer } from "./composer.js";
 import { snapshot, ALL } from "./data.js";
@@ -68,8 +69,15 @@ export default class NightglassPhone extends View {
       cx.timer.every(500, (cx) => this.watchFocus(cx));
       cx.timer.every(30000, live((cx) => cx.notify())); // elapsed times
       cx.timer.every(500, live((cx) => this.previewTick(cx)));
+      // Emulators (emudock.js): who holds one, for the slim bar's phone glyph; the agent's pane alone over its dock.
+      pollEmuLeases(cx);
+      cx.timer.every(LEASE_MS, live((cx) => pollEmuLeases(cx)));
+      cx.timer.every(500, live(() => zoomDockTab())); // a dock that comes while the detail view shows
     }
-    if (role === "dbar") cx.timer.every(1000, live((cx) => cx.notify())); // status, title and the needs badge follow the agents
+    // status, title and the needs badge follow the agents; and the zoom over an emulator dock (emudock.js), because a
+    // layout loaded with the detail view showing has no inbox copy (its timers) until the inbox shows again
+    if (role === "dbar") cx.timer.every(1000, live((cx) => { zoomDockTab(); cx.notify(); }));
+    if (role === "dbar") cx.timer.every(LEASE_MS, live((cx) => pollEmuLeases(cx))); // the same reason: the phone glyph
     // The inbox re-renders once when the waiting pulse's window opens or closes (lib.js pulsing; the dbar ticks anyway).
     if (role === "inbox") cx.timer.every(1000, (cx) => { const on = pulsing(); if (on !== this.pulse) { this.pulse = on; cx.notify(); } });
     if (role === "composer") initComposer(this, cx);
