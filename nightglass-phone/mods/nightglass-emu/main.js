@@ -16,7 +16,7 @@ import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ow
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
-const LEASE_MS = 5000, INFO_MS = 5000, FRAME_MS = 33, ALIVE_MS = 3000;
+const LEASE_MS = 5000, INFO_MS = 5000, FRAME_MS = 33, ALIVE_MS = 3000, NAME_MS = 15000;
 const BOOT_S = 60; // a typical cold boot, for the booting bar
 
 const fn = (name) => typeof H[name] === "function" ? H[name] : null;
@@ -70,6 +70,7 @@ export default class EmuDock extends View {
     this.sizer = newSizer();
     this.started = Date.now();
     this.emptyReads = 0;
+    this.namedAt = 0;        // when this copy last asked for its pane's name
     this.hidden = this.load("hidden") === true;
     if (call("checking")) return;
     this.pollLeases(cx);
@@ -155,8 +156,9 @@ export default class EmuDock extends View {
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
       if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
       if (want.length && !this.idle()) this.pollInfo(cx);
-      // The pane's name says whose dock it is (leases.js): name it once, unless the person did.
-      if (me && this.terminal && (!me.name || me.name === DOCK_NAME) && !this.named) { this.named = true; call("run", "pane.rename", { pane: me.pane, name: dockName(this.terminal) }); }
+      // The pane's name says whose dock it is (leases.js): name it unless the person did. A rename can get lost (the
+      // core not answering for a moment), so while the name is not there it is asked again, every 15 s.
+      if (me && this.terminal && (!me.name || me.name === DOCK_NAME) && Date.now() - this.namedAt > NAME_MS) { this.namedAt = Date.now(); call("run", "pane.rename", { pane: me.pane, name: dockName(this.terminal) }); }
       this.fit(cx);
       cx.notify();
     });
