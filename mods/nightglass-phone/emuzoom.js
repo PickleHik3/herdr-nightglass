@@ -16,24 +16,27 @@ export const liveList = (leases, addressOf) => [...new Set(leases.map(addressOf)
 export const ZOOM_KEY = "nightglass-phone.emuZoom";
 export const DOCK_MOD = "nightglass-emu";
 
-// For the shown tab: { dock, pane }. `dock`: the pane id of the tab's emulator dock, or null. `pane`: the pane to zoom so the
+// For the shown tab: { docks, pane }. `docks`: the pane ids of the tab's emulator docks (one per agent). `pane`: the pane to zoom so the
 // terminal fills the phone, or null when there is none or something in the tab is zoomed already. The pane is the
 // focused terminal pane, else the pane of `address` (the terminal the detail view opened), else the tab's first
 // terminal pane.
 export function dockZoom(panes, tab, address) {
   const mine = tab ? (panes ?? []).filter(p => p.tab === tab) : [];
-  const dock = mine.find(p => p.mod === DOCK_MOD)?.pane ?? null;
-  if (!dock || mine.some(p => p.zoomed)) return { dock, pane: null };
+  const docks = mine.filter(p => p.mod === DOCK_MOD).map(p => p.pane);
+  if (!docks.length || mine.some(p => p.zoomed)) return { docks, pane: null };
   const terms = mine.filter(p => p.terminal);
-  return { dock, pane: (terms.find(p => p.focused) ?? terms.find(p => p.terminal === address) ?? terms[0])?.pane ?? null };
+  return { docks, pane: (terms.find(p => p.focused) ?? terms.find(p => p.terminal === address) ?? terms[0])?.pane ?? null };
 }
 
 const entries = (list) => (Array.isArray(list) ? list : []).filter(e => e && typeof e.tab === "string");
-export const zoomSeen = (list, tab, dock) => entries(list).some(e => e.tab === tab && e.dock === dock);
-// The list after handling `dock` in `tab`: tabs that no longer exist drop out, so it never grows.
-export const zoomList = (list, tab, dock, panes, zoomed) => {
+// Every one of the tab's docks was handled.
+export const zoomSeen = (list, tab, docks) => docks.every(d => entries(list).some(e => e.tab === tab && e.dock === d));
+// The list after handling `docks` in `tab`: an entry for each; tabs and docks that no longer exist drop out, so it never
+// grows. A tab the phone zoomed and that is still zoomed stays marked `zoomed` when another agent's dock comes.
+export const zoomList = (list, tab, docks, panes, zoomed) => {
   const tabs = new Set((panes ?? []).map(p => p.tab));
-  return [...entries(list).filter(e => e.tab !== tab && tabs.has(e.tab)), { tab, dock, zoomed: !!zoomed }];
+  const z = !!zoomed || (entries(list).some(e => e.tab === tab && e.zoomed) && (panes ?? []).some(p => p.tab === tab && p.zoomed));
+  return [...entries(list).filter(e => e.tab !== tab && tabs.has(e.tab)), ...docks.map(dock => ({ tab, dock, zoomed: z }))];
 };
 // The list as the mod loads: only tabs that exist, and of those it zoomed only the ones still zoomed.
 export const freshList = (list, panes) => {
