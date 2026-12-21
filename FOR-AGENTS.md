@@ -5,6 +5,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 | The person wants | Go to |
 |---|---|
 | the desktop layout, or the phone layout on a desktop app | [Install](#install) |
+| a newer Nightglass over the copy they have | [Update](#update) |
 | Herdr on an Android phone (Termux Launcher) | [Phone](#phone) |
 | Claude Code / Codex usage rings in the sidebar | [Usage rings](#usage-rings) |
 | `ctrl-shift-l` to cycle the Nightglass layouts | [Layout cycle](#layout-cycle) |
@@ -29,15 +30,6 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
    - From this repo: copy `nightglass/layouts`, `nightglass/mods` and `nightglass/themes` (or the same three from `nightglass-phone/`) into the Herdr home.
 4. **Switch** with `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). Done when the window shows the sidebar with the machine headings and a **Board** button, and the Herdr home has no `layout.error` file.
 
-**Updating an older copy.**
-- Copy `layouts/nightglass.json` again to get the Board button.
-- If the copy came with per-machine themes:
-  1. Open the layout once, which saves the new theme pair.
-  2. Delete every `themes/nightglass-*.json` except `nightglass.json` and `nightglass-light.json`.
-  3. Delete `mods/nightglass/wallpaper.png`.
-
-  Machine colours carry over.
-
 ### What gets installed
 
 | Mod | What it is | In the gallery folders |
@@ -49,6 +41,22 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 | `layout-cycle` | `ctrl-shift-l` switches between the Nightglass layouts and `main` | No: copy it from `mods/` |
 
 Themes: `nightglass.json` and `nightglass-light.json`. The layout uses whichever matches Settings > Look.
+
+## Update
+
+A copy installed from the gallery or this repo never updates itself: Herdr copies a layout once and does not track where it came from. Pushes to this repo reach a person only when an agent copies the files again. Herdr's `AGENTS.md` says to rename a layout or mod whose name is taken; that rule is for adding someone else's work beside the person's own. An update replaces Nightglass's own files under their own names.
+
+1. **Check the version** as in [Install](#install) step 1. Done when you know which features the person's app has.
+2. **Disclose what changed.** Compare the *Tell the person before installing* lines of the new `nightglass/RECIPE.md` (and `nightglass-phone/RECIPE.md`) with what the installed copy did, and tell the person about anything new the mods run, read or store. Done when the person agrees.
+3. **Note the person's own settings.** Read the installed `layouts/nightglass.json` and `layouts/nightglass-phone.json` and write down the props the person set on a block, which the new copy does not carry: `usage` and `pane_tint` on the `sidebar` block, `usage` on the `inbox` block, and any other edit the person tells you about. Settings made by clicking (sizes, shown panels, theme, machine colours) live in `layouts/.state/` and `shared.json` and are kept. Done when you have the list.
+4. **Back up** the installed `layouts/nightglass*.json`, `layouts/nightglass*.svg`, `mods/nightglass*/`, `mods/layout-cycle/` and `themes/nightglass*.json`, for example into one archive beside the Herdr home. Done when the backup holds them.
+5. **Copy over** the same files from the new gallery folder (`nightglass/`, and `nightglass-phone/` when the phone layout is installed), and `mods/layout-cycle/` from this repo's `mods/` when it was installed. Overwrite in place; don't rename anything. Done when every file is copied.
+6. **Put back** the props from step 3 into the new layout files. Done when each one is back.
+7. **Check.** The app reloads within a second. Done when `herdr-app status` lists no errors, the Herdr home has no `layout.error` file, and the layout looks as before with the new changes.
+
+From a copy older than the two-theme set (per-machine `themes/nightglass-*.json` and `mods/nightglass/wallpaper.png`): open the layout once, which saves the new theme pair, then delete every `themes/nightglass-*.json` except `nightglass.json` and `nightglass-light.json`, and `mods/nightglass/wallpaper.png`. Machine colours carry over.
+
+On a phone with tlstore, the store updates it instead: `tlstore upgrade herdr-nightglass`. The next start of Herdr copies the new files in (or run `herdr-nightglass`). It overwrites the layout files, so put back any prop set by hand there (step 6). A new version reaches the store only when the store's maintainer moves its pin to a newer commit of this repo.
 
 ## Phone
 
