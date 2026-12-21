@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
@@ -32,18 +32,26 @@ eq("leases.js copies are byte-identical",
   const other = { pane: "p3", tab: "T", terminal: "server/t2", focused: false, zoomed: false };
   const dock = { pane: "p2", tab: "T", terminal: null, mod: "nightglass-emu", focused: false, zoomed: false };
   const lone = { pane: "p9", tab: "U", terminal: "server/t9", focused: true, zoomed: false };
-  eq("phone zoom: no dock in the tab, nothing to zoom (look again later)", dockZoom([agent, other, lone], "T", "server/t1"), { dock: null, pane: null });
-  eq("phone zoom: the focused terminal pane", dockZoom([agent, dock, { ...other, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p3" });
-  eq("phone zoom: focus on the dock: the opened terminal's pane", dockZoom([other, agent, { ...dock, focused: true }], "T", "server/t1"), { dock: "p2", pane: "p1" });
-  eq("phone zoom: else the tab's first terminal", dockZoom([dock, other, agent], "T", "server/t7"), { dock: "p2", pane: "p3" });
-  eq("phone zoom: something zoomed already (the person): left alone", dockZoom([agent, { ...dock, zoomed: true }], "T", "server/t1"), { dock: "p2", pane: null });
-  eq("phone zoom: another tab's dock doesn't count", dockZoom([lone, dock], "U", "server/t9"), { dock: null, pane: null });
-  eq("phone zoom: no tab", dockZoom([agent, dock], null, null), { dock: null, pane: null });
+  eq("phone zoom: no dock in the tab, nothing to zoom (look again later)", dockZoom([agent, other, lone], "T", "server/t1"), { docks: [], pane: null });
+  eq("phone zoom: the focused terminal pane", dockZoom([agent, dock, { ...other, focused: true }], "T", "server/t1"), { docks: ["p2"], pane: "p3" });
+  eq("phone zoom: focus on the dock: the opened terminal's pane", dockZoom([other, agent, { ...dock, focused: true }], "T", "server/t1"), { docks: ["p2"], pane: "p1" });
+  eq("phone zoom: else the tab's first terminal", dockZoom([dock, other, agent], "T", "server/t7"), { docks: ["p2"], pane: "p3" });
+  eq("phone zoom: something zoomed already (the person): left alone", dockZoom([agent, { ...dock, zoomed: true }], "T", "server/t1"), { docks: ["p2"], pane: null });
+  eq("phone zoom: another tab's dock doesn't count", dockZoom([lone, dock], "U", "server/t9"), { docks: [], pane: null });
+  eq("phone zoom: no tab", dockZoom([agent, dock], null, null), { docks: [], pane: null });
   const z = (tab, zoomed = true, d = "p2") => ({ tab, dock: d, zoomed });
-  eq("zoom list: appended once, closed tabs dropped", zoomList([z("T"), z("gone"), z("U", false, "p8")], "T", "p2", [agent, lone], true), [z("U", false, "p8"), z("T")]);
-  eq("zoom list: from nothing (or junk)", [zoomList(undefined, "T", "p2", [agent], false), zoomList(["T", null], "T", "p2", [agent], true)], [[z("T", false)], [z("T")]]);
+  eq("zoom list: appended once, closed tabs dropped", zoomList([z("T"), z("gone"), z("U", false, "p8")], "T", ["p2"], [agent, lone], true), [z("U", false, "p8"), z("T")]);
+  eq("zoom list: from nothing (or junk)", [zoomList(undefined, "T", ["p2"], [agent], false), zoomList(["T", null], "T", ["p2"], [agent], true)], [[z("T", false)], [z("T")]]);
   eq("zoom list: seen is per dock: a new dock (a new lease) in a handled tab is not seen",
-    [zoomSeen([z("T", false)], "T", "p2"), zoomSeen([z("T")], "T", "p5"), zoomSeen([z("U")], "T", "p2"), zoomSeen(null, "T", "p2")], [true, false, false, false]);
+    [zoomSeen([z("T", false)], "T", ["p2"]), zoomSeen([z("T")], "T", ["p5"]), zoomSeen([z("U")], "T", ["p2"]), zoomSeen(null, "T", ["p2"])], [true, false, false, false]);
+  { // a second agent's dock comes before the first in a tab the phone zoomed, then the first one closes
+    const zoomed = { ...agent, zoomed: true }, d5 = { ...dock, pane: "p5" }, tab = [zoomed, d5, other, dock], had = [z("T")];
+    const { docks, pane } = dockZoom(tab, "T", "server/t1"), after = zoomList(had, "T", docks, tab, !!pane);
+    eq("zoom list: a second dock in a tab the phone zoomed: handled, still marked zoomed",
+      [zoomSeen(had, "T", docks), after, phoneUnzoom(after, tab)], [false, [z("T", true, "p5"), z("T", true, "p2")], ["p1"]]);
+    eq("zoom list: one of two docks closes: nothing new to handle", [zoomSeen(after, "T", ["p2"]), zoomSeen(after, "T", ["p5"])], [true, true]);
+    eq("zoom list: a second dock in a tab the person zoomed: still the person's", zoomList([z("T", false)], "T", docks, tab, false).map(e => e.zoomed), [false, false]);
+  }
   eq("fresh list at load: a zoom the window lost goes (zoomed again), a kept one and a left-alone one stay, closed tabs go",
     freshList([z("T"), z("U"), z("V", false), z("gone")], [agent, { ...lone, zoomed: true }, { pane: "p7", tab: "V", terminal: "x", zoomed: false }]),
     [z("U"), z("V", false)]);
@@ -137,7 +145,10 @@ function app() {
         if (cmd === "pane.split" && A.throws-- > 0) throw new Error("refused");
         if (cmd === "pane.split" && A.noPane-- > 0) return;
         if (cmd === "pane.focus" && args.terminal) W.focus = { pane: null, terminal: args.terminal };
-        if (cmd === "pane.split") { A.panes.push({ pane: `server/pd${A.n++}`, terminal: null, mod: args.mod, tab: A.panes.find(x => x.pane === args.pane).tab }); W.focus = { pane: A.panes.at(-1).pane, terminal: null }; }
+        if (cmd === "pane.split") { // right after the split pane, as panes() lists it
+          const i = A.panes.findIndex(x => x.pane === args.pane), d = { pane: `server/pd${A.n++}`, terminal: null, mod: args.mod, tab: A.panes[i].tab };
+          A.panes.splice(i + 1, 0, d); W.focus = { pane: d.pane, terminal: null };
+        }
         if (cmd === "pane.focus" && args.pane) W.focus = { pane: args.pane, terminal: A.panes.find(x => x.pane === args.pane)?.terminal ?? null };
       },
     };
@@ -240,10 +251,31 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // the agent's tab already has a dock (another window made it, or a restart): nothing
   const A = app(), W = A.window("w1");
-  A.panes.push({ pane: "server/pX", terminal: null, mod: "nightglass-emu", tab: "server/tb1" });
+  A.panes.splice(1, 0, { pane: "server/pX", terminal: null, mod: "nightglass-emu", tab: "server/tb1" });
   A.leases = lease([["office", "t142", 900]]);
   await settle(A, [W], 1e12, 30000);
   eq("dock there: no split, no claim", [splits(A).length, A.claim("server/t142")], [0, null]);
+}
+
+{ // two agents side by side in one tab, each with an emulator: a dock each, right after its own agent, by two windows
+  const A = app(), W1 = A.window("w1"), W2 = A.window("w2");
+  A.panes.splice(1, 0, { pane: "server/pC", terminal: "server/t9", tab: "server/tb1" });
+  A.panes = A.panes.filter(x => x.pane !== "server/pB");
+  A.leases = lease([["office", "t142", 900], ["omen", "t9", 950]]);
+  await settle(A, [W1, W2], 1e12, 30000);
+  eq("two agents in a tab: a dock beside each", A.panes.filter(x => x.tab === "server/tb1").map(x => x.terminal ?? x.mod),
+    ["server/t142", "nightglass-emu", "server/t9", "nightglass-emu"]);
+  eq("two agents in a tab: two splits", splits(A).length, 2);
+}
+{ // another agent's dock in the tab (named, or the old shared one next to that agent) does not stand in for its own
+  for (const name of ["Emulators · t9", "Emulators", null]) {
+    const A = app(), W = A.window("w1");
+    A.panes.splice(1, 0, { pane: "server/pC", terminal: "server/t9", tab: "server/tb1" }, { pane: "server/pX", terminal: null, mod: "nightglass-emu", tab: "server/tb1", name });
+    A.panes = A.panes.filter(x => x.pane !== "server/pB");
+    A.leases = lease([["office", "t142", 900], ["omen", "t9", 950]]);
+    await settle(A, [W], 1e12, 30000);
+    eq(`another agent's dock (${name}): one split, beside this agent`, splits(A).map(l => JSON.parse(l.slice(l.indexOf("{"))).pane), ["server/pA"]);
+  }
 }
 
 { // the lease names a terminal with no pane (a sub-agent, another machine's): nothing
@@ -560,8 +592,11 @@ function runAnnexb(chunks, { open = false, env = {} } = {}) {
     })();
   });
 }
+// The process tests mostly wait, and each has its own processes and folder: they run side by side.
+const jobs = [];
+const job = (f) => { jobs.push(f()); };
 if (spawnSync("python3", ["--version"]).error) console.log("skip annexb.py (no python3)");
-else {
+else job(async () => {
   const head = Buffer.concat([Buffer.from([0]), Buffer.alloc(64, 0x41), u32(0x68323634)]);
   const sps = nal(0x67, 10, 1), idr = nal(0x65, 3000, 2), p1 = nal(0x41, 900, 3), p2 = nal(0x41, 40, 4);
   const pk = (flags, pts, data) => Buffer.concat([hdr(flags, pts, data.length), data]);
@@ -612,7 +647,7 @@ else {
   });
   eq("annexb.py: stdout not drained: the session deadline ends it anyway (not killed by the 6 s guard)",
     [blocked.code !== null, blocked.ms < 3000], [true, true]);
-}
+});
 
 // ---- the frame stack (fit.js pushFrame): the last 6 paths, oldest first, the newest drawn on top ----
 {
@@ -660,22 +695,22 @@ const runStream = (sb, ms, env = { NG_SOURCE: "screenrecord" }) => new Promise((
   ch.on("close", (code) => { clearTimeout(timer); res(code); });
 });
 const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, t); };
-{ // no ffmpeg: exits 3 with the reason, and the old folders of ended streams are cleaned first
+job(async () => { // no ffmpeg: exits 3 with the reason, and the old folders of ended streams are cleaned first
   const sb = sandbox(null);
   mkdirSync(`${sb.frames}/stale`); writeFileSync(`${sb.frames}/stale/alive`, "1"); old(`${sb.frames}/stale/alive`, 300);
   mkdirSync(`${sb.frames}/fresh`); writeFileSync(`${sb.frames}/fresh/alive`, "1");
   const code = await runStream(sb, 10000);
   eq("stream.sh: no ffmpeg: exit 3, the reason in `error`", [code, existsSync(`${sb.dir}/error`) && rf(`${sb.dir}/error`, "utf8").trim()], [3, "ffmpeg is not installed on this machine"]);
   eq("stream.sh: old folders cleaned (before the check), fresh ones kept", [existsSync(`${sb.frames}/stale`), existsSync(`${sb.frames}/fresh`)], [false, true]);
-}
-{ // ffmpeg exits with an error after writing a frame: the loop stops, `error` says so, frames, latest and pid go, the folder stays
+});
+job(async () => { // ffmpeg exits with an error after writing a frame: the loop stops, `error` says so, frames, latest and pid go, the folder stays
   const sb = sandbox("echo x > f-1.jpg; exit 1");
   const code = await runStream(sb, 15000);
   const left = existsSync(sb.dir) ? readdirSync(sb.dir).filter(f => /^(f-|latest|pid)/.test(f)) : null;
   eq("stream.sh: ffmpeg exits 1: stream ends by itself, error kept, folder kept, frames/latest/pid gone",
     [code, existsSync(`${sb.dir}/error`) && rf(`${sb.dir}/error`, "utf8").includes("ffmpeg stopped"), left], [0, true, []]);
-}
-{ // `alive` not touched for 15 s: it exits and removes its folder; the heartbeat file is written meanwhile
+});
+job(async () => { // `alive` not touched for 15 s: it exits and removes its folder; the heartbeat file is written meanwhile
   const sb = sandbox("exec sleep 60");
   const run = runStream(sb, 20000);
   await new Promise(r => setTimeout(r, 2500));
@@ -683,8 +718,8 @@ const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, 
   old(`${sb.dir}/alive`, 60);
   const code = await run;
   eq("stream.sh: alive 15 s old: exits by itself, folder removed", [code, existsSync(sb.dir)], [0, false]);
-}
-{ // scrcpy by default; without scrcpy (or python3) where adb runs, scrcpy.sh exits 42 and screenrecord takes over
+});
+job(async () => { // scrcpy by default; without scrcpy (or python3) where adb runs, scrcpy.sh exits 42 and screenrecord takes over
   const sb = sandbox("exec sleep 60");
   for (const t of ["sh", "base64", "sed"]) {
     const w = spawnSync("sh", ["-c", `command -v ${t}`]).stdout.toString().trim();
@@ -694,7 +729,7 @@ const old = (p, sAgo) => { const t = Date.now() / 1000 - sAgo; utimesSync(p, t, 
   await run;
   const log = existsSync(`${sb.root}/adb.log`) ? rf(`${sb.root}/adb.log`, "utf8") : "";
   eq("stream.sh: no scrcpy where adb runs: screenrecord, as it comes", [log.includes("exec-out screenrecord"), log.includes("app_process")], [true, false]);
-}
+});
 // ---- the scrcpy path in a sandbox: fake scrcpy (a version), jar, python3 (stands in for annexb.py) and adb ----
 // The fake adb logs each call; `forward tcp:0` prints its own pid as the port; the server's shell prints its pid and
 // waits. hang=true: the cleanup calls (shell kill, shell rm, forward --remove) hang.
@@ -720,18 +755,18 @@ esac`);
 }
 // scrcpy before 4.0 speaks another protocol (no session header): screenrecord, before anything is pushed or read.
 // 5.0.1: the scrcpy path starts (the jar is pushed). python3 is a stub here, so the host needs none.
-for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) {
+for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) job(async () => {
   const sb = scrcpySandbox({ ver });
   await runStream(sb, 3000, sb.env);
   eq(ver === "3.3.4" ? "legacy scrcpy version selects screenrecord" : "scrcpy 5.0.1 selects the scrcpy path",
     [sb.log().includes("exec-out screenrecord"), sb.log().includes(" push ")], want);
-}
-{ // no python3 on the lease machine (scrcpy there): screenrecord, no jar pushed
+});
+job(async () => { // no python3 on the lease machine (scrcpy there): screenrecord, no jar pushed
   const sb = scrcpySandbox({ python: null });
   await runStream(sb, 3000, sb.env);
   eq("stream.sh: no python3 where adb runs: screenrecord, no jar pushed", [sb.log().includes("exec-out screenrecord"), sb.log().includes(" push ")], [true, false]);
-}
-{ // a server that never sends a first frame: annexb.py exits 3 every time. Counted by the exit code, not the time
+});
+job(async () => { // a server that never sends a first frame: annexb.py exits 3 every time. Counted by the exit code, not the time
   // (NG_QUICK_S=0: no attempt counts as quick), so the third writes `error` and the stream stops by itself.
   const sb = scrcpySandbox({ python: "sleep 0.3; exit 3" });
   const t0 = Date.now();
@@ -739,22 +774,22 @@ for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) 
   const err = existsSync(`${sb.dir}/error`) ? rf(`${sb.dir}/error`, "utf8").trim() : null;
   eq("stream.sh: scrcpy fails before its first frame 3 times (slow or quick): `error` written, stream ends by itself",
     [code, Date.now() - t0 < 14000, err?.startsWith("Screen recording failed")], [0, true, true]);
-}
-{ // quick scrcpy failures (default NG_QUICK_S) never pause the heartbeat (no rec.fail), so a mix of quick and slow
+});
+job(async () => { // quick scrcpy failures (default NG_QUICK_S) never pause the heartbeat (no rec.fail), so a mix of quick and slow
   // failures can't let the dock restart the stream before the third has written `error`.
   const sb = scrcpySandbox({ python: "sleep 0.1; exit 3" });
   const code = await runStream(sb, 15000, sb.env);
   const err = existsSync(`${sb.dir}/error`) ? rf(`${sb.dir}/error`, "utf8").trim() : null;
   eq("stream.sh: quick scrcpy failures: no rec.fail (the heartbeat keeps going), `error` after the third",
     [code, existsSync(`${sb.dir}/rec.fail`), err?.startsWith("Screen recording failed")], [0, false, true]);
-}
+});
 // scrcpy.sh run directly, as stream.sh's ssh runs it on the lease machine.
 const scrcpySh = rf(`${here}mods/nightglass-emu/scrcpy.sh`, "utf8");
 const startAttempt = (sb) => spawn(`${sb.bin}/sh`, ["-c", scrcpySh, "ng", "s-1", `${sb.bin}/adb`, "emulator-1", "1200", "x"],
   { env: { PATH: sb.bin, ...sb.env }, stdio: "ignore" });
 const exited = (ch) => new Promise((res) => { if (ch.exitCode != null || ch.signalCode != null) res(); else ch.on("exit", () => res()); });
 const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
-{ // two overlapping attempts for one dock (the first one's ssh dropped): ending the older touches only its own state
+job(async () => { // two overlapping attempts for one dock (the first one's ssh dropped): ending the older touches only its own state
   const sb = scrcpySandbox();
   const a1 = startAttempt(sb);
   await sleepMs(800);
@@ -773,8 +808,8 @@ const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
     [[`.ng-emu-s-1-${a2.pid}.out`, `.ng-emu-s-1-${a2.pid}.pid`], null, 3, true, 1]);
   a2.kill("SIGTERM");
   await exited(a2);
-}
-{ // adb hangs in cleanup: the bounded calls (3 s, side by side) still let the attempt end within a few seconds
+});
+job(async () => { // adb hangs in cleanup: the bounded calls (3 s, side by side) still let the attempt end within a few seconds
   const sb = scrcpySandbox({ hang: true });
   const a1 = startAttempt(sb);
   await sleepMs(800);
@@ -784,7 +819,8 @@ const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
   const log = sb.log();
   eq("scrcpy.sh: adb hung in cleanup: ends within 5 s, every release still tried",
     [Date.now() - t0 < 5000, ["forward --remove", "rm -f", "shell kill"].map(k => log.includes(k))], [true, [true, true, true]]);
-}
+});
+await Promise.all(jobs);
 
 // ---- geometry ----
 const a = 2400 / 1080;
@@ -810,16 +846,35 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
   const office = [{ pane: "server/adopt:p:t18m", tab: "server/tbadb8", terminal: "server/t18m" },
     { pane: "server/p884", tab: "server/tbadb8", mod: "nightglass-emu" },
     { pane: "server/pbed", tab: "server/tbcede", mod: "nightglass-emu" }];
-  const own = ownPane(office, "nightglass-emu", props.tab, props.terminal);
+  const own = ownPane(office, props.tab, props.terminal);
   eq("own pane: found in a window that names the core differently, with that window's addresses",
     own && [own.pane.pane, own.tab, own.terminal], ["server/p884", "server/tbadb8", "server/t18m"]);
   eq("own pane: the opening window's own names still match",
-    ownPane([{ pane: "amal-build/p884", tab: "amal-build/tbadb8", mod: "nightglass-emu" }], "nightglass-emu", props.tab, props.terminal)?.terminal, "amal-build/t18m");
+    ownPane([{ pane: "amal-build/p884", tab: "amal-build/tbadb8", mod: "nightglass-emu" }], props.tab, props.terminal)?.terminal, "amal-build/t18m");
   eq("own pane: a local tab (no machine part) gives a bare terminal",
-    ownPane([{ pane: "p1", tab: "tbadb8", mod: "nightglass-emu" }], "nightglass-emu", props.tab, props.terminal)?.terminal, "t18m");
+    ownPane([{ pane: "p1", tab: "tbadb8", mod: "nightglass-emu" }], props.tab, props.terminal)?.terminal, "t18m");
   eq("own pane: another tab's dock, a terminal pane, no tab: none",
-    [ownPane(office, "nightglass-emu", "amal-build/tbzzz", "x"), ownPane(office.slice(0, 1), "nightglass-emu", props.tab, "x"), ownPane(office, "nightglass-emu", null, null)],
+    [ownPane(office, "amal-build/tbzzz", "x"), ownPane(office.slice(0, 1), props.tab, "x"), ownPane(office, null, null)],
     [null, null, null]);
+}
+{ // whose dock: by its name, else by its place right after the agent's pane
+  const T = "server/tb", t = (id) => ({ pane: `server/p-${id}`, tab: T, terminal: `server/${id}` });
+  const d = (id, name = null, o = {}) => ({ pane: `server/${id}`, tab: T, terminal: null, mod: "nightglass-emu", name, ...o });
+  const at = (ps, id) => dockOf(ps, T, `server/${id}`)?.pane ?? null;
+  const own = (ps, id) => ownPane(ps, "omen/tb", `omen/${id}`)?.pane.pane ?? null;
+  eq("dock name and tag: the bare id, whatever the machine is called; others have none",
+    [dockName("server/t142"), dockTag({ name: dockName("amal-build/t142") }), dockTag({ name: "Emulators" }), dockTag({ name: null }), dockTag(null)], ["Emulators · t142", "t142", null, null, null]);
+  const unnamed = [t("a"), d("d1"), t("b"), d("d2")];
+  eq("dock of: not named yet: the one after the agent", [at(unnamed, "a"), at(unnamed, "b"), at([t("a"), t("b"), d("d1")], "a")], ["server/d1", "server/d2", null]);
+  const moved = [d("d2", "Emulators · b"), t("a"), t("b"), d("d1", "Emulators · a")];
+  eq("dock of: the name wins over the place", [at(moved, "a"), at(moved, "b")], ["server/d1", "server/d2"]);
+  eq("own pane: two docks in the tab: each copy its own, not the first", [own(unnamed, "a"), own(unnamed, "b"), own(moved, "a")], ["server/d1", "server/d2", "server/d1"]);
+  eq("own pane: moved before it was named: the one no agent has", own([d("d1"), t("a"), t("b"), d("d2", "Emulators · b")], "a"), "server/d1");
+  eq("own pane: another agent's named dock only, or two it could be: none (it closes that pane)",
+    [own([t("b"), d("d2", "Emulators · b")], "a"), own([d("d1"), d("d2"), t("a")], "a")], [null, null]);
+  const J = [t("a"), d("d1"), t("b")], jt = (ps, id) => joinedTo(ps, ps.find(p => p.mod), id)?.pane ?? null;
+  eq("joined: right after its agent (named differently per window) only", [jt(J, "omen/a"), jt(J, "omen/b"), jt([d("d1"), t("a")], "a"), jt([t("a"), t("b"), d("d1")], "a")], ["server/p-a", null, null, null]);
+  eq("joined: not while one of them is zoomed, nor without a pane", [jt([t("a"), d("d1", null, { zoomed: true })], "a"), jt([{ ...t("a"), zoomed: true }, d("d1")], "a"), joinedTo(J, null, "a")], [null, null, null]);
 }
 eq("self-close: never inside the first 10 s, never on one read",[closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
 eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);

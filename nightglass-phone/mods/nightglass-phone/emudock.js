@@ -48,8 +48,8 @@ export function zoomDockTab() {
   const tab = focused()?.tab;
   if (!tab) return;
   const list = shared(ZOOM_KEY);
-  const { dock, pane } = dockZoom(ps, tab, detailAddress());
-  if (!dock || zoomSeen(list, tab, dock)) return; // no dock yet (one may come: look again next tick), or handled
-  setShared(ZOOM_KEY, zoomList(list, tab, dock, ps, !!pane)); // zoomed now, or already by the person: leave it be
+  const { docks, pane } = dockZoom(ps, tab, detailAddress());
+  if (!docks.length || zoomSeen(list, tab, docks)) return; // no dock yet (one may come: look again next tick), or handled
+  setShared(ZOOM_KEY, zoomList(list, tab, docks, ps, !!pane)); // zoomed now, or already by the person: leave it be
   if (pane) run("pane.zoom", { pane });
 }
