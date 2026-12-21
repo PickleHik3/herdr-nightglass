@@ -5,7 +5,7 @@
 // layout after the shown one in CYCLE (the first one when the shown layout isn't in the list), and closes.
 // Needs herdr-app 0.1.16+ (`checking`).
 import { View, div } from "gpui-kit";
-import { run, shared, setShared, settings, layouts, props, closeOverlay, checking } from "herdr";
+import { run, shared, setShared, settings, layouts, props, closeOverlay, checking, panes } from "herdr";
 
 const CYCLE = ["nightglass", "nightglass-phone", "main"];
 
@@ -27,6 +27,13 @@ export default class LayoutCycle extends View {
         const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
         const n = Math.round((z0 - z) * 10);
         for (let k = 0; k < Math.abs(n); k++) run(n > 0 ? "app.zoom_in" : "app.zoom_out", {});
+      }
+      // Leaving it: show whole again the tabs it zoomed to one pane over an emulator dock (nightglass-phone emudock.js;
+      // pane.zoom toggles). The nightglass sidebar does the same on load; this covers the other layouts.
+      const zl = shared("nightglass-phone.emuZoom");
+      if (next !== "nightglass-phone" && Array.isArray(zl) && zl.length) {
+        setShared("nightglass-phone.emuZoom", []);
+        for (const p of panes() ?? []) if (p.zoomed && zl.includes(p.tab)) run("pane.zoom", { pane: p.pane });
       }
       run("layout.switch", { name: next });
     });

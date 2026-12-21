@@ -1,6 +1,6 @@
 // nightglass-phone: the detail view (Concept B "Inbox", design/PhoneConcepts.html: detail). "Open" on a card, or a tap on
 // any agent row, focuses that terminal and swaps the inbox block for the detail blocks: the slim bar (dbar role: Back,
-// agent name, address, keyboard (message box on / off), Files / Changes), the terminal at full height (layout node "term", the shown tab) and the composer
+// agent name (and a phone glyph while it holds an emulator), address, keyboard (message box on / off), Files / Changes), the terminal at full height (layout node "term", the shown tab) and the composer
 // (composer.js, bound to that terminal). Files / Changes open a sheet under the terminal (layout column "sheet": this
 // mod's head (sheet role) over the app's own `files` / `changes` blocks in the stack "sheet-body"). Back returns to the inbox.
 import { div } from "gpui-kit";
@@ -10,6 +10,7 @@ import { C, MONO, CLEAR, alpha, ico, mark, machineColor } from "./lib.js";
 import { snapshot, short } from "./data.js";
 import { pico, detailAddress, setViewState, sheetShown, setSheet, DETAIL_IDS, dismissRows, needsRows } from "./phone.js";
 import { openComposer, closeComposer, targetTerminal } from "./composer.js";
+import { EMU_LIVE_KEY, emuLive } from "./emuzoom.js";
 
 // ---- acting on a row (copy of the desktop sidebar's focusRow) ----
 export function focusRow(r) {
@@ -71,7 +72,10 @@ export function renderDbar(view) {
         .when(n > 0, el => el.child(h_flex().ml(6).h(18).min_w(18).px(5).justify_center().items_center().rounded(9).bg(C.red)
           .font_family(MONO).text_size(10.5).font_semibold().text_color(C.ink).child(String(n)))))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().font_semibold().text_color(C.fg).child(r?.title ?? (addr ? short(addr) : "No terminal")))
+        .child(h_flex().min_w(0).gap(6).items_center()
+          .child(div().min_w(0).truncate().font_semibold().text_color(C.fg).child(r?.title ?? (addr ? short(addr) : "No terminal")))
+          // A live emulator leased by this agent (emudock.js keeps the list): the phone glyph, as on the desktop's rows.
+          .when(emuLive(shared(EMU_LIVE_KEY), addr), el => el.child(ico("phone", 14, C.teal))))
         .when(!!r, el => el.child(h_flex().min_w(0).gap(6).items_center()
           .child(mdot(r.machine))
           .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(C.muted)
