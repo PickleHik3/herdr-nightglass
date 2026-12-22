@@ -14,7 +14,7 @@ import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, S
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -888,6 +888,23 @@ eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400
 eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep(300, 416), resizeStep(415, 416)],
   [{ direction: "right", px: 130 }, { direction: "left", px: 116 }, null]);
 eq("resize: corrected by the measured ratio", resizeStep(546, 416, 1.1), { direction: "right", px: 118 });
+eq("fold: follows the width something else gave the pane; in between it stays as it was",
+  [foldedAt(52, false), foldedAt(78, false), foldedAt(128, false), foldedAt(128, true), foldedAt(180, true), foldedAt(400, true)], [true, true, false, true, false, false]);
+eq("fold: a strip that grew with its window (52 to 128) stays folded, its total grows along", (() => {
+  const z = { ...newSizer(), total: 660, base: 52, sig: "true|1|2.10" };
+  sizerSize(z, 128, 52, 1000, true);
+  const f = foldedAt(128, true);
+  return [f, sizerSettle(z, 128, 2000, f ? null : "x"), z.total, sizerStep(z, { w: 128, want: 380, hidden: f, sig: "true|1|2.10", shown: true, now: 2100 })];
+})(), [true, true, 1625, null]);
+{ // another window folds the dock: the total stays, and the dock asks for nothing back; its own unfolding still goes back to the old width
+  const z = { ...newSizer(), total: 1000, base: 400, sig: "false|1|2.10" };
+  sizerSize(z, 52, 400, 1000, true);
+  eq("fold elsewhere: settles with the new state, total kept", [sizerSettle(z, 52, 2000, "true|1|2.10"), z.total, z.base, sizerStep(z, { w: 52, want: 380, hidden: true, sig: "true|1|2.10", shown: true, now: 2100 })], [true, 1000, 52, null]);
+  const o = { ...newSizer(), total: 1000, base: 52, sig: "true|1|2.10" };
+  sizerSize(o, 500, 52, 1000, true);
+  eq("strip dragged open past 40%: accepted", [sizerSettle(o, 500, 2000, "false|1|2.10"), o.total, sizerStep(o, { w: 500, want: 380, hidden: false, sig: "false|1|2.10", shown: true, now: 2100 })], [true, 1250, null]);
+  eq("fold elsewhere: the eye here opens it again", sizerStep(z, { w: 52, want: 380, hidden: false, sig: "false|1|2.10", shown: true, now: 3000 }), { direction: "left", px: 328 });
+}
 eq("press to device px", [toDevice(0, 0, { w: 1080, h: 2400 }), toDevice(0.5, 1.2, { w: 1080, h: 2400 })], [{ x: 0, y: 0 }, { x: 540, y: 2399 }]);
 
 { // every name a desktop mod file calls that a sibling exports is imported (or defined) there: a re-export binds nothing
