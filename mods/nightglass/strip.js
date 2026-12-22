@@ -6,7 +6,7 @@ import { run, openOverlay, panes, props, exec, shared, setShared, terminals, foc
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
 import { hdwColor } from "./hdw.js";
-import { DOCK_MOD, DOCK_NAME, dockTag, dockOf, joinedTo, bareId } from "./leases.js";
+import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
@@ -34,13 +34,10 @@ export function paneTitle(p) {
 }
 
 // ---- pane header ----
-// An agent and the emulator dock right beside it (leases.js joinedTo) read as one: both headers take the agent's colour
-// (a tint, one rule under both) and a bar on the edge where they face each other; the dock's body goes on with it.
-// In the seamless look (seam.js) the card is one already: no fill, bar or tint, one rule under both headers.
-// The bar starts below the card's rounded corner (radius 16), which would not cut it.
+// An emulator dock's header shows the tag of its agent, in the agent's colour. As cards (seam.js) nothing else ties the
+// two: no tint, rule or bar in that colour (the user's call, 2026-12-22). In the seamless look they are one card, and
+// the dock's part of the strip has only its name.
 const linkColor = (agent) => hdwColor(agent, terminals()) ?? machineColor(snapshot().rows.find(r => r.address === agent.terminal)?.machine ?? LOCAL);
-const linked = (el, color, side) => isJoined() ? el : el.relative().bg(mix(color, C.glassSolid, 0.14)).border_b(2).border_color(color)
-  .child(div().absolute().top(16).bottom(0)[side](0).w(3).bg(color));
 
 export function renderPane() {
   const id = props()?.pane;
@@ -49,7 +46,6 @@ export function renderPane() {
     .bg(isJoined() ? CLEAR : C.glassSolid).border_b(1).border_color(C.rim);
   if (!p) return root;
   if (!p.terminal) {
-    // An emulator dock carries the tag of its agent, and beside it the agent's colour too (linked, below).
     const tag = p.mod === DOCK_MOD ? dockTag(p) : null;
     const agent = tag && panes().find(x => x.tab === p.tab && x.terminal && bareId(x.terminal) === tag);
     if (agent) {
@@ -59,7 +55,7 @@ export function renderPane() {
         return root.when(!!hc, el => el.border_b(2).border_color(hc))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(DOCK_NAME));
       }
-      return (joinedTo(panes(), p, agent.terminal) ? linked(root, color, "left") : root)
+      return root
         .child(h_flex().h(20).flex_none().px(6).items_center().rounded(5).bg(color).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(tag))
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(DOCK_NAME));
     }
@@ -71,8 +67,7 @@ export function renderPane() {
   const mc = machineColor(mk);
   const hc = hdwColor(p, terminals()); // account colour of an hdw worker (hdw.js): chip and header rule; null leaves the pane as it was
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
-  const dock = dockOf(panes(), p.tab, p.terminal);
-  return (dock && joinedTo(panes(), dock, p.terminal) ? linked(root, hc ?? mc, "right") : root)
+  return root
     .when(!!hc, el => el.bg(isJoined() ? CLEAR : mix(hc, C.glassSolid, 0.14)).border_b(2).border_color(hc))
     // The id tag leads (Nightglass redesign); a click copies it.
     .child(h_flex().id(`tn-copy-${id}`).h(20).flex_none().pl(6).pr(5).gap(5).items_center().rounded(5)

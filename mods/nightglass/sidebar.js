@@ -660,7 +660,7 @@ function rail(base, view, snap) {
 export function renderSidebar(view) {
   const snap = snapshot();
   syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the dock holds its buttons)
-  syncSeam(view); // the seamless look for a tab with an emulator dock (seam.js)
+  syncSeam(view); // the seamless look for an agent and its emulator alone in a tab (seam.js)
   syncPaneTint(view); // opt-in: the terminal cards in the active machine's colour
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
   const w = view.width ?? nodePx("sidebar") ?? 264;

@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, joinedTo, seamless } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, seamless } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -419,24 +419,12 @@ export default class EmuDock extends View {
     const root = div().id("emu-root").size_full().flex().flex_col().relative().overflow_hidden().bg(seamlessOn(this.tab) ? "#00000000" : c.bg).text_color(c.fg).text_size(12)
       .on_size_change((s, cx) => this.onSize(s, cx));
     if (onPhone()) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
-    if (this.hidden) return root.child(this.rail(c)).child(this.edge());
+    if (this.hidden) return root.child(this.rail(c));
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return root
       .child(this.header(c, devs))
       .child(this.stage(c, devs))
-      .child(this.footer(c, devs))
-      .child(this.edge());
-  }
-
-  // The edge facing the agent's pane, in the agent's machine colour, while the dock sits right beside it. The two pane
-  // headers carry the same colour (nightglass strip.js), so the pair reads as one. A pane clips what it draws, so
-  // nothing can cross the gap itself; a Popup can, but it also covers menus, the palette and dialogs.
-  // In the seamless look: nothing there.
-  edge() {
-    const el = div().absolute().top(0).bottom(16).left(0).w(3); // stops at the card's rounded corner
-    if (seamlessOn(this.tab) || !joinedTo(call("panes"), this.myPane(), this.terminal)) return el;
-    const i = this.terminal.indexOf("/"), map = call("shared", "nightglass.colors") ?? {};
-    return el.bg(map[i < 0 ? "@local" : this.terminal.slice(0, i)] ?? call("theme")?.accent ?? "#4fd1b8");
+      .child(this.footer(c, devs));
   }
 
   dot(c, d, size = 7) { return div().size(size).flex_none().rounded(size).bg(d.state === "live" ? c.green : c.amber); }
