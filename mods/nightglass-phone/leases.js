@@ -115,6 +115,9 @@ export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${ma
 // splits the dock to the right of its agent, so it follows that agent's pane.
 export const DOCK_MOD = "nightglass-emu";
 export const DOCK_NAME = "Emulators";
+// Shared value: the height of each agent's dock below its header, { <bare terminal id>: px }. The dock writes it, the
+// outline round the two cards reads it (mods/nightglass/outline.js): side by side, they are equally high.
+export const DOCK_SIZES_KEY = "nightglass-emu.heights";
 // An address without its machine part: windows name the machines differently, the ids are the core's.
 export const bareId = (a) => a.slice(a.lastIndexOf("/") + 1);
 export const dockName = (terminal) => `${DOCK_NAME} · ${bareId(terminal)}`;
@@ -130,7 +133,7 @@ export function dockOf(panes, tab, terminal) {
   const docks = (panes ?? []).filter(p => p.mod === DOCK_MOD && p.tab === tab), id = bareId(terminal);
   return docks.find(p => dockTag(p) === id) ?? docks.find(p => !dockTag(p) && before(panes, p) === id) ?? null;
 }
-// The agent's pane when the dock `p` sits right after it, nothing zoomed: the two are drawn as a pair. Else null.
+// The agent's pane when the dock `p` sits right after it, nothing zoomed. Else null.
 export function joinedTo(panes, p, terminal) {
   if (!p || !terminal || p.zoomed) return null;
   const mine = (panes ?? []).filter(x => x.tab === p.tab);

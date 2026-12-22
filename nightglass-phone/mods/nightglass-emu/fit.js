@@ -42,6 +42,10 @@ export function layoutFor(n, W, H, aspect) {
 // The width to ask for: the phones' want, never more than 40% of the dock and the agent's pane together (`total`).
 export const targetWidth = (want, total) => Math.round(total > 0 ? Math.min(want, total * CAP) : want);
 
+// Folded or not, after something other than the dock moved the split to `w` (another window folds the same pane, or the
+// person drags the border): as narrow as the rail is folded, clearly wider is not, in between stays as it was.
+export const foldedAt = (w, was) => w <= RAIL + 14 ? true : w >= 2 * RAIL ? false : was;
+
 // The step for the dock to go from `w` to `target`: "left" wider, "right" narrower (dockResize turns it into the
 // pane.resize call). `ratio`: measured width change per px asked (1 when unknown). null when close enough.
 export function resizeStep(w, target, ratio = 1) {
@@ -112,10 +116,13 @@ export function sizerSize(sz, w, was, now, shown) {
 }
 
 // Once an outside change has been still for SETTLE_MS: scale the total with it. True when that happened.
-export function sizerSettle(sz, w, now) {
+// `sig`: given when that change folded or unfolded the dock: the total stays (only the dock's share of it changed), and
+// the new state asks for no step of its own.
+export function sizerSettle(sz, w, now, sig = null) {
   if (!sz.dirtyAt || sz.asked || now - sz.dirtyAt <= SETTLE_MS) return false;
   sz.dirtyAt = 0;
-  if (sz.total != null && sz.base) sz.total = rescaleTotal(sz.total, sz.base, w);
+  if (sig != null) { sz.sig = sig; sz.converging = false; }
+  else if (sz.total != null && sz.base) sz.total = rescaleTotal(sz.total, sz.base, w);
   sz.base = w;
   return true;
 }

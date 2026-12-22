@@ -23,6 +23,7 @@ import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
 import { syncSeam } from "./seam.js";
+import { overlayTick } from "./outline.js";
 import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -113,6 +114,8 @@ export default class Nightglass extends View {
     if (["sidebar", "pane", "spaces", "board", "titlebar"].includes(role)) {
       cx.timer.every(1000, (cx) => {
         if (role === "sidebar" || role === "titlebar") syncSeam(this);
+        // One of the two asks whether a menu is open (outline.js): the title row only while the sidebar is hidden.
+        if (role === "sidebar" || (role === "titlebar" && findNode(layout(), "sidebar")?.hidden)) overlayTick();
         const on = pulsing(), b = boardShown(); // the sidebar also follows the board opening or closing
         if (role === "sidebar") {
           // The layout option "board" went off while the board shows: back to the terminals.
@@ -237,7 +240,7 @@ export default class Nightglass extends View {
       case "header": // gone from the layout; a copy saved by an older version may still show it (the sidebar hides it)
       case "strip": return div();
       case "board": return renderBoard(this);
-      case "pane": return renderPane();
+      case "pane": return renderPane(this);
       case "titlebar": syncSeam(this); return renderTitlebar();
       case "empty": return renderEmpty();
       case "newmenu": return renderNewMenu(this);

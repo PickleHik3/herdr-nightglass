@@ -1,9 +1,8 @@
 // nightglass-emu: the emulator dock. A mod pane split to the right of an agent's pane (by mods/nightglass/emu.js)
 // with props { terminal, tab, at }: the agent's address, its tab, and when the split was made. It shows the live screen
-// of every emulator that agent leased (leases.js; each agent has its own dock), marks the edge it shares
-// with the agent's pane (edge), sizes its own pane (fit.js), and closes its pane when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
+// of every emulator that agent leased (leases.js; each agent has its own dock), sizes its own pane (fit.js), and closes its pane when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
 //   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
-//   Hidden: a 52 px rail with one live dot per device.
+//   Folded (the eye in its header): a 52 px strip with a crossed-out eye and one live dot per device.
 // Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
 // timer reads `latest` and shows that file, over the five before it (they cover the new one's load). Unique names, because one name never redraws; a hidden folder, because
 // any other file saved under mods/ reloads the mod.
@@ -11,8 +10,8 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, seamless } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize } from "./fit.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, seamless, DOCK_SIZES_KEY, bareId } from "./leases.js";
+import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -100,7 +99,10 @@ export default class EmuDock extends View {
       else if (d.streaming) this.readHb(d, cx);
     }
     if (onPhone() || !this.size || !this.tabShown()) return;
-    if (sizerSettle(this.sizer, this.size.w, now)) { if (this.sizer.total != null) this.save("total", this.sizer.total); cx.notify(); }
+    const was = this.hidden;
+    if (this.sizer.dirtyAt && now - this.sizer.dirtyAt > SETTLE_MS) this.hidden = foldedAt(this.size.w, was);
+    if (this.hidden !== was) this.save("hidden", this.hidden);
+    if (sizerSettle(this.sizer, this.size.w, now, this.hidden !== was ? this.sig() : null)) { if (this.sizer.total != null) this.save("total", this.sizer.total); cx.notify(); }
     this.fit(cx);
   }
 
@@ -370,8 +372,15 @@ export default class EmuDock extends View {
     if (onPhone()) { cx.notify(); return; } // the phone layout's copy does no sizing
     this.measureTotal();
     sizerSize(sz, w, was?.w ?? null, Date.now(), this.tabShown());
+    this.shareHeight(h);
     this.fit(cx);
     cx.notify();
+  }
+  // For the outline round the two cards (mods/nightglass/outline.js).
+  shareHeight(h) {
+    if (!this.terminal || !this.tabShown()) return;
+    const id = bareId(this.terminal), all = call("shared", DOCK_SIZES_KEY) ?? {};
+    if (Math.abs((all[id] ?? 0) - h) >= 0.5) call("setShared", DOCK_SIZES_KEY, { ...all, [id]: h });
   }
   // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
   // Not while the Board covers the terminals (main-stack shows `board`: the panes are not laid out then).
@@ -397,10 +406,11 @@ export default class EmuDock extends View {
     // The agent's pane, on the dock's left: dockResize narrows the dock through it.
     const agent = this.terminal ? (call("panes") ?? []).find(p => p.terminal === this.terminal && p.tab === me.tab)?.pane ?? null : null;
     const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll()).want, hidden: this.hidden,
-      sig: `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`, shown: this.tabShown(), now: Date.now(), narrow: !!agent });
+      sig: this.sig(), shown: this.tabShown(), now: Date.now(), narrow: !!agent });
     const r = dockResize(step, me.pane, agent);
     if (r) call("run", "pane.resize", r);
   }
+  sig() { return `${this.hidden}|${this.n()}|${this.aspectAll().toFixed(2)}`; }
   setHidden(v, cx) {
     this.hidden = v;
     this.save("hidden", v);
@@ -438,12 +448,12 @@ export default class EmuDock extends View {
 
   header(c, devs) {
     const row = div().h(HEAD).flex_none().flex().items_center().gap(8).pl(14).pr(8).border_b(seamlessOn(this.tab) ? 0 : 1).border_color(c.rim);
-    const hide = this.btn(c, "emu-hide", "hide", 13, 26, 26, (cx) => this.setHidden(true, cx));
+    const hide = this.btn(c, "emu-hide", "eye", 15, 26, 26, (cx) => this.setHidden(true, cx)).tooltip("Fold the emulator to a strip");
     if (devs.length === 1) {
       const d = devs[0];
       return row.child(this.dot(c, d))
         .child(div().flex_none().font_weight(500).child(d.model ?? d.slot))
-        .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(c.muted).child(d.serial))
+        .child(div().min_w(0).flex_shrink(1).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(d.serial))
         .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d)))
         .child(hide);
     }
@@ -516,7 +526,7 @@ export default class EmuDock extends View {
   rail(c) {
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return div().size_full().flex().flex_col().items_center().gap(6).py(8)
-      .child(this.btn(c, "emu-show", "show", 13, 36, 30, (cx) => this.setHidden(false, cx)))
+      .child(this.btn(c, "emu-show", "eye-off", 16, 36, 30, (cx) => this.setHidden(false, cx)).tooltip("Show the emulator"))
       .children(devs.map(d => div().id(`emu-rail-${d.slot}`).relative().w(36).h(40).flex_none().flex().items_center().justify_center()
         .rounded(8).bg(c.hover).cursor_pointer().on_click((_e, cx) => this.setHidden(false, cx))
         .child(svg(`${M}/phone.svg`).size(16).flex_none().text_color(c.tint))
