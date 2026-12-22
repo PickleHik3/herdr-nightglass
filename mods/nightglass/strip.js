@@ -2,12 +2,13 @@
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout } from "herdr";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout, settings } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
 import { hdwColor } from "./hdw.js";
 import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
+import { outline } from "./outline.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 
@@ -34,17 +35,20 @@ export function paneTitle(p) {
 }
 
 // ---- pane header ----
-// An emulator dock's header shows the tag of its agent, in the agent's colour. As cards (seam.js) nothing else ties the
-// two: no tint, rule or bar in that colour (the user's call, 2026-12-22). In the seamless look they are one card, and
+// An emulator dock's header shows the tag of its agent, in the agent's colour. As cards (seam.js) the
+// outline ties the two (outline.js), with no tint, rule or bar in the headers (the user's call, 2026-12-22). In the seamless look they are one card, and
 // the dock's part of the strip has only its name.
 const linkColor = (agent) => hdwColor(agent, terminals()) ?? machineColor(snapshot().rows.find(r => r.address === agent.terminal)?.machine ?? LOCAL);
 
-export function renderPane() {
+export function renderPane(view) {
   const id = props()?.pane;
   const p = panes().find(x => x.pane === id);
-  const root = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
+  const base = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
     .bg(isJoined() ? CLEAR : C.glassSolid).border_b(1).border_color(C.rim);
-  if (!p) return root;
+  if (!p) return base;
+  const w = view.headW, narrow = w > 0 && w < 90; // a dock folded to its strip: only the tag fits
+  const ring = outline(p, w);
+  const root = base.relative().when(!!ring, el => el.child(ring)).on_size_change((s, cx) => { const z = Number(settings()?.zoom) || 1; if (Math.abs(s.width / z - (view.headW ?? 0)) >= 0.5) { view.headW = s.width / z; cx.notify(); } });
   if (!p.terminal) {
     const tag = p.mod === DOCK_MOD ? dockTag(p) : null;
     const agent = tag && panes().find(x => x.tab === p.tab && x.terminal && bareId(x.terminal) === tag);
@@ -53,11 +57,11 @@ export function renderPane() {
       if (isJoined() && joinedTo(panes(), p, agent.terminal)) {
         const hc = hdwColor(agent, terminals()); // an hdw worker's rule goes on under the dock's part of the strip
         return root.when(!!hc, el => el.border_b(2).border_color(hc))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(DOCK_NAME));
+          .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(DOCK_NAME)));
       }
-      return root
-        .child(h_flex().h(20).flex_none().px(6).items_center().rounded(5).bg(color).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(tag))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(DOCK_NAME));
+      return root.when(narrow, el => el.pl(0).pr(0).justify_center())
+        .child(h_flex().h(20).flex_none().px(narrow ? 4 : 6).items_center().rounded(5).bg(color).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(tag))
+        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(DOCK_NAME)));
     }
     return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(paneTitle(p)));
   }
