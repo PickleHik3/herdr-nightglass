@@ -6,7 +6,7 @@ import { run, openOverlay, panes, props, exec, shared, setShared, terminals, foc
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
 import { hdwColor } from "./hdw.js";
-import { DOCK_MOD, DOCK_NAME, dockTag, dockOf, joinedTo, bareId, paired } from "./leases.js";
+import { DOCK_MOD, DOCK_NAME, dockTag, dockOf, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
@@ -41,26 +41,13 @@ export function paneTitle(p) {
 const linkColor = (agent) => hdwColor(agent, terminals()) ?? machineColor(snapshot().rows.find(r => r.address === agent.terminal)?.machine ?? LOCAL);
 const linked = (el, color, side) => isJoined() ? el : el.relative().bg(mix(color, C.glassSolid, 0.14)).border_b(2).border_color(color)
   .child(div().absolute().top(16).bottom(0)[side](0).w(3).bg(color));
-// The seamless look's lines: Herdr draws none between the panes of one card and a mod can't draw over a terminal, so each
-// header after the first starts with a tick and has a rule above it; a pair (agent and dock) shares one rule. The rule
-// under the header is brighter for the pane with the keyboard, and goes on under its dock.
-function seamLines(el, p) {
-  if (!isJoined()) return el;
-  const mine = panes().filter(x => x.tab === p.tab), i = mine.findIndex(x => x.pane === p.pane);
-  const dock = paired(mine, i), hasDock = paired(mine, i + 1);
-  const many = mine.filter(x => x.terminal).length > 1, on = p.focused || (dock && mine[i - 1].focused) || (hasDock && mine[i + 1].focused);
-  const top = i > (dock ? 1 : 0);
-  return el.relative().when(many && on, x => x.border_color(C.muted))
-    .when(top, x => x.child(div().absolute().top(0).h(1).left(dock ? 0 : 14).right(hasDock ? 0 : 14).bg(C.rim)))
-    .when(i > 0 && !dock, x => x.child(div().absolute().left(0).top(0).bottom(0).w(1).bg(C.rim)));
-}
+
 export function renderPane() {
   const id = props()?.pane;
   const p = panes().find(x => x.pane === id);
-  const base = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
+  const root = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
     .bg(isJoined() ? CLEAR : C.glassSolid).border_b(1).border_color(C.rim);
-  if (!p) return base;
-  const root = seamLines(base, p);
+  if (!p) return root;
   if (!p.terminal) {
     // An emulator dock carries the tag of its agent, and beside it the agent's colour too (linked, below).
     const tag = p.mod === DOCK_MOD ? dockTag(p) : null;

@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, joinedTo, seamless, paired } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, joinedTo, seamless } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -431,15 +431,10 @@ export default class EmuDock extends View {
   // The edge facing the agent's pane, in the agent's machine colour, while the dock sits right beside it. The two pane
   // headers carry the same colour (nightglass strip.js), so the pair reads as one. A pane clips what it draws, so
   // nothing can cross the gap itself; a Popup can, but it also covers menus, the palette and dialogs.
-  // In the seamless look: nothing there, and a hairline on the far side when another pane follows (the next agent's).
+  // In the seamless look: nothing there.
   edge() {
-    if (seamlessOn(this.tab)) {
-      const mine = (call("panes") ?? []).filter(p => p.tab === this.tab), i = mine.findIndex(p => p.pane === this.myPane()?.pane);
-      const line = (side, on) => div().absolute().top(0).bottom(0)[side](0).w(on ? 1 : 0).bg(colors().rim);
-      return div().absolute().size_full().child(line("left", i > 0 && !paired(mine, i))).child(line("right", i >= 0 && i < mine.length - 1));
-    }
     const el = div().absolute().top(0).bottom(16).left(0).w(3); // stops at the card's rounded corner
-    if (!joinedTo(call("panes"), this.myPane(), this.terminal)) return el;
+    if (seamlessOn(this.tab) || !joinedTo(call("panes"), this.myPane(), this.terminal)) return el;
     const i = this.terminal.indexOf("/"), map = call("shared", "nightglass.colors") ?? {};
     return el.bg(map[i < 0 ? "@local" : this.terminal.slice(0, i)] ?? call("theme")?.accent ?? "#4fd1b8");
   }
