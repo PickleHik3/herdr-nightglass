@@ -10,6 +10,7 @@ import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
 import { slotFor, q, adbLine } from "./leases.js";
+import { showTerminals } from "./seam.js";
 import { GUT, BAND, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
@@ -222,7 +223,7 @@ export class EmuMatrix extends View {
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8).cursor_pointer()
       .tooltip(`Open the agent using ${w.slot}`)
-      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); call("run", "layout.select", { stack: "main-stack", child: "main" }); })
+      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); })
       .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))

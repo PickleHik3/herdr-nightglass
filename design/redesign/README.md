@@ -18,7 +18,7 @@ into `mods/`, `layouts/` or `themes/` yet; the dock's pop-out button and pane-he
 
 Emulator dock rules, for whoever builds it:
 
-- Each agent has its own dock, with its tag and colour.
+- Each agent has its own dock. With its agent's pane it reads as one: no gap, one card, one header strip.
 - The dock sits on the right of the agent's own pane and never takes more than 40% of the pane's width.
 - One device: the phone fills the dock's height, up to 320px wide; the dock is the phone plus 96px.
 - Two devices: side by side at one size, each labelled with model, serial, API level and frame rate.

@@ -169,6 +169,36 @@
                       }
                     },
                     {
+                      "id": "joined",
+                      "type": "block",
+                      "radius": 16,
+                      "background": "surface",
+                      "border": {
+                        "width": 1,
+                        "color": "muted"
+                      },
+                      "shadow": "sm",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 0,
+                          "radius": 1,
+                          "lone": true,
+                          "header": {
+                            "content": {
+                              "mod": "nightglass",
+                              "props": {
+                                "role": "pane"
+                              }
+                            },
+                            "height": 36,
+                            "position": "top",
+                            "reveal": "always"
+                          }
+                        }
+                      }
+                    },
+                    {
                       "id": "empty",
                       "type": "block",
                       "content": {

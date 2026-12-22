@@ -1,0 +1,29 @@
+// nightglass: the seamless look. An agent's pane and its emulator dock read as one pane: the main stack holds a second
+// terminals block, "joined", whose panes have no gap, corners or border of their own; the block draws one card round
+// them all. Herdr frames every pane of a block alike, so the look goes by tab: the sidebar picks the block (syncSeam).
+import { run, layout, panes, focused } from "herdr";
+import { findNode } from "./lib.js";
+import { seamless, blockFor } from "./leases.js";
+
+const stack = () => findNode(layout(), "main-stack");
+const hasJoined = () => !!findNode(layout(), "joined");
+export const termChild = () => blockFor(hasJoined(), panes(), focused()?.tab);
+export const showTerminals = () => run("layout.select", { stack: "main-stack", child: termChild() });
+// Whether pane headers draw the seamless look: as soon as the tab wants it, not only after the switch. Not in a tab with
+// one pane, which keeps its header as a card has it.
+export const isJoined = () => hasJoined() && seamless(panes(), focused()?.tab);
+// Whether a switch between the two blocks is due (not over the Board or the empty view): the block, else null.
+export function seamDue() {
+  const s = stack(), shown = s?.active ?? "main";
+  if (!s || (shown !== "main" && shown !== "joined")) return null;
+  const want = termChild();
+  return want === shown ? null : want;
+}
+// Called from the render of the sidebar and of the title row (either can be hidden) and once a second from both: the
+// shown tab changed, a dock came or went, or a layout.set (syncPaneTint) wrote back an older pick.
+export function syncSeam(view) {
+  const want = seamDue(), now = Date.now();
+  if (!want || (view.seam?.want === want && now - view.seam.at < 900)) return;
+  view.seam = { want, at: now };
+  run("layout.select", { stack: "main-stack", child: want });
+}
