@@ -67,6 +67,9 @@ export function slotHue(slot) {
 const slotRank = (s) => { const i = SLOT_ORDER.indexOf(s); return i < 0 ? SLOT_ORDER.length : i; };
 export const sortDevs = (devs) => [...(devs ?? [])].sort((a, b) => slotRank(a.slot) - slotRank(b.slot) || String(a.slot).localeCompare(String(b.slot)));
 
+const CELL_END = 9;               // a column's bottom padding and border
+const tallest = (rows, k, compact = false) => Math.max(...rows.map(r => pinHeight(r, k, compact)));
+
 // The plan for `devs` ([{ slot, address }]: the live emulators and their agents) over the board's columns (`cols`:
 // { waiting, working, done, idle } of rows with `address`, as board.js shows them). Returns null without devs, else:
 //   pinned  [c] -> addresses pinned at the top of column c, in order (cards with an emulator)
@@ -74,18 +77,23 @@ export const sortDevs = (devs) => [...(devs ?? [])].sort((a, b) => slotRank(a.sl
 //   links   [{ slot, address, col, y, gx, lane, tile }]: y the line's height at the card (column px from its top),
 //           gx its x in the gutter right of column `col`, lane its height in the band, tile its phone
 //   colorOf { address -> slot }: the slot whose colour outlines that card (its first emulator)
-export function emuPlan(devs, cols) {
+// `h`: the board's height under the chips, if known. A pinned card that would leave its column's other cards no room to
+// scroll in is not pinned: its phone shows without a line.
+export function emuPlan(devs, cols, h = Infinity) {
   const list = sortDevs(devs);
   if (!list.length) return null;
   const by = new Map();
   for (const d of list) { if (!by.has(d.address)) by.set(d.address, []); by.get(d.address).push(d); }
   const pinned = [], links = [], colorOf = {};
+  const colH = h - Math.max(BAND, LANE0 + list.length * LANE) - CELL_END;
   COLS.forEach((k, c) => {
     let y = CARD_TOP;
-    const pins = [];
-    for (const r of cols?.[k] ?? []) {
+    const pins = [], rows = cols?.[k] ?? [];
+    for (const r of rows) {
       const mine = by.get(r.address);
       if (!mine || pins.includes(r.address)) continue;
+      const others = rows.filter(o => o.address !== r.address && !pins.includes(o.address));
+      if (y + pinHeight(r, k) + (others.length ? CARD_GAP + tallest(others, k) : 0) > colH) break;
       pins.push(r.address);
       const h = pinHeight(r, k), mid = y + h / 2;
       mine.forEach((d, s) => links.push({ slot: d.slot, address: d.address, col: c, y: mid + (s - (mine.length - 1) / 2) * STUB }));
@@ -132,7 +140,6 @@ export function linkSegments(l, colW, tileW, band = BAND) {
 // So no two lines cross. This one does use the board's measured size, for the rows' and the panel's heights.
 export const NARROW = 1200;
 export const CELL_GAP = 8;
-const CELL_END = 9;               // a column's bottom padding and border
 const EMPTY_H = 104;              // a row with no cards: the header and its "None"
 const PANEL_ROWS = 90;            // the panel without its phones (phoneSize)
 const PANEL_MIN = PANEL_ROWS + 120;
@@ -171,15 +178,14 @@ export function laneRows(rows, pins, under = Infinity) {
 }
 
 // The card to reveal for a turn of the wheel over the pinned cards, which do not scroll themselves: the first one cut off
-// below (`dir` > 0) or the last one cut off above, or -1. `heights`: the list's cards, about; they are fitted to `content`.
-export function nextCard(heights, dir, offset, view, content) {
-  const sum = heights.reduce((a, h) => a + h + CARD_GAP, -CARD_GAP), k = sum > 0 && content > 0 ? content / sum : 1;
+// below (`dir` > 0) or the last one cut off above, or -1. `heights`: the list's cards.
+export function nextCard(heights, dir, offset, view) {
   let y = 0, above = -1;
   for (let i = 0; i < heights.length; i++) {
-    const end = y + heights[i] * k;
+    const end = y + heights[i];
     if (dir > 0 && end > offset + view + 4) return i;
     if (dir < 0 && y < offset - 4) above = i;
-    y = end + CARD_GAP * k;
+    y = end + CARD_GAP;
   }
   return above;
 }
@@ -203,8 +209,13 @@ export function matrixPlan(devs, cols, w, h) {
   // One lane if every card of the cell is pinned: they all stand in the outer one.
   const lanes = (c) => pins[c].length && pins[c].length === rowsOf(c).length ? 1 : split[c >> 1].lanes[c % 2];
   // The least a cell needs: its pinned cards, and in one lane a card's room for the others to scroll in.
-  const need = (c) => !rowsOf(c).length ? EMPTY_H
-    : Math.max(least, tall(c, lanes(c) === 1 && pins[c].length < rowsOf(c).length ? [...pins[c], {}] : pins[c]));
+  const need = (c) => {
+    const rest = rowsOf(c).filter(r => !pins[c].includes(r)), room = rest.length ? tallest(rest, COLS[c], true) : 0;
+    if (!rowsOf(c).length) return EMPTY_H;
+    const still = tall(c, pins[c]);
+    if (!pins[c].length || !rest.length) return Math.max(least, still);
+    return Math.max(least, lanes(c) === 1 ? still + CARD_GAP + room : still, CARD_TOP + CELL_END + room);
+  };
   const min = () => [0, 1].map(r => Math.max(need(2 * r), need(2 * r + 1)));
   const band = n ? LANE0 + n * LANE : 0;
   if (n && h - band - PANEL_MIN - CELL_GAP < 2 * least) return matrixPlan([], cols, w, h);

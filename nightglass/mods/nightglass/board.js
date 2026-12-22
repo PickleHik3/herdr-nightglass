@@ -55,7 +55,8 @@ const button = (id, label, primary, tint, onPress) => h_flex().id(id).h(26).flex
   .on_click((_e, cx) => { cx.stop_propagation(); onPress(); cx.notify(); })
   .child(label);
 
-// `pin`: the card is pinned for its emulator's line (emuroute.js): a fixed height, outlined in the emulator's colour.
+// `pin`: the card has a fixed height `h` (emuroute.js), as every card has in a column with pinned ones; with `color`, it
+// is pinned for its emulator's line and outlined in the emulator's colour.
 // `compact`: the narrow board's card, wider and shorter: the buttons share the title's row, the place the machine's.
 function card(r, k, pin = null, compact = false) {
   const tint = COL[k].color();
@@ -75,7 +76,7 @@ function card(r, k, pin = null, compact = false) {
   // The whole card opens the agent; the buttons stop the press.
   return h_flex().id(`tn-bc-${r.address}`).w_full().flex_none().items_stretch().rounded(10).overflow_hidden()
     .when(!!pin, el => el.h(pin?.h ?? 0))
-    .bg(k === "waiting" ? alpha(tint, 0.10) : C.raised).border(pin ? 2 : 1).border_color(pin ? pin.color : k === "waiting" ? alpha(tint, 0.35) : CLEAR)
+    .bg(k === "waiting" ? alpha(tint, 0.10) : C.raised).border(pin?.color ? 2 : 1).border_color(pin?.color ? pin.color : k === "waiting" ? alpha(tint, 0.35) : CLEAR)
     .opacity(offline ? 0.6 : 1).cursor_pointer()
     .hover(s => s.bg(k === "waiting" ? alpha(tint, 0.16) : C.raisedHi))
     .tooltip(offline ? `${r.machineName} is unreachable: last known state` : `Open ${r.short}`)
@@ -104,15 +105,15 @@ function card(r, k, pin = null, compact = false) {
 
 // The columns' lists, so that the wheel over the pinned cards can move them too (main.js init makes them).
 export const boardScrolls = () => Object.fromEntries(COLS.map(k => [k, { handle: ScrollHandle.new(), acc: 0 }]));
-const WHEEL_PX = 40; // a touchpad's travel for one card; a wheel's notch is always one
+const WHEEL_PX = 40; // a touchpad's travel for one card; a wheel's notch is one, its finer steps (part lines) add up
 function wheelList(s, rows, k, compact, e) {
-  const dy = e.delta.y;
+  const dy = e.delta_lines ? e.delta_lines.y : e.delta.y / WHEEL_PX;
   if (!dy) return;
   if (dy * s.acc < 0 || e.touch_phase === "started") s.acc = 0;
   s.acc += dy;
-  if (!e.delta_lines && Math.abs(s.acc) < WHEEL_PX) return;
+  if (Math.abs(s.acc) < 0.9) return;
   s.acc = 0;
-  const h = s.handle, i = nextCard(rows.map(r => pinHeight(r, k, compact) - 2), -dy, h.offset().y, h.viewport_size().height, h.content_size().height);
+  const h = s.handle, i = nextCard(rows.map(r => pinHeight(r, k, compact) - 2), -dy, h.offset().y, h.viewport_size().height);
   if (i >= 0) h.scroll_to_item(i);
 }
 
@@ -128,7 +129,8 @@ function column(view, k, all, plan = null) {
     .when(!!scroll, el => el.track_scroll(scroll.handle)).children(kids);
   // The pinned cards, and in two lanes those below them: the wheel there moves the list of the others (`rows`).
   const still = (el, rows) => scroll ? el.id(`tn-bpin-${k}`).on_scroll_wheel((e, cx) => { wheelList(scroll, rows, k, compact, e); cx.notify(); }) : el;
-  const plain = (r) => card(r, k, null, compact), pinned = pins.map(r => card(r, k, pinOf(r), compact));
+  // Beside pinned cards the others have their known heights too: the plan counts on them, and so does the wheel (nextCard).
+  const plain = (r) => card(r, k, pins.length ? { h: pinHeight(r, k, compact) - 2 } : null, compact), pinned = pins.map(r => card(r, k, pinOf(r), compact));
   const lane = () => v_flex().flex_1().min_w(0).gap(8);
   // Two cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
   // leave, and the others scroll beside them.
@@ -202,14 +204,14 @@ export function renderBoard(view) {
       const w = s.width / zoom(), h = s.height / zoom(), was = view.boardSize;
       if (was && Math.abs(w - was.w) < 1 && Math.abs(h - was.h) < 1) return;
       view.boardSize = { w, h };
-      if (isNarrow(w) || isNarrow(was?.w)) cx.notify();
+      cx.notify();
     });
   if (isNarrow(size?.w)) {
     const plan = matrixPlan(shownDevs, cols, size.w, size.h - CHIPS_H - GAP);
     setPlan(plan.tiles.length ? plan : null);
     return root().child(chips(view, snap)).child(matrix(view, cols, plan));
   }
-  const plan = emuPlan(shownDevs, cols);
+  const plan = emuPlan(shownDevs, cols, size ? size.h - CHIPS_H - GAP : undefined);
   setPlan(plan);
   // A plain flex row: h_flex centres its children, which would shrink each column to its header.
   if (!plan) return root()
