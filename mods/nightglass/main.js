@@ -22,6 +22,7 @@ import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuest
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
+import { syncSeam } from "./seam.js";
 import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -111,6 +112,7 @@ export default class Nightglass extends View {
     }
     if (["sidebar", "pane", "spaces", "board", "titlebar"].includes(role)) {
       cx.timer.every(1000, (cx) => {
+        if (role === "sidebar" || role === "titlebar") syncSeam(this);
         const on = pulsing(), b = boardShown(); // the sidebar also follows the board opening or closing
         if (role === "sidebar") {
           // The layout option "board" went off while the board shows: back to the terminals.
@@ -236,7 +238,7 @@ export default class Nightglass extends View {
       case "strip": return div();
       case "board": return renderBoard(this);
       case "pane": return renderPane();
-      case "titlebar": return renderTitlebar();
+      case "titlebar": syncSeam(this); return renderTitlebar();
       case "empty": return renderEmpty();
       case "newmenu": return renderNewMenu(this);
       case "agentmenu": return renderAgentMenu(this);

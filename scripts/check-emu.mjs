@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
@@ -878,6 +878,8 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
   const sm = (...ps) => seamless(ps, ps[0]?.tab);
   eq("seamless: any tab where a dock is right beside its agent, whatever else is in it",
     [sm(t("a"), d("d1")), sm(t("a"), d("d1"), t("b"), d("d2")), sm(t("b"), t("c"), t("a"), d("d1", "Emulators · a"), t("e"))], [true, true, true]);
+  eq("block: an emulator tab and a one-pane tab joined; a plain split, no tab, or a layout without the block: main",
+    [blockFor(true, [t("a"), d("d1")], t("a").tab), blockFor(true, [t("a")], t("a").tab), blockFor(true, [t("a"), t("b")], t("a").tab), blockFor(true, undefined, undefined), blockFor(false, [t("a")], t("a").tab)], ["joined", "joined", "main", "main", "main"]);
   eq("seamless: not with a stray dock, no dock, a zoomed pane, no tab",
     [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }
@@ -888,5 +890,16 @@ eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep
 eq("resize: corrected by the measured ratio", resizeStep(546, 416, 1.1), { direction: "right", px: 118 });
 eq("press to device px", [toDevice(0, 0, { w: 1080, h: 2400 }), toDevice(0.5, 1.2, { w: 1080, h: 2400 })], [{ x: 0, y: 0 }, { x: 540, y: 2399 }]);
 
+{ // every name a desktop mod file calls that a sibling exports is imported (or defined) there: a re-export binds nothing
+  const dir = here + "mods/nightglass/", files = readdirSync(dir).filter(f => f.endsWith(".js"));
+  const src = Object.fromEntries(files.map(f => [f, readFileSync(dir + f, "utf8").replace(/\/\/.*$/gm, "")]));
+  const names = new Set(files.flatMap(f => [...src[f].matchAll(/^export (?:async )?(?:const|let|function) (\w+)/gm)].map(m => m[1])));
+  const missing = [];
+  for (const f of files) {
+    const s = src[f], bound = new Set([...s.matchAll(/^import \{([^}]*)\} from/gm)].flatMap(m => m[1].split(",").map(x => x.trim().split(" as ").at(-1).trim())));
+    for (const n of names) if (!bound.has(n) && new RegExp(`(?<![.\\w])${n}\\(`).test(s) && !new RegExp(`(?:const|let|function) (?:[^;=]*[,{ ])?${n}\\b|^  (?:async )?${n}\\(.*\\{`, "m").test(s)) missing.push(`${f}: ${n}`);
+  }
+  eq("desktop mod: every sibling function a file calls is imported there", missing, []);
+}
 console.log(fails ? `\n${fails} failed` : "\nall passed");
 process.exit(fails ? 1 : 0);

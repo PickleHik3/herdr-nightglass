@@ -1,5 +1,6 @@
 // nightglass: what the sidebar role polls and remembers for the rest of the window: the git change count (the
 // dock's Changes button reads it), the Files / Changes panel per space, and the Claude usage parts of the dock.
+import { seamDue } from "./seam.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
@@ -119,7 +120,7 @@ export function syncPaneTint(view) {
   const joined = findNode(tree, "joined"); // its card is the block itself (seam.js)
   if (!pane || (pane.background === want && (!joined || joined.background === want) && (!body || body.background === want))) return;
   // A panel change syncPanels just queued isn't in layout() yet: sending this tree now would undo it. Wait it out.
-  if (view.panelPending) return;
+  if (view.panelPending || seamDue()) return; // the same for the terminals block (seam.js)
   // Compared with the live tree each render (the file can change under it); one write per colour every 2 s at most.
   const now = Date.now();
   if (view.paneTint?.want === want && now - view.paneTint.at < 2000) return;
