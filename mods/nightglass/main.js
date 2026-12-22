@@ -16,7 +16,7 @@ import { props, exec, hc, run, shared, setShared, settings, panes, spaces, termi
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
-import { renderBoard, boardShown, boardEnabled, showTerminals } from "./board.js";
+import { renderBoard, boardShown, boardEnabled, showTerminals, boardScrolls } from "./board.js";
 import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
@@ -105,6 +105,7 @@ export default class Nightglass extends View {
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
     // re-renders every 30 s for the timers.
     if (role === "board") {
+      this.boardScrolls = boardScrolls();
       this.emuMatrix = cx.new(EmuMatrix); // the Emulators panel, shown while an agent's emulator runs (emuboard.js)
       // The block stays alive in the stack when the "board" option is off: no reads then.
       if (boardEnabled()) pollQuestions(cx, snapshot().rows);
