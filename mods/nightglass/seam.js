@@ -3,26 +3,27 @@
 // them all. Herdr frames every pane of a block alike, so the look goes by tab: the sidebar picks the block (syncSeam).
 import { run, layout, panes, focused } from "herdr";
 import { findNode } from "./lib.js";
-import { seamless } from "./leases.js";
+import { seamless, blockFor } from "./leases.js";
 
 const stack = () => findNode(layout(), "main-stack");
-// The terminals block the shown tab wants. A layout without "joined" (an older copy) keeps "main".
-// A tab with one pane looks the same in either block: it takes "joined" too, so going between it and a tab with an
-// emulator switches nothing (a switch shows the old look for a moment, about 0.1 s).
-export const termChild = () => {
-  if (!findNode(layout(), "joined")) return "main";
-  const all = panes(), tab = focused()?.tab;
-  return seamless(all, tab) || all.filter(p => p.tab === tab).length === 1 ? "joined" : "main";
-};
+const hasJoined = () => !!findNode(layout(), "joined");
+export const termChild = () => blockFor(hasJoined(), panes(), focused()?.tab);
 export const showTerminals = () => run("layout.select", { stack: "main-stack", child: termChild() });
-// Whether pane headers draw the seamless look: at once when the tab wants it, not only after the switch.
-export const isJoined = () => stack()?.active === "joined" || termChild() === "joined";
-// Called from the sidebar's render: the shown tab changed, or a dock came or went. Not over the Board or the empty view.
-export function syncSeam(view) {
+// Whether pane headers draw the seamless look: as soon as the tab wants it, not only after the switch. Not in a tab with
+// one pane, which keeps its header as a card has it.
+export const isJoined = () => hasJoined() && seamless(panes(), focused()?.tab);
+// Whether a switch between the two blocks is due (not over the Board or the empty view): the block, else null.
+export function seamDue() {
   const s = stack(), shown = s?.active ?? "main";
-  if (!s || (shown !== "main" && shown !== "joined")) return;
-  const want = termChild(), now = Date.now();
-  if (want === shown || (view.seam?.want === want && now - view.seam.at < 1000)) return;
+  if (!s || (shown !== "main" && shown !== "joined")) return null;
+  const want = termChild();
+  return want === shown ? null : want;
+}
+// Called from the render of the sidebar and of the title row (either can be hidden) and once a second from both: the
+// shown tab changed, a dock came or went, or a layout.set (syncPaneTint) wrote back an older pick.
+export function syncSeam(view) {
+  const want = seamDue(), now = Date.now();
+  if (!want || (view.seam?.want === want && now - view.seam.at < 900)) return;
   view.seam = { want, at: now };
   run("layout.select", { stack: "main-stack", child: want });
 }

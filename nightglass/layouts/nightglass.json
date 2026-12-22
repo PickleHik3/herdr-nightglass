@@ -175,15 +175,9 @@
                       "background": "surface",
                       "border": {
                         "width": 1,
-                        "color": "border"
+                        "color": "muted"
                       },
                       "shadow": "sm",
-                      "focus": {
-                        "border": {
-                          "width": 1,
-                          "color": "muted"
-                        }
-                      },
                       "content": {
                         "tab": "active",
                         "pane": {

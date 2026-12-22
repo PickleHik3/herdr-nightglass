@@ -147,3 +147,8 @@ export const paired = (mine, i) => {
   const a = mine[i - 1], tag = dockTag(mine[i]);
   return mine[i]?.mod === DOCK_MOD && !!a?.terminal && (!tag || tag === bareId(a.terminal));
 };
+// The terminals block a tab wants (mods/nightglass/seam.js): "joined" for a tab that shows as one card. A tab with one
+// pane looks the same in either block: it takes "joined" too, so going between it and a tab with an emulator switches
+// nothing (a switch shows the old look for a moment, about 0.1 s). A layout without "joined" (an older copy) keeps "main".
+export const blockFor = (hasJoined, all, tab) =>
+  hasJoined && (seamless(all, tab) || (all ?? []).filter(p => p.tab === tab).length === 1) ? "joined" : "main";

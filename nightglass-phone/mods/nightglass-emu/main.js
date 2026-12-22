@@ -37,7 +37,7 @@ const nodeOf = (id) => {
 const mainShown = () => nodeOf("main-stack")?.active;
 const boardOn = () => mainShown() === "board";
 // The seamless look (mods/nightglass/seam.js): one card round the agent's pane and this dock, so no fill of our own.
-const seamlessOn = (tab) => mainShown() === "joined" || (nodeOf("joined") && seamless(call("panes"), tab));
+const seamlessOn = (tab) => !!nodeOf("joined") && seamless(call("panes"), tab);
 const alpha = (hex, a) => /^#[0-9a-f]{6}/i.test(hex ?? "") ? hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0") : hex;
 
 // Colours from the theme, so the dock follows every palette (dark and light).

@@ -8,6 +8,7 @@ import { run, shared, setShared, layout } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
+import { showTerminals } from "./seam.js";
 import { emuPlan, pinFirst, pinHeight, ROW, COLS } from "./emuroute.js";
 import { setPlan, bandRow, gutter, pinColor } from "./emuboard.js";
 
@@ -17,7 +18,7 @@ export const hasBoard = () => !!findNode(layout(), "board");
 // The layout option "board" (Settings > Look) turns the Board button off; an app without options leaves it on.
 export const boardEnabled = () => hasBoard() && layoutOption("board") !== false;
 export const showBoard = () => run("layout.select", { stack: "main-stack", child: "board" });
-export { showTerminals } from "./seam.js";
+export { showTerminals };
 
 // ---- finished agents the person dismissed (as the phone's inbox does): { address: time dismissed } ----
 // A finished agent stays dismissed while it hasn't finished again since (now - r.ms is its finish time).
