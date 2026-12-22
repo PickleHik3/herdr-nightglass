@@ -4,6 +4,8 @@
 import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
+let seed = 7;
+const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
 const eq = (name, got, want) => {
   const g = JSON.stringify(got), w = JSON.stringify(want);
   if (g === w) console.log("ok  ", name);
@@ -53,8 +55,6 @@ const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line wid
   const [a0, a1, a2, a3] = box(a), [b0, b1, b2, b3] = box(b);
   return a0 <= b2 && b0 <= a2 && a1 <= b3 && b1 <= a3;
 };
-let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
 let boards = 0, crossed = 0, example = null;
 for (let i = 0; i < 4000; i++) {
   const c = [[], [], [], []];
@@ -85,9 +85,30 @@ eq("lanes: pinned outside with the overflow under them, the others inside; none 
   [laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")]), laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")], 0), laneRows(["a", "b", "c"].map(row), [])].map(l => l.map(x => x.map(r => r.address).join(""))),
   [["abd", "ce"], ["abde", "c"], ["ac", "b"]]);
 { // five 72 px cards 8 px apart (392 px) in a 160 px list
-  const h = [72, 72, 72, 72, 72], at = (dir, y) => nextCard(h, dir, y, 160, 392);
+  const h = [72, 72, 72, 72, 72], at = (dir, y) => nextCard(h, dir, y, 160);
   eq("wheel over the pinned cards: the next card below, the last one above, none past the ends",
     [at(1, 0), at(1, 80), at(1, 232), at(-1, 0), at(-1, 80), at(-1, 232)], [2, 3, -1, -1, 0, 2]);
+}
+{ // turning the wheel on always reaches the end and the start, whatever the cards' heights, in a list with room for each
+  let stuck = 0;
+  for (let i = 0; i < 2000; i++) {
+    const h = Array.from({ length: 2 + rnd(8) }, () => [71, 92, 136][rnd(3)]), view = Math.max(...h) + rnd(200);
+    const total = h.reduce((a, x) => a + x + CARD_GAP, -CARD_GAP), end = Math.max(0, total - view), top = (n) => h.slice(0, n).reduce((a, x) => a + x + CARD_GAP, 0);
+    let off = 0;
+    for (const dir of [1, -1]) {
+      for (let t = 0; t < 20; t++) { // as scroll_to_item does: the least move that shows the card
+        const n = nextCard(h, dir, off, view);
+        if (n < 0) break;
+        if (top(n) < off) off = top(n); else if (top(n) + h[n] > off + view) off = top(n) + h[n] - view;
+      }
+      if (Math.abs(off - (dir > 0 ? end : 0)) > 4) stuck++;
+    }
+  }
+  eq("wheel over the pinned cards: never stuck before an end, on 2000 random lists", stuck, 0);
+}
+{ // the wide board, short: four pinned cards would hide the others
+  const devs = ["emu", "emu2", "office", "omen"].map((slot, i) => ({ slot, address: `s/w${i}` })), k = cols([], [..."012345"].map(x => "s/w" + x));
+  eq("wide: pinned cards leave the others room; without others, or a height, all stay", [emuPlan(devs, k, 520).pinned[1].length, emuPlan(devs, cols([], [..."0123"].map(x => "s/w" + x)), 520).pinned[1].length, emuPlan(devs, k).pinned[1].length], [3, 4, 4]);
 }
 { // the user's screen: nothing waiting or done, nine working (four with an emulator), two idle
   const devs = ["emu", "emu2", "office", "omen"].map((slot, i) => ({ slot, address: `s/w${i}` }));
