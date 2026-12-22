@@ -5,13 +5,14 @@
 //     Streams run the dock's stream.sh into this mod's own hidden .frames folder (a mod can't import another's files,
 //     but it can run them): with nightglass-emu not installed the phones say so.
 //   bandRow, gutter: the line pieces in the band above the columns and in the gutters between them.
+//   sideLines, bandUnder: the same for the narrow board, down its two sides and in the band over the panel.
 import { View, div, image } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
 import { slotFor, q, adbLine } from "./leases.js";
 import { showTerminals } from "./seam.js";
-import { GUT, BAND, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, slotHue, phoneSize } from "./emuroute.js";
+import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
@@ -26,7 +27,7 @@ export const stopBoardStreams = () => Promise.all([...live].flatMap(v => [...v.d
 const fn = (name) => typeof H[name] === "function" ? H[name] : null;
 const call = (name, ...a) => { const f = fn(name); try { return f ? f(...a) : undefined; } catch { return undefined; } };
 const boardOn = () => findNode(call("layout"), "main-stack")?.active === "board";
-const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
+export const zoom = () => { const z = Number(call("settings")?.zoom); return z > 0 ? z : 1; };
 export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
 
 // The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
@@ -277,7 +278,7 @@ export function bandRow(plan) {
   }
   pcells.push(cell(div().w(PANEL_PAD).flex_none(), []));
   kids.push(div().w("30%").flex_none().h_full().flex().flex_row().children(pcells));
-  return div().w_full().h(BAND).flex_none().flex().flex_row().children(kids);
+  return div().w_full().h(plan.band).flex_none().flex().flex_row().children(kids);
 }
 
 // The gutter right of column `c`: each of its links leaves its card's right edge (a station there), turns up at
@@ -291,6 +292,63 @@ export function gutter(plan, c) {
       div().absolute().left(-PAD_IN - 8).top(l.y - 8).size(16).rounded(8).border(T).border_color(col).bg(C.glass),
     ];
   }));
+}
+
+// ---- the narrow board's pieces (emuroute.js matrixPlan) ----
+// One side's lines beside row `row` (0, 1) or in the gap between the rows (null), laid over the board's edge. The upper
+// row's lines pass the gap and the lower row on their way down.
+export function sideLines(plan, side, row) {
+  const near = (el, px) => side ? el.right(px) : el.left(px), far = (el, px) => side ? el.left(px) : el.right(px);
+  const kids = [];
+  for (const l of plan.links.filter(l => l.side === side)) {
+    const col = slotColor(l.slot);
+    if (l.row === row) {
+      const bend = far(near(div().absolute().top(l.y - T / 2).bottom(0), l.out - T / 2), -PAD_IN).border_t(T).border_color(col);
+      kids.push(side ? bend.border_r(T).rounded_tr(R) : bend.border_l(T).rounded_tl(R));
+      kids.push(far(div().absolute().top(l.y - 8).size(16), -PAD_IN - 8).rounded(8).border(T).border_color(col).bg(C.glass));
+    } else if (l.row === 0) kids.push(near(div().absolute().top(0).bottom(0).w(T), l.out - T / 2).bg(col));
+  }
+  return near(div().absolute().top(0).bottom(0).w(plan.gut), 0).children(kids);
+}
+
+// The band between the columns and the panel: each line turns in from its side, runs along its lane and turns down at
+// its phone's centre column. The phones' cells are the panel's own.
+export function bandUnder(plan) {
+  const { links, tiles, gut } = plan;
+  const reach = gut + 8; // where the turn at the side ends and the run over the phones' cells starts
+  const col = (l) => slotColor(l.slot);
+  const at = (l) => l.lane - Math.ceil(T / 2); // whole px: the turns and the runs are drawn apart and must meet
+  const across = (l) => div().absolute().left(0).right(0).top(at(l)).h(T).bg(col(l));
+  const cells = [div().w(PANEL_PAD).flex_none()];
+  tiles.forEach((_d, t) => {
+    const over = links.filter(l => l.side ? l.tile < t : l.tile > t), mine = links.filter(l => l.tile === t);
+    // The outermost phones' cells hold the end of the side's turn: their runs start after it.
+    const half = (side) => div().flex_1().relative().h_full().children([...over, ...mine.filter(l => l.side === side)].map(l => {
+      const edge = l.side === side && t === (side ? tiles.length - 1 : 0) ? reach - PANEL_PAD : 0;
+      return div().absolute().left(side ? 0 : edge).right(side ? edge : 0).top(at(l)).h(T).bg(col(l));
+    }));
+    if (t) cells.push(div().w(TILE_GAP).flex_none().relative().h_full()
+      .children(links.filter(l => l.side ? l.tile < t : l.tile >= t).map(l => across(l))));
+    cells.push(div().flex_1().min_w(0).h_full().flex().flex_row()
+      .child(half(0))
+      .child(div().w(MID).flex_none().relative().h_full().children([...over.map(l => across(l)), ...mine.map(l => {
+        const down = div().absolute().top(at(l)).bottom(0).border_t(T).border_color(col(l));
+        return l.side ? down.left((MID - T) / 2).right(-R).border_l(T).rounded_tl(R) : down.left(-R).right((MID - T) / 2).border_r(T).rounded_tr(R);
+      })]))
+      .child(half(1)));
+  });
+  cells.push(div().w(PANEL_PAD).flex_none());
+  return div().w_full().h(plan.band).flex_none().relative()
+    .child(div().absolute().top(0).left(0).size_full().flex().flex_row().children(cells))
+    .children(links.flatMap(l => {
+      // The bend alone, then a run placed like the others: at a fractional scale a bend's lower edge can round a pixel off.
+      // Pieces overlap by 1 px, so rounding leaves no gap either.
+      const near = (el, px) => l.side ? el.right(px) : el.left(px), x = l.out - T / 2;
+      const bend = near(div().absolute().top(0).h(at(l) + T).w(3 * R), 0).border_b(T).border_color(col(l)); // cut to R: a narrower one would lose its radius
+      return [near(div().absolute().top(0).h(at(l) + T).w(R).overflow_hidden(), x)
+        .child(l.side ? bend.border_r(T).rounded_br(R) : bend.border_l(T).rounded_bl(R)),
+        near(div().absolute().top(at(l)).h(T).w(reach - x - R + 2), x + R - 1).bg(col(l))];
+    }));
 }
 
 // The card outline for a pinned agent: its first emulator's colour.

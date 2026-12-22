@@ -1,7 +1,7 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
-//  - no two lines touch, on many random boards (1-3 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, BAND, LANE0, LANE, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
+//  - no two lines touch, on many random boards (1-5 emulators, any columns, two emulators on one agent)
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -60,18 +60,63 @@ for (let i = 0; i < 4000; i++) {
   const c = [[], [], [], []];
   const agents = 1 + rnd(10);
   for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
-  const nd = 1 + rnd(3), devs = [];
-  for (let d = 0; d < nd; d++) devs.push({ slot: ["emu", "emu2", "office"][d], address: `s/t${rnd(agents)}` });
+  const nd = 1 + rnd(5), devs = [];
+  for (let d = 0; d < nd; d++) devs.push({ slot: ["emu", "emu2", "office", "omen", "omen2"][d], address: `s/t${rnd(agents)}` });
   const p = emuPlan(devs, cols(...c));
   const colW = 300 + rnd(200), tileW = 150 + rnd(100); // one board: one width for every line
-  const segs = p.links.map(l => linkSegments(l, colW, tileW));
+  const segs = p.links.map(l => linkSegments(l, colW, tileW, p.band));
   boards++;
   for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
     if (segs[x].some(s => segs[y].some(t => touch(s, t)))) { crossed++; example ??= { c, devs, links: p.links }; }
-  if (p.links.some(l => l.lane > BAND - 6)) { crossed++; example ??= { lanes: p.links.map(l => l.lane) }; }
+  if (p.links.some(l => l.lane > p.band - 6)) { crossed++; example ??= { lanes: p.links.map(l => l.lane) }; }
 }
 eq(`no two lines touch on ${boards} random boards`, crossed, 0);
 if (example) console.log("  first:", JSON.stringify(example));
+
+// ---- the narrow board: two by two, the panel underneath ----
+eq("narrow: half a screen is, a whole one is not, an unmeasured one is not", [isNarrow(965), isNarrow(1600), isNarrow(undefined)], [true, false, false]);
+eq("rows: halves when both fit or neither does; else the fuller one gets what the other leaves",
+  [splitRows(800, [200, 300], [125, 125]), splitRows(800, [900, 900], [125, 125]), splitRows(800, [900, 200], [125, 125]), splitRows(800, [150, 900], [125, 125]), splitRows(800, [900, 200], [125, 300])],
+  [400, 400, 600, 150, 500]);
+{ // the user's half screen: five emulators, all in Working, on a 965 x 1230 board
+  const devs = ["emu", "emu2", "office", "omen", "omen2"].map((slot, i) => ({ slot, address: `s/w${i}` }));
+  const p = matrixPlan(devs, cols([], ["w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"].map(a => "s/" + a), ["s/d"], ["s/i"]), 965, 1190);
+  eq("half screen: all five cards pinned, each with a line", [p.pinned[1].length, p.links.length], [5, 5]);
+  eq("Working's upper card: outermost, lowest lane, rightmost phone", [p.links[0].tile, p.links[0].lane, p.links[0].out < p.links[4].out], [4, LANE0 + 4 * LANE, true]);
+  eq("Done and Idle keep room for a card", 1190 - p.band - p.panelH - CELL_GAP - p.top >= 125, true);
+}
+{ // a quarter-screen window: the panel would leave no room for a card
+  const devs = [{ slot: "emu", address: "s/a" }], k = cols([], ["s/a", "s/b"]);
+  const s = matrixPlan(devs, k, 660, 430), t = matrixPlan(devs, k, 660, 600);
+  eq("too short: no panel, the columns get it all; tall enough: panel and line", [s.tiles.length, s.panelH, s.gut, s.top >= 125, t.tiles.length, t.links.length], [0, 0, 0, true, 1, 1]);
+}
+eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"]), 900, 808)), [0, 0, 0, 400, 0]);
+{
+  let bad = 0, first = null, dropped = 0, short = 0;
+  const cellFits = (p, h) => p.links.length === 0 && p.top >= 125 && h - CELL_GAP - p.top >= 125;
+  const N = 6000;
+  for (let i = 0; i < N; i++) {
+    const c = [[], [], [], []], agents = 1 + rnd(12);
+    for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
+    const devs = ["emu", "emu2", "office", "omen", "omen2"].slice(0, 1 + rnd(5)).map(slot => ({ slot, address: `s/t${rnd(agents)}` }));
+    const w = 600 + rnd(600), h = 500 + rnd(900), k = cols(...c), p = matrixPlan(devs, k, w, h);
+    if (!p.tiles.length) { short++; if (cellFits(p, h)) continue; bad++; first ??= { why: "no room", w, h }; continue; }
+    const segs = p.links.map(l => matrixSegments(p, l, w, h));
+    let why = null;
+    for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
+      if (segs[x].some(s => segs[y].some(t => touch(s, t)))) why = "touch";
+    if (p.links.some(l => l.lane > p.band - 6)) why = "lane outside the band";
+    const cellH = [p.top, h - p.band - p.panelH - CELL_GAP - p.top];
+    if (Math.min(...cellH) < 125) why = "no room for a card";
+    if (p.links.some(l => l.y + 8 > cellH[l.row])) why = "a line from a card that does not fit";
+    if (p.tiles.some(t => !t) || new Set(p.tiles).size !== devs.length) why = "a phone missing";
+    if (p.links.length < devs.length) dropped++;
+    if (why) { bad++; first ??= { why, w, h, c, devs, top: p.top, panelH: p.panelH }; }
+  }
+  eq(`narrow: lines apart, inside, from cards that fit, every phone there, on ${N} random boards`, bad, 0);
+  if (first) console.log("  first:", JSON.stringify(first));
+  console.log(`      (${dropped} of them too short for every line, ${short} for the panel)`);
+}
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
 console.log("\nall passed");
