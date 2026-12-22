@@ -1,7 +1,7 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - no two lines touch, on many random boards (1-5 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP } from "../mods/nightglass/emuroute.js";
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -75,9 +75,21 @@ if (example) console.log("  first:", JSON.stringify(example));
 
 // ---- the narrow board: two by two, the panel underneath ----
 eq("narrow: half a screen is, a whole one is not, an unmeasured one is not", [isNarrow(965), isNarrow(1600), isNarrow(undefined)], [true, false, false]);
-eq("rows: halves when both fit or neither does; else the fuller one gets what the other leaves",
-  [splitRows(800, [200, 300], [125, 125]), splitRows(800, [900, 900], [125, 125]), splitRows(800, [900, 200], [125, 125]), splitRows(800, [150, 900], [125, 125]), splitRows(800, [900, 200], [125, 300])],
-  [400, 400, 600, 150, 500]);
+eq("rows: halves when both fit; else needs you and working first, done and idle keep their least",
+  [splitRows(800, [200, 300], [125, 125]), splitRows(800, [500, 200], [125, 125]), splitRows(800, [150, 600], [125, 125]), splitRows(800, [900, 900], [125, 125]), splitRows(800, [300, 900], [125, 125])],
+  [400, 500, 200, 675, 300]);
+eq("columns: halves; an empty one slim; a far emptier one a third when the other then holds two side by side",
+  [splitCells(908, [3, 4]), splitCells(908, [0, 9]), splitCells(908, [2, 0]), splitCells(908, [0, 0]), splitCells(908, [1, 9]), splitCells(608, [1, 9])],
+  [{ left: 450, lanes: [1, 1] }, { left: 150, lanes: [1, 2] }, { left: 750, lanes: [2, 1] }, { left: 450, lanes: [1, 1] }, { left: 300, lanes: [1, 2] }, { left: 300, lanes: [1, 1] }]);
+eq("lanes: pinned outside with the overflow under them, the others inside; none pinned: by turns",
+  [laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")]), laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")], 0), laneRows(["a", "b", "c"].map(row), [])].map(l => l.map(x => x.map(r => r.address).join(""))),
+  [["abd", "ce"], ["abde", "c"], ["ac", "b"]]);
+{ // the user's screen: nothing waiting or done, nine working (four with an emulator), two idle
+  const devs = ["emu", "emu2", "office", "omen"].map((slot, i) => ({ slot, address: `s/w${i}` }));
+  const p = matrixPlan(devs, cols([], [..."012345678"].map(x => "s/w" + x), [], ["s/i", "s/j"]), 965, 1235);
+  const lower = 1235 - p.band - p.panelH - CELL_GAP - p.top;
+  eq("many working: every card shows at once, two side by side, all four lines", [p.links.length, p.cells[1].lanes, p.cells[3].lanes, p.top >= CARD_TOP + 9 + 5 * 73 + 4 * CARD_GAP, lower >= 125], [4, 2, 2, true, true]);
+}
 { // the user's half screen: five emulators, all in Working, on a 965 x 1230 board
   const devs = ["emu", "emu2", "office", "omen", "omen2"].map((slot, i) => ({ slot, address: `s/w${i}` }));
   const p = matrixPlan(devs, cols([], ["w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"].map(a => "s/" + a), ["s/d"], ["s/i"]), 965, 1190);
@@ -92,8 +104,8 @@ eq("rows: halves when both fit or neither does; else the fuller one gets what th
 }
 eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"]), 900, 808)), [0, 0, 0, 400, 0]);
 {
-  let bad = 0, first = null, dropped = 0, short = 0;
-  const cellFits = (p, h) => p.links.length === 0 && p.top >= 125 && h - CELL_GAP - p.top >= 125;
+  let bad = 0, first = null, dropped = 0, short = 0, beside = 0;
+  const cellFits = (p, h) => p.links.length === 0 && p.top >= 104 && h - CELL_GAP - p.top >= 104;
   const N = 6000;
   for (let i = 0; i < N; i++) {
     const c = [[], [], [], []], agents = 1 + rnd(12);
@@ -106,8 +118,14 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
     for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
       if (segs[x].some(s => segs[y].some(t => touch(s, t)))) why = "touch";
     if (p.links.some(l => l.lane > p.band - 6)) why = "lane outside the band";
+    COLS.forEach((name, x) => { // an unpinned card can always be reached: a card's room beside or under the pinned ones
+      const pins = p.pinned[x].length, ch = x < 2 ? p.top : h - p.band - p.panelH - CELL_GAP - p.top;
+      if (p.cells[x].lanes === 1 && pins && pins < k[name].length && CARD_TOP + 9 + (pins + 1) * 73 + pins * CARD_GAP > ch) why = "no room to scroll";
+      if (p.cells[x].lanes === 2 && pins) beside++;
+      if (p.cells[x].lanes === 2 && pins && CARD_TOP + 9 + (pins + p.cells[x].under) * 73 > ch) why = "a card under the pinned ones cut off";
+    });
     const cellH = [p.top, h - p.band - p.panelH - CELL_GAP - p.top];
-    if (Math.min(...cellH) < 125) why = "no room for a card";
+    if (cellH.some((x, r) => x < (k[COLS[2 * r]].length + k[COLS[2 * r + 1]].length ? 125 : 104))) why = "no room for a card";
     if (p.links.some(l => l.y + 8 > cellH[l.row])) why = "a line from a card that does not fit";
     if (p.tiles.some(t => !t) || new Set(p.tiles).size !== devs.length) why = "a phone missing";
     if (p.links.length < devs.length) dropped++;
@@ -115,7 +133,7 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
   }
   eq(`narrow: lines apart, inside, from cards that fit, every phone there, on ${N} random boards`, bad, 0);
   if (first) console.log("  first:", JSON.stringify(first));
-  console.log(`      (${dropped} of them too short for every line, ${short} for the panel)`);
+  console.log(`      (${dropped} of them too short for every line, ${short} for the panel; ${beside} cells with pinned cards beside the others)`);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }

@@ -10,7 +10,7 @@ import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColo
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { showTerminals } from "./seam.js";
-import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, ROW, COLS, CELL_GAP } from "./emuroute.js";
+import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, ROW, COLS, CELL_GAP } from "./emuroute.js";
 import { setPlan, bandRow, gutter, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
 
 // ---- shown or not: the main stack's active child ----
@@ -106,10 +106,23 @@ function card(r, k, pin = null, compact = false) {
 // scrolling list, so they never move.
 function column(k, all, plan = null) {
   const tint = COL[k].color();
-  const { pins, rest: rows } = pinFirst(all, plan?.pinned[COLS.indexOf(k)]);
-  const compact = !!plan?.matrix;
+  const c = COLS.indexOf(k), compact = !!plan?.matrix, cell = plan?.cells?.[c];
+  const { pins, rest: rows } = pinFirst(all, plan?.pinned[c]);
   const pinOf = (r) => ({ h: pinHeight(r, k, compact), color: pinColor(plan, r.address) ?? C.rim });
-  return v_flex().id(`tn-bcol-${k}`).flex_1().min_w(0).h_full().gap(8).p(8).rounded(16).bg(C.glass).border(1).border_color(C.rim).shadow_sm()
+  const list = (kids) => v_flex().id(`tn-bcl-${k}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scroll().children(kids);
+  const plain = (r) => card(r, k, null, compact), pinned = pins.map(r => card(r, k, pinOf(r), compact));
+  const lane = () => v_flex().flex_1().min_w(0).gap(8);
+  // Two cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
+  // leave, and the others scroll beside them.
+  const twoLanes = () => {
+    const [inner, outer] = laneRows(all, pins, cell.under);
+    const row = div().flex().flex_row().w_full().gap(8);
+    if (!pins.length) return [list([row.children([inner, outer].map(rows => lane().children(rows.map(plain))))])];
+    const sides = [lane().h_full().child(list(inner.map(plain))), lane().h_full().children([...pinned, ...outer.slice(pins.length).map(plain)])];
+    return [row.flex_1().min_h(0).children(c % 2 ? sides : sides.reverse())];
+  };
+  const col = v_flex().id(`tn-bcol-${k}`).min_w(0).h_full();
+  return (cell?.w ? col.w(cell.w).flex_none() : col.flex_1()).gap(8).p(8).rounded(16).bg(C.glass).border(1).border_color(C.rim).shadow_sm()
     .child(h_flex().w_full().h(26).flex_none().px(4).gap(8).items_center()
       .child(k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(tint) : k === "done" ? ico("check", 11, tint) : mark(k))
       .child(div().font_family(MONO).text_size(11).font_semibold().text_color(C.fg).child(COL[k].label.toUpperCase()))
@@ -117,11 +130,9 @@ function column(k, all, plan = null) {
         .text_color(all.length && k === "waiting" ? C.ink : C.muted).child(String(all.length)))
       .child(div().flex_1())
       .when(k === "done" && all.length > 1, el => el.child(button("tn-bd-all", "Dismiss all", false, tint, () => dismiss(all)))))
-    .children(pins.map(r => card(r, k, pinOf(r), compact)))
-    .child(v_flex().id(`tn-bcl-${k}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scroll()
-      .children(rows.map(r => card(r, k, null, compact)))
+    .children(cell?.lanes === 2 ? twoLanes() : [...pinned, list(rows.map(plain))
       .when(!all.length, el => el.child(div().w_full().py(18).text_center().text_size(12).text_color(C.dim)
-        .child(k === "waiting" ? "Nothing needs you" : "None"))));
+        .child(k === "waiting" ? "Nothing needs you" : "None")))]);
 }
 
 // Machine chips: All, then each machine with its agent count and a red dot while one there waits. A click filters.
