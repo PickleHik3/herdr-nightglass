@@ -137,18 +137,20 @@ export function joinedTo(panes, p, terminal) {
   const a = mine[mine.findIndex(x => x.pane === p.pane) - 1];
   return a?.terminal && bareId(a.terminal) === bareId(terminal) && !a.zoomed ? a : null;
 }
-// Whether a tab shows as one card (mods/nightglass/seam.js): a dock in it sits right beside its agent, nothing is zoomed.
+// Whether a tab shows as one card (mods/nightglass/seam.js): it holds an agent and the dock right beside it, nothing
+// else, and neither is zoomed. With other panes in the tab every pane is a card of its own: Herdr has one gap for the
+// whole tab and draws no line between panes, so without the gap nobody can see where one terminal ends.
 export function seamless(all, tab) {
   const mine = (all ?? []).filter(p => p.tab === tab);
-  return !!tab && !mine.some(p => p.zoomed) && mine.some((p, i) => p.mod === DOCK_MOD && paired(mine, i));
+  return !!tab && !mine.some(p => p.zoomed) && mine.length === 2 && paired(mine, 1);
 }
 // Whether the dock at place i of a tab's panes (layout order) is right after the agent it belongs to.
-export const paired = (mine, i) => {
+const paired = (mine, i) => {
   const a = mine[i - 1], tag = dockTag(mine[i]);
   return mine[i]?.mod === DOCK_MOD && !!a?.terminal && (!tag || tag === bareId(a.terminal));
 };
 // The terminals block a tab wants (mods/nightglass/seam.js): "joined" for a tab that shows as one card. A tab with one
-// pane looks the same in either block: it takes "joined" too, so going between it and a tab with an emulator switches
-// nothing (a switch shows the old look for a moment, about 0.1 s). A layout without "joined" (an older copy) keeps "main".
+// pane looks the same in either block: it takes "joined" too, so going between it and an agent with its emulator
+// switches nothing (a switch shows the old look for a moment, about 0.1 s). A layout without "joined" (an older copy) keeps "main".
 export const blockFor = (hasJoined, all, tab) =>
   hasJoined && (seamless(all, tab) || (all ?? []).filter(p => p.tab === tab).length === 1) ? "joined" : "main";

@@ -876,10 +876,10 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
   eq("joined: right after its agent (named differently per window) only", [jt(J, "omen/a"), jt(J, "omen/b"), jt([d("d1"), t("a")], "a"), jt([t("a"), t("b"), d("d1")], "a")], ["server/p-a", null, null, null]);
   eq("joined: not while one of them is zoomed, nor without a pane", [jt([t("a"), d("d1", null, { zoomed: true })], "a"), jt([{ ...t("a"), zoomed: true }, d("d1")], "a"), joinedTo(J, null, "a")], [null, null, null]);
   const sm = (...ps) => seamless(ps, ps[0]?.tab);
-  eq("seamless: any tab where a dock is right beside its agent, whatever else is in it",
-    [sm(t("a"), d("d1")), sm(t("a"), d("d1"), t("b"), d("d2")), sm(t("b"), t("c"), t("a"), d("d1", "Emulators · a"), t("e"))], [true, true, true]);
-  eq("block: an emulator tab and a one-pane tab joined; a plain split, no tab, or a layout without the block: main",
-    [blockFor(true, [t("a"), d("d1")], t("a").tab), blockFor(true, [t("a")], t("a").tab), blockFor(true, [t("a"), t("b")], t("a").tab), blockFor(true, undefined, undefined), blockFor(false, [t("a")], t("a").tab)], ["joined", "joined", "main", "main", "main"]);
+  eq("seamless: an agent and its dock alone in the tab; cards as soon as there is any other pane",
+    [sm(t("a"), d("d1")), sm(t("a"), d("d1", "Emulators · a")), sm(t("a"), d("d1"), t("b")), sm(t("a"), d("d1"), t("b"), d("d2")), sm(t("b"), t("c"), t("a"), d("d1", "Emulators · a"), t("e"))], [true, true, false, false, false]);
+  eq("block: an agent with its dock and a one-pane tab joined; those two beside another pane, a plain split, no tab, or a layout without the block: main",
+    [blockFor(true, [t("a"), d("d1")], t("a").tab), blockFor(true, [t("a")], t("a").tab), blockFor(true, [t("a"), d("d1"), t("b")], t("a").tab), blockFor(true, [t("a"), t("b")], t("a").tab), blockFor(true, undefined, undefined), blockFor(false, [t("a")], t("a").tab)], ["joined", "joined", "main", "main", "main", "main"]);
   eq("seamless: not with a stray dock, no dock, a zoomed pane, no tab",
     [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }
