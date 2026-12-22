@@ -17,7 +17,7 @@ export const hasBoard = () => !!findNode(layout(), "board");
 // The layout option "board" (Settings > Look) turns the Board button off; an app without options leaves it on.
 export const boardEnabled = () => hasBoard() && layoutOption("board") !== false;
 export const showBoard = () => run("layout.select", { stack: "main-stack", child: "board" });
-export const showTerminals = () => run("layout.select", { stack: "main-stack", child: "main" });
+export { showTerminals } from "./seam.js";
 
 // ---- finished agents the person dismissed (as the phone's inbox does): { address: time dismissed } ----
 // A finished agent stays dismissed while it hasn't finished again since (now - r.ms is its finish time).

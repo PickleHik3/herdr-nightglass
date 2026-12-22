@@ -9,6 +9,7 @@ import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine
 import { usageParts, syncPanels, syncPaneTint, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
 import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
+import { syncSeam } from "./seam.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 
 const MOD = "nightglass";
@@ -17,7 +18,7 @@ const MOD = "nightglass";
 // The terminals back on screen: from the board or the empty view (a machine with no spaces).
 function showMain() {
   if (shared(EMPTY_KEY) != null) setShared(EMPTY_KEY, null);
-  run("layout.select", { stack: "main-stack", child: "main" });
+  showTerminals();
 }
 export function focusRow(r) {
   if (boardShown()) showTerminals(); // picking a terminal leaves the board for it
@@ -659,6 +660,7 @@ function rail(base, view, snap) {
 export function renderSidebar(view) {
   const snap = snapshot();
   syncPanels(view); // the Files / Changes panel per space: one per window, kept here (the dock holds its buttons)
+  syncSeam(view); // the seamless look for a tab with an emulator dock (seam.js)
   syncPaneTint(view); // opt-in: the terminal cards in the active machine's colour
   setAgentOrder(snap.rows.filter(r => r.agent).map(r => r.address));
   const w = view.width ?? nodePx("sidebar") ?? 264;

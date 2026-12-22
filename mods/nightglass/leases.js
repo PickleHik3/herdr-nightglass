@@ -137,3 +137,13 @@ export function joinedTo(panes, p, terminal) {
   const a = mine[mine.findIndex(x => x.pane === p.pane) - 1];
   return a?.terminal && bareId(a.terminal) === bareId(terminal) && !a.zoomed ? a : null;
 }
+// Whether a tab shows as one card (mods/nightglass/seam.js): a dock in it sits right beside its agent, nothing is zoomed.
+export function seamless(all, tab) {
+  const mine = (all ?? []).filter(p => p.tab === tab);
+  return !!tab && !mine.some(p => p.zoomed) && mine.some((p, i) => p.mod === DOCK_MOD && paired(mine, i));
+}
+// Whether the dock at place i of a tab's panes (layout order) is right after the agent it belongs to.
+export const paired = (mine, i) => {
+  const a = mine[i - 1], tag = dockTag(mine[i]);
+  return mine[i]?.mod === DOCK_MOD && !!a?.terminal && (!tag || tag === bareId(a.terminal));
+};

@@ -157,7 +157,7 @@ export default class Nightglass extends View {
     const last = this.lastSpaces()[key];
     const target = mine.find(s => s.id === last) ?? mine[0];
     setShared(EMPTY_KEY, null);
-    run("layout.select", { stack: "main-stack", child: "main" });
+    showTerminals();
     if (target.id !== snap.foc?.space) run("space.select", { id: target.id });
   }
   lastSpaces() {
@@ -180,7 +180,7 @@ export default class Nightglass extends View {
       const v = this.lastSpaces();
       if (v[sp.machine] !== id) { v[sp.machine] = id; try { localStorage.setItem("visited", JSON.stringify(v)); } catch { /* storage unavailable */ } }
     }
-    if (this.emptyShown()) { setShared(EMPTY_KEY, null); run("layout.select", { stack: "main-stack", child: "main" }); }
+    if (this.emptyShown()) { setShared(EMPTY_KEY, null); showTerminals(); }
     // Focus moved (a sidebar row, the palette, an attention chip) while the board shows: show that terminal.
     else if (boardShown()) showTerminals();
   }
