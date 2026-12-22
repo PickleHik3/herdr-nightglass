@@ -18,12 +18,12 @@ into `mods/`, `layouts/` or `themes/` yet; the dock's pop-out button and pane-he
 
 Emulator dock rules, for whoever builds it:
 
-- Each agent has its own dock. Alone in a tab with its agent's pane it reads as one: no gap, one card, one header strip. With other panes in the tab, every pane is its own card.
+- Each agent has its own dock. Alone in a tab with its agent's pane it reads as one: no gap, one card, one header strip. With other panes in the tab, every pane is its own card, and an outline in the emulator's Board colour with a short line across the gap ties the two.
 - The dock sits on the right of the agent's own pane and never takes more than 40% of the pane's width.
 - One device: the phone fills the dock's height, up to 320px wide; the dock is the phone plus 96px.
 - Two devices: side by side at one size, each labelled with model, serial, API level and frame rate.
 - Three devices: one in focus, two live thumbnails; clicking a thumbnail swaps it in. A device that is still booting shows its progress in place.
-- Hidden: a 52px rail with one live dot per device. The emulator chip in the pane header opens the dock again.
+- Hidden: the eye in the dock's header folds it to a 52px strip with one live dot per device; the crossed-out eye there opens it again.
 - Watch is the default input mode (clicks don't reach the device); Control passes input through.
 - The footer holds Back, Home, Rotate and Screenshot; the header holds pop-out and hide.
 - In the sidebar, a phone glyph marks the row of any agent with a live emulator.
