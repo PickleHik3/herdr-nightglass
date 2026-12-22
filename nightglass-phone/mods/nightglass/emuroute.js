@@ -170,6 +170,20 @@ export function laneRows(rows, pins, under = Infinity) {
   return [rest.slice(0, n), [...pins, ...rest.slice(n)]];
 }
 
+// The card to reveal for a turn of the wheel over the pinned cards, which do not scroll themselves: the first one cut off
+// below (`dir` > 0) or the last one cut off above, or -1. `heights`: the list's cards, about; they are fitted to `content`.
+export function nextCard(heights, dir, offset, view, content) {
+  const sum = heights.reduce((a, h) => a + h + CARD_GAP, -CARD_GAP), k = sum > 0 && content > 0 ? content / sum : 1;
+  let y = 0, above = -1;
+  for (let i = 0; i < heights.length; i++) {
+    const end = y + heights[i] * k;
+    if (dir > 0 && end > offset + view + 4) return i;
+    if (dir < 0 && y < offset - 4) above = i;
+    y = end + CARD_GAP * k;
+  }
+  return above;
+}
+
 // The narrow board's plan in `w` x `h` px (under the chips). As emuPlan's, but links carry { side: 0 left | 1 right,
 // row, y (in its own cell), out (px from the board's edge), lane, tile }, and with the sizes: `gut` (a side's width),
 // `top` (the upper row's height), `band`, `panelH`, `cells` ([c] -> { w: the left column's width, lanes: 1 | 2, under:
