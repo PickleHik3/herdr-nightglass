@@ -46,7 +46,7 @@ export function renderPane(view) {
   const base = h_flex().id(`tn-pane-${id}`).size_full().pl(14).pr(10).gap(10).items_center().rounded_t(16).overflow_hidden()
     .bg(isJoined() ? CLEAR : C.glassSolid).border_b(1).border_color(C.rim);
   if (!p) return base;
-  const w = view.headW, narrow = w > 0 && w < 90; // a dock folded to its strip: only the tag fits
+  const w = view.headW, narrow = w > 0 && w < 100; // a dock folded to its strip: only the tag fits
   const ring = outline(p, w);
   const root = base.relative().when(!!ring, el => el.child(ring)).on_size_change((s, cx) => { const z = Number(settings()?.zoom) || 1; if (Math.abs(s.width / z - (view.headW ?? 0)) >= 0.5) { view.headW = s.width / z; cx.notify(); } });
   if (!p.terminal) {

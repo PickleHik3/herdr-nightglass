@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { Popup } from "gpui-base";
 import { exec, appHome, shared, setShared, panes, focused, layout } from "herdr";
 import { C, findNode, alpha, windowHidden } from "./lib.js";
-import { DOCK_MOD, DOCK_SIZES_KEY, dockTag, dockOf, joinedTo, bareId } from "./leases.js";
+import { DOCK_MOD, DOCK_SIZES_KEY, dockOf, joinedTo, bareId } from "./leases.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { sortDevs } from "./emuroute.js";
 import { slotColor } from "./emuboard.js";
@@ -22,8 +22,7 @@ const T = 2, R = 16, HEADER = 36, DOT = 8;
 // The agent and dock panes `p` belongs to, when the two are drawn as outlined cards: { agent, dock }, else null.
 export function pairOf(all, p) {
   const dock = p?.mod === DOCK_MOD ? p : p?.terminal ? dockOf(all, p.tab, p.terminal) : null;
-  const tag = dockTag(dock);
-  const agent = dock && (p.terminal ? p : all.find(x => x.tab === p.tab && x.terminal && bareId(x.terminal) === tag));
+  const agent = dock && (p.terminal ? p : all.find(x => x.tab === p.tab && x.terminal && dockOf(all, x.tab, x.terminal)?.pane === dock.pane));
   return agent && joinedTo(all, dock, agent.terminal) ? { agent, dock } : null;
 }
 // The first of the agent's emulators, in the Board's order: its slot, or null.
@@ -60,16 +59,17 @@ while (1) {
   } elsif (time >= $end) { exit 4; }
   select undef, undef, undef, 0.15;
 }`;
-let asking = false, failedAt = -Infinity;
-// Once a second, from one role of the window (main.js), and again as soon as an answer is in. Runs only while an outline can be on screen.
-export function overlayTick(now = Date.now()) {
-  if (asking || now - failedAt < 30000 || windowHidden() || isJoined()) return;
+let failedAt = -Infinity;
+// `view.asking`: on the view, not in this module, which outlives it: a closed view's exec never answers (a layout switch),
+// and the next view must ask for itself. Once a second, from one role of the window (main.js), and again as soon as an answer is in. Runs only while an outline can be on screen.
+export function overlayTick(view, now = Date.now()) {
+  if (view.asking || now - failedAt < 30000 || windowHidden() || isJoined()) return;
   const tab = focused()?.tab, all = panes();
   if (!tab || !all.some(p => p.tab === tab && p.mod === DOCK_MOD && pairOf(all, p))) return;
-  asking = true;
+  view.asking = true;
   const set = (on) => { if ((shared(OPEN_KEY) === true) !== on) setShared(OPEN_KEY, on); };
   exec("perl", ["-e", ASK, `${appHome()}/herdr-app.sock`, shared(OPEN_KEY) === true ? "1" : "0"], { timeout: 30000 })
     .then((r) => { if (r.code !== 0) throw new Error(r.stderr); set(r.stdout.trim() === "1"); })
     .catch(() => { failedAt = Date.now(); set(false); })
-    .finally(() => { asking = false; overlayTick(); }); // at once, so the next menu is not missed for a second
+    .finally(() => { view.asking = false; overlayTick(view); }); // at once, so the next menu is not missed for a second
 }

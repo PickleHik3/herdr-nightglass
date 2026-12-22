@@ -115,7 +115,7 @@ export default class Nightglass extends View {
       cx.timer.every(1000, (cx) => {
         if (role === "sidebar" || role === "titlebar") syncSeam(this);
         // One of the two asks whether a menu is open (outline.js): the title row only while the sidebar is hidden.
-        if (role === "sidebar" || (role === "titlebar" && findNode(layout(), "sidebar")?.hidden)) overlayTick();
+        if (role === "sidebar" || (role === "titlebar" && findNode(layout(), "sidebar")?.hidden)) overlayTick(this);
         const on = pulsing(), b = boardShown(); // the sidebar also follows the board opening or closing
         if (role === "sidebar") {
           // The layout option "board" went off while the board shows: back to the terminals.

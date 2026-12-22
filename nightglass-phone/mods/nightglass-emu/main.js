@@ -10,7 +10,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, seamless, DOCK_SIZES_KEY, bareId } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -100,9 +100,10 @@ export default class EmuDock extends View {
     }
     if (onPhone() || !this.size || !this.tabShown()) return;
     const was = this.hidden;
-    if (this.sizer.dirtyAt && now - this.sizer.dirtyAt > SETTLE_MS) this.hidden = foldedAt(this.size.w, was);
+    if (this.sizer.dirtyAt && !this.sizer.asked && now - this.sizer.dirtyAt > SETTLE_MS) this.hidden = foldedAt(this.size.w, was);
     if (this.hidden !== was) this.save("hidden", this.hidden);
     if (sizerSettle(this.sizer, this.size.w, now, this.hidden !== was ? this.sig() : null)) { if (this.sizer.total != null) this.save("total", this.sizer.total); cx.notify(); }
+    this.shareHeight(this.size.h); // again, for a size that came before the tab showed
     this.fit(cx);
   }
 
@@ -380,7 +381,10 @@ export default class EmuDock extends View {
   shareHeight(h) {
     if (!this.terminal || !this.tabShown()) return;
     const id = bareId(this.terminal), all = call("shared", DOCK_SIZES_KEY) ?? {};
-    if (Math.abs((all[id] ?? 0) - h) >= 0.5) call("setShared", DOCK_SIZES_KEY, { ...all, [id]: h });
+    if (Math.abs((all[id] ?? 0) - h) >= 0.5) {
+      const docks = new Set((call("panes") ?? []).map(dockTag).filter(Boolean)); // gone docks' heights go too
+      call("setShared", DOCK_SIZES_KEY, { ...Object.fromEntries(Object.entries(all).filter(([k]) => docks.has(k))), [id]: h });
+    }
   }
   // Whether this window shows the dock's tab: a pane in a tab not on screen reports a size that isn't its own.
   // Not while the Board covers the terminals (main-stack shows `board`: the panes are not laid out then).

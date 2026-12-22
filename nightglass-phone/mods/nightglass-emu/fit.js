@@ -43,8 +43,9 @@ export function layoutFor(n, W, H, aspect) {
 export const targetWidth = (want, total) => Math.round(total > 0 ? Math.min(want, total * CAP) : want);
 
 // Folded or not, after something other than the dock moved the split to `w` (another window folds the same pane, or the
-// person drags the border): as narrow as the rail is folded, clearly wider is not, in between stays as it was.
-export const foldedAt = (w, was) => w <= RAIL + 14 ? true : w >= 2 * RAIL ? false : was;
+// person drags the border): under 100 px is folded (no phone fits), from 180 px is not. In between it stays as it was,
+// since Herdr keeps split ratios: a strip grows with its window (52 px to 128 when the panes get 2.5 times as wide).
+export const foldedAt = (w, was) => w < 100 ? true : w >= 180 ? false : was;
 
 // The step for the dock to go from `w` to `target`: "left" wider, "right" narrower (dockResize turns it into the
 // pane.resize call). `ratio`: measured width change per px asked (1 when unknown). null when close enough.
@@ -117,11 +118,11 @@ export function sizerSize(sz, w, was, now, shown) {
 
 // Once an outside change has been still for SETTLE_MS: scale the total with it. True when that happened.
 // `sig`: given when that change folded or unfolded the dock: the total stays (only the dock's share of it changed), and
-// the new state asks for no step of its own.
+// the new state asks for no step of its own. Opened past 40% it is accepted as on an open dock: the total grows to fit.
 export function sizerSettle(sz, w, now, sig = null) {
   if (!sz.dirtyAt || sz.asked || now - sz.dirtyAt <= SETTLE_MS) return false;
   sz.dirtyAt = 0;
-  if (sig != null) { sz.sig = sig; sz.converging = false; }
+  if (sig != null) { sz.sig = sig; sz.converging = false; if (w > sz.total * CAP && sz.total > 0) sz.total = Math.round(w / CAP); }
   else if (sz.total != null && sz.base) sz.total = rescaleTotal(sz.total, sz.base, w);
   sz.base = w;
   return true;
