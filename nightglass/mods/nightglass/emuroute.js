@@ -4,7 +4,7 @@
 // While an agent's emulator runs, the board moves over: the four columns narrow and the Emulators panel takes the
 // right. A line in the emulator's colour runs from the agent's card to its phone like a metro line: out of the card's
 // right edge, up the gutter beside that column, along the band above the columns, and down to the phone's station.
-// Nothing is measured (on_size_change px disagree with layout px under zoom): the band and the gutters are flex cells
+// Nothing is measured there (on_size_change px disagree with layout px under zoom): the band and the gutters are flex cells
 // in the same order and widths as the columns, each drawing its own piece, and a card with an emulator sits pinned at
 // the top of its column at a fixed height, so its centre is known.
 //
@@ -129,7 +129,7 @@ export function linkSegments(l, colW, tileW, band = BAND) {
 // Emulators panel runs under them at full width. A line leaves its card at the board's nearer side, runs down that side,
 // then along the band between the columns and the panel to its phone. On each side the upper card's line runs further
 // out, takes the lower lane and the phone nearer that side; the left side's phones all come before the right side's.
-// So no two lines cross.
+// So no two lines cross. This one does use the board's measured size, for the rows' and the panel's heights.
 export const NARROW = 1200;
 export const CELL_GAP = 8;
 const CELL_END = 9;               // a column's bottom padding and border
@@ -148,7 +148,8 @@ export function splitRows(avail, want, min) {
 
 // The narrow board's plan in `w` x `h` px (under the chips). As emuPlan's, but links carry { side: 0 left | 1 right,
 // row, y (in its own cell), out (px from the board's edge), lane, tile }, and with the sizes: `gut` (a side's width),
-// `top` (the upper row's height), `band`, `panelH`. Without devs: no gutters, band or panel.
+// `top` (the upper row's height), `band`, `panelH`. Without devs, or on a board too short for the
+// panel and a card in every cell: no gutters, band or panel (`tiles` is empty).
 // A card whose place at the top of its cell would not fit is not pinned: its phone shows without a line.
 export function matrixPlan(devs, cols, w, h) {
   const list = sortDevs(devs), n = list.length;
@@ -159,6 +160,7 @@ export function matrixPlan(devs, cols, w, h) {
   const pins = COLS.map((_k, c) => rowsOf(c).filter((r, i, all) => mine(r.address).length && all.findIndex(x => x.address === r.address) === i));
   const min = () => [0, 1].map(r => Math.max(least, tall(2 * r, pins[2 * r]), tall(2 * r + 1, pins[2 * r + 1])));
   const band = n ? LANE0 + n * LANE : 0;
+  if (n && h - band - PANEL_MIN - CELL_GAP < 2 * least) return matrixPlan([], cols, w, h);
   const natural = PANEL_ROWS + Math.ceil((w - 2 * PANEL_PAD - TILE_GAP * (n - 1)) / Math.max(1, n) * 2.2);
   let panelH = n ? Math.round(Math.min(natural, Math.max(PANEL_MIN, h * 0.42))) : 0;
   const grid = () => h - band - panelH - CELL_GAP;

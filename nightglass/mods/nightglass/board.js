@@ -68,7 +68,7 @@ function card(r, k, pin = null, compact = false) {
   const title = () => div().min_w(0).truncate().text_size(13).font_semibold().text_color(C.fg);
   const actions = (el) => el
     .child(button(`tn-bo-${r.address}`, k === "waiting" ? "Answer" : "Open", k === "waiting", tint, () => open(r)))
-    .when(k === "done", el => el.child(button(`tn-bd-${r.address}`, "Dismiss", false, tint, () => dismiss([r]))));
+    .when(k === "done", el => el.child(button(`tn-bd-${r.address}`, compact ? ico("check", 12, C.fg) : "Dismiss", false, tint, () => dismiss([r])).tooltip("Dismiss into Idle")));
   const chip = (el) => el.child(prog(r.program, 14, C.muted))
     .child(div().flex_none().px(5).rounded(5).bg(machineColor(r.machine)).font_family(MONO).text_size(10.5).font_medium()
       .text_color(C.ink).child(r.short));
@@ -177,7 +177,7 @@ export function renderBoard(view) {
     });
   if (isNarrow(size?.w)) {
     const plan = matrixPlan(shownDevs, cols, size.w, size.h - CHIPS_H - GAP);
-    setPlan(shownDevs.length ? plan : null);
+    setPlan(plan.tiles.length ? plan : null);
     return root().child(chips(view, snap)).child(matrix(view, cols, plan));
   }
   const plan = emuPlan(shownDevs, cols);

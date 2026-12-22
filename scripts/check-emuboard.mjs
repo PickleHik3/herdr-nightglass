@@ -85,21 +85,29 @@ eq("rows: halves when both fit or neither does; else the fuller one gets what th
   eq("Working's upper card: outermost, lowest lane, rightmost phone", [p.links[0].tile, p.links[0].lane, p.links[0].out < p.links[4].out], [4, LANE0 + 4 * LANE, true]);
   eq("Done and Idle keep room for a card", 1190 - p.band - p.panelH - CELL_GAP - p.top >= 125, true);
 }
+{ // a quarter-screen window: the panel would leave no room for a card
+  const devs = [{ slot: "emu", address: "s/a" }], k = cols([], ["s/a", "s/b"]);
+  const s = matrixPlan(devs, k, 660, 430), t = matrixPlan(devs, k, 660, 600);
+  eq("too short: no panel, the columns get it all; tall enough: panel and line", [s.tiles.length, s.panelH, s.gut, s.top >= 125, t.tiles.length, t.links.length], [0, 0, 0, true, 1, 1]);
+}
 eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"]), 900, 808)), [0, 0, 0, 400, 0]);
 {
-  let bad = 0, first = null, dropped = 0;
+  let bad = 0, first = null, dropped = 0, short = 0;
+  const cellFits = (p, h) => p.links.length === 0 && p.top >= 125 && h - CELL_GAP - p.top >= 125;
   const N = 6000;
   for (let i = 0; i < N; i++) {
     const c = [[], [], [], []], agents = 1 + rnd(12);
     for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
     const devs = ["emu", "emu2", "office", "omen", "omen2"].slice(0, 1 + rnd(5)).map(slot => ({ slot, address: `s/t${rnd(agents)}` }));
     const w = 600 + rnd(600), h = 500 + rnd(900), k = cols(...c), p = matrixPlan(devs, k, w, h);
+    if (!p.tiles.length) { short++; if (cellFits(p, h)) continue; bad++; first ??= { why: "no room", w, h }; continue; }
     const segs = p.links.map(l => matrixSegments(p, l, w, h));
     let why = null;
     for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
       if (segs[x].some(s => segs[y].some(t => touch(s, t)))) why = "touch";
     if (p.links.some(l => l.lane > p.band - 6)) why = "lane outside the band";
     const cellH = [p.top, h - p.band - p.panelH - CELL_GAP - p.top];
+    if (Math.min(...cellH) < 125) why = "no room for a card";
     if (p.links.some(l => l.y + 8 > cellH[l.row])) why = "a line from a card that does not fit";
     if (p.tiles.some(t => !t) || new Set(p.tiles).size !== devs.length) why = "a phone missing";
     if (p.links.length < devs.length) dropped++;
@@ -107,7 +115,7 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
   }
   eq(`narrow: lines apart, inside, from cards that fit, every phone there, on ${N} random boards`, bad, 0);
   if (first) console.log("  first:", JSON.stringify(first));
-  console.log(`      (${dropped} of them too short for every line)`);
+  console.log(`      (${dropped} of them too short for every line, ${short} for the panel)`);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }
