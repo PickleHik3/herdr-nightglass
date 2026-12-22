@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
@@ -875,6 +875,11 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
   const J = [t("a"), d("d1"), t("b")], jt = (ps, id) => joinedTo(ps, ps.find(p => p.mod), id)?.pane ?? null;
   eq("joined: right after its agent (named differently per window) only", [jt(J, "omen/a"), jt(J, "omen/b"), jt([d("d1"), t("a")], "a"), jt([t("a"), t("b"), d("d1")], "a")], ["server/p-a", null, null, null]);
   eq("joined: not while one of them is zoomed, nor without a pane", [jt([t("a"), d("d1", null, { zoomed: true })], "a"), jt([{ ...t("a"), zoomed: true }, d("d1")], "a"), joinedTo(J, null, "a")], [null, null, null]);
+  const sm = (...ps) => seamless(ps, ps[0]?.tab);
+  eq("seamless: any tab where a dock is right beside its agent, whatever else is in it",
+    [sm(t("a"), d("d1")), sm(t("a"), d("d1"), t("b"), d("d2")), sm(t("b"), t("c"), t("a"), d("d1", "Emulators · a"), t("e"))], [true, true, true]);
+  eq("seamless: not with a stray dock, no dock, a zoomed pane, no tab",
+    [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }
 eq("self-close: never inside the first 10 s, never on one read",[closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
 eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);
