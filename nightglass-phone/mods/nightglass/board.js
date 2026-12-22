@@ -4,13 +4,13 @@
 // On a narrow board (emuroute.js NARROW) the columns stand two by two with shorter cards.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, shared, setShared, layout } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { showTerminals } from "./seam.js";
-import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, ROW, COLS, CELL_GAP } from "./emuroute.js";
+import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
 import { setPlan, bandRow, gutter, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
 
 // ---- shown or not: the main stack's active child ----
@@ -102,14 +102,32 @@ function card(r, k, pin = null, compact = false) {
         .child(div().flex_1())))));
 }
 
+// The columns' lists, so that the wheel over the pinned cards can move them too (main.js init makes them).
+export const boardScrolls = () => Object.fromEntries(COLS.map(k => [k, { handle: ScrollHandle.new(), acc: 0 }]));
+const WHEEL_PX = 40; // a touchpad's travel for one card; a wheel's notch is always one
+function wheelList(s, rows, k, compact, e) {
+  const dy = e.delta.y;
+  if (!dy) return;
+  if (dy * s.acc < 0 || e.touch_phase === "started") s.acc = 0;
+  s.acc += dy;
+  if (!e.delta_lines && Math.abs(s.acc) < WHEEL_PX) return;
+  s.acc = 0;
+  const h = s.handle, i = nextCard(rows.map(r => pinHeight(r, k, compact) - 2), -dy, h.offset().y, h.viewport_size().height, h.content_size().height);
+  if (i >= 0) h.scroll_to_item(i);
+}
+
 // `plan`: the emulator lines' plan (emuroute.js), or null; its pinned cards for this column come first, outside the
 // scrolling list, so they never move.
-function column(k, all, plan = null) {
+function column(view, k, all, plan = null) {
   const tint = COL[k].color();
   const c = COLS.indexOf(k), compact = !!plan?.matrix, cell = plan?.cells?.[c];
+  const scroll = view.boardScrolls?.[k];
   const { pins, rest: rows } = pinFirst(all, plan?.pinned[c]);
   const pinOf = (r) => ({ h: pinHeight(r, k, compact), color: pinColor(plan, r.address) ?? C.rim });
-  const list = (kids) => v_flex().id(`tn-bcl-${k}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scroll().children(kids);
+  const list = (kids) => v_flex().id(`tn-bcl-${k}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scroll()
+    .when(!!scroll, el => el.track_scroll(scroll.handle)).children(kids);
+  // The pinned cards, and in two lanes those below them: the wheel there moves the list of the others (`rows`).
+  const still = (el, rows) => scroll ? el.id(`tn-bpin-${k}`).on_scroll_wheel((e, cx) => { wheelList(scroll, rows, k, compact, e); cx.notify(); }) : el;
   const plain = (r) => card(r, k, null, compact), pinned = pins.map(r => card(r, k, pinOf(r), compact));
   const lane = () => v_flex().flex_1().min_w(0).gap(8);
   // Two cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
@@ -118,7 +136,7 @@ function column(k, all, plan = null) {
     const [inner, outer] = laneRows(all, pins, cell.under);
     const row = div().flex().flex_row().w_full().gap(8);
     if (!pins.length) return [list([row.children([inner, outer].map(rows => lane().children(rows.map(plain))))])];
-    const sides = [lane().h_full().child(list(inner.map(plain))), lane().h_full().children([...pinned, ...outer.slice(pins.length).map(plain)])];
+    const sides = [lane().h_full().child(list(inner.map(plain))), still(lane().h_full(), inner).children([...pinned, ...outer.slice(pins.length).map(plain)])];
     return [row.flex_1().min_h(0).children(c % 2 ? sides : sides.reverse())];
   };
   const col = v_flex().id(`tn-bcol-${k}`).min_w(0).h_full();
@@ -130,7 +148,7 @@ function column(k, all, plan = null) {
         .text_color(all.length && k === "waiting" ? C.ink : C.muted).child(String(all.length)))
       .child(div().flex_1())
       .when(k === "done" && all.length > 1, el => el.child(button("tn-bd-all", "Dismiss all", false, tint, () => dismiss(all)))))
-    .children(cell?.lanes === 2 ? twoLanes() : [...pinned, list(rows.map(plain))
+    .children(cell?.lanes === 2 ? twoLanes() : [...(pins.length ? [still(v_flex().w_full().flex_none().gap(8), rows).children(pinned)] : []), list(rows.map(plain))
       .when(!all.length, el => el.child(div().w_full().py(18).text_center().text_size(12).text_color(C.dim)
         .child(k === "waiting" ? "Nothing needs you" : "None")))]);
 }
@@ -160,7 +178,7 @@ function matrix(view, cols, plan) {
   const lined = plan.tiles.length > 0;
   const over = (el, row) => lined ? el.child(sideLines(plan, 0, row)).child(sideLines(plan, 1, row)) : el;
   const pair = (el, row) => over(el.w_full().relative().flex().flex_row().gap(CELL_GAP).px(plan.gut)
-    .children(COLS.slice(2 * row, 2 * row + 2).map(k => column(k, cols[k], plan))), row);
+    .children(COLS.slice(2 * row, 2 * row + 2).map(k => column(view, k, cols[k], plan))), row);
   return div().flex().flex_col().w_full().flex_1().min_h(0)
     .child(pair(div().h(plan.top).flex_none(), 0))
     .child(over(div().w_full().h(CELL_GAP).flex_none().relative(), null))
@@ -197,12 +215,12 @@ export function renderBoard(view) {
   if (!plan) return root()
     .child(chips(view, snap))
     .child(div().flex().flex_row().w_full().flex_1().min_h(0).gap(8)
-      .children(COLS.map(k => column(k, cols[k]))));
+      .children(COLS.map(k => column(view, k, cols[k]))));
   return root()
     .child(chips(view, snap))
     .child(div().flex().flex_col().w_full().flex_1().min_h(0)
       .child(bandRow(plan))
       .child(div().flex().flex_row().w_full().flex_1().min_h(0)
-        .children(COLS.flatMap((k, c) => [column(k, cols[k], plan), gutter(plan, c)]))
+        .children(COLS.flatMap((k, c) => [column(view, k, cols[k], plan), gutter(plan, c)]))
         .child(div().w("30%").flex_none().h_full().child(view.emuMatrix))));
 }

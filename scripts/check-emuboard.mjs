@@ -1,7 +1,7 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - no two lines touch, on many random boards (1-5 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -84,6 +84,11 @@ eq("columns: halves; an empty one slim; a far emptier one a third when the other
 eq("lanes: pinned outside with the overflow under them, the others inside; none pinned: by turns",
   [laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")]), laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")], 0), laneRows(["a", "b", "c"].map(row), [])].map(l => l.map(x => x.map(r => r.address).join(""))),
   [["abd", "ce"], ["abde", "c"], ["ac", "b"]]);
+{ // five 72 px cards 8 px apart (392 px) in a 160 px list
+  const h = [72, 72, 72, 72, 72], at = (dir, y) => nextCard(h, dir, y, 160, 392);
+  eq("wheel over the pinned cards: the next card below, the last one above, none past the ends",
+    [at(1, 0), at(1, 80), at(1, 232), at(-1, 0), at(-1, 80), at(-1, 232)], [2, 3, -1, -1, 0, 2]);
+}
 { // the user's screen: nothing waiting or done, nine working (four with an emulator), two idle
   const devs = ["emu", "emu2", "office", "omen"].map((slot, i) => ({ slot, address: `s/w${i}` }));
   const p = matrixPlan(devs, cols([], [..."012345678"].map(x => "s/w" + x), [], ["s/i", "s/j"]), 965, 1235);
