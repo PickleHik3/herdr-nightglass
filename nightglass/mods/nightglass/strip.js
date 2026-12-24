@@ -77,7 +77,7 @@ export function renderPane(view) {
     // and program labels give way first (down to their icons, the branch altogether), then the title.
     .child(div().id(`tn-title-${id}`).min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(isJoined() && !p.focused ? C.muted : C.fg)
       .when(!!p.cwd, el => el.tooltip(paneFolder(p))).child(paneTitle(p)))
-    .when(!!p.branch, el => el.child(h_flex().flex_shrink(100).min_w(0).overflow_hidden().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
+    .when(!!p.branch, el => el.child(h_flex().flex_shrink(10000).min_w(0).overflow_hidden().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
       .child(ico("branch", 11, C.muted)).child(div().min_w(0).truncate().child(p.branch))))
     .child(div().flex_1().min_w(0).h(1))
     // Scrolled up into the history: a pill back to the latest output. It sits right after the spacer, so the
@@ -90,10 +90,10 @@ export function renderPane(view) {
       .on_mouse_down("left", stop)
       .on_click(() => run("terminal.scroll", { to: "bottom", terminal: p.terminal }))
       .child(ico("chevron-down", 12, mc)).child(div().child("Latest"))))
-    .child(h_flex().flex_shrink(100).min_w(11).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
+    .child(h_flex().flex_shrink(10000).min_w(11).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
       .child(ico(mk === LOCAL ? "monitor" : "server", 11, mc)).child(div().min_w(0).truncate().child(mname(mk))))
     .child(div().w(1).h(14).flex_none().bg(C.rim))
-    .child(h_flex().flex_shrink(100).min_w(12).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
+    .child(h_flex().flex_shrink(10000).min_w(12).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
       .child(prog(p.program, 12, C.muted)).child(div().min_w(0).truncate().child(p.program?.name ?? "")))
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
