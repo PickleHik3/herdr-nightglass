@@ -92,6 +92,18 @@ These rings show the Claude Code and Codex plan limits (5-hour inside, weekly ou
 
 **Several accounts per tool.** `nightglass-usage` reads one login per tool on purpose. To show more, extend the script, or point the mod at any program that prints the same JSON. `parseUsageJson` in `mods/nightglass/data.js` defines that format, and the script's `--json` output is an example. `USAGE_CMD` in the same file is the command the mod runs.
 
+## Claude account tag
+
+For a person with several Claude Code logins, one `CLAUDE_CONFIG_DIR` each: a pane running Claude shows its account's name as a small tag in the pane header. The mod reads it from the terminal's `claude.account` label, and draws nothing without one.
+
+Set the label from the status line command in each login's `settings.json`, with the name to show:
+
+```sh
+[ -n "$HC_TERMINAL_ID" ] && hc label "$HC_TERMINAL_ID" claude.account=work >/dev/null 2>&1 &
+```
+
+Use the status line and not a `SessionStart` hook: a `claude -p` helper started from a pane runs hooks with that pane's `HC_TERMINAL_ID`, and may use another login. The status line runs often, so remember the last name set for each terminal and skip the call while it is the same. In a pane too narrow for the tag, it isn't drawn. The tag's colours are `HDW_COLORS` in `mods/nightglass/hdw.js`; a name not in it gets a grey tag.
+
 ## Layout cycle
 
 1. Copy `mods/layout-cycle/` into `~/.config/herdr-app/mods/`.
