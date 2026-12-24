@@ -1,6 +1,7 @@
 // nightglass: hdw workers (the orchestrator tool), started by `hc run --bg --label hdw.worker=<name>
-// --label hdw.account=<account> --label hdw.color=<hex>`. Two jobs, both from the terminals' labels:
+// --label hdw.account=<account> --label hdw.color=<hex>`. Three jobs, all from the terminals' labels:
 //   hdwColor   the pane header's account colour
+//   claudeAccount  the account tag in the pane header of any Claude pane, worker or not
 //   placeTick  gives a worker that has no pane one, in a 2x2 "workers N" tab in its parent's space
 // No imports: Herdr's calls come in as `api`, so node can test this file (scripts/check-hdw.mjs).
 
@@ -19,6 +20,20 @@ export function hdwColor(p, terms) {
   const acct = l?.["hdw.account"] ?? /·\s*([\w-]+)\s*$/.exec(String(p?.title ?? ""))?.[1];
   return HDW_COLORS[String(acct ?? "").toLowerCase()] ?? null;
 }
+
+// The Claude account a pane is signed in to: { name, color } (color null for an account not in the table), or null.
+// The name is the terminal's `claude.account` label, which Claude Code's status line sets (FOR-AGENTS.md, "Claude
+// account tag"), else a worker's `hdw.account`. Only while the pane runs Claude: the label outlives it in the shell.
+export function claudeAccount(p, terms) {
+  if (p?.program?.key !== "claude" && p?.app !== "claude-code") return null;
+  const l = labelsOf(terms, p.terminal);
+  const name = String(l?.["claude.account"] || l?.["hdw.account"] || "").trim();
+  return name ? { name, color: HDW_COLORS[name.toLowerCase()] ?? null } : null;
+}
+// Whether the tag has room in a header `w` px wide (0: not measured yet, taken as room). It never shrinks, so without
+// this it would push the pane options button out: the rest needs 218 px with the title gone and the labels down to their
+// icons, 75 more while the "Latest" pill shows (`scrolled`); the tag its text, padding and gap, 130 at most.
+export const tagFits = (w, name, scrolled) => !(w > 0) || w >= 218 + (scrolled ? 75 : 0) + Math.min(130, 26 + 6.5 * name.length);
 
 // ---- placement ----
 // Quadrants: 1 top left, 2 top right, 3 bottom left, 4 bottom right. The app places a running terminal with
