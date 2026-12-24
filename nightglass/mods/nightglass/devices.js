@@ -13,6 +13,7 @@ import { SLOTS, LEASE_SSH, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, lea
 export const READ_MS = 10000;
 export const IDLE_MS = 10 * 60000;  // as long as `ad` keeps a lease alive after its holder's last command (LEASE_IDLE)
 export const GONE_MS = 2 * 60000;   // a missing session counts only with no use for this long, and on two reads in a row
+const AWAY_MS = 5000;               // no tick for this long: a hidden sidebar's timers stop, so it never sees that it is hidden
 const LOST_MS = 20000;              // a read without an answer for this long (exec gives up after 15 s) has lost it: hidden meanwhile
 const STALE_MS = 30000;             // no good read for this long: nothing is shown rather than old times
 
@@ -111,11 +112,16 @@ export function parseRun(text) {
 // The sidebar's hook, and the title row's for while the sidebar is hidden (main.js): reads every READ_MS. `h`: { exec,
 // machines, shared, setShared, hidden } with `hidden` true while the window is hidden or the other one reads.
 export function startDevices(cx, h) {
-  const st = { at: -Infinity, okAt: null, run: null };
+  const st = { at: -Infinity, okAt: null, run: null, seen: -Infinity };
+  // A reader that was away starts anew: nothing it knew is current, and a late answer is dropped (the other one reads).
+  const reset = () => { st.at = -Infinity; st.okAt = st.missing = st.run = null; };
   const share = (v) => { if (JSON.stringify(h.shared(DEVICES_KEY) ?? null) !== JSON.stringify(v)) h.setShared(DEVICES_KEY, v); };
   const tick = () => {
     const now = Date.now();
-    if (h.hidden()) { st.at = -Infinity; st.okAt = st.missing = null; return; }
+    const away = now - st.seen > AWAY_MS;
+    st.seen = now;
+    if (away || h.hidden()) reset();
+    if (h.hidden()) return;
     st.okAt ??= now;
     if (now - st.okAt > STALE_MS) share(null);
     if ((st.run != null && now - st.run < LOST_MS) || now - st.at < READ_MS) return;

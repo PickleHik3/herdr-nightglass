@@ -98,7 +98,7 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   const h = { shared: k => store[k], setShared: (k, v) => { store[k] = v; }, hidden: () => false, machines: () => names,
     exec: async () => { calls++; if (stuck) await new Promise(() => {}); return fail ? { code: 255, stdout: "" } : { code: 0, stdout: text([lease("emu")], [`session ${S1}`, used("emu", 0)]) }; } };
   startDevices({ timer: { every: (_ms, f) => { tick = f; } } }, h);
-  const step = async (ms) => { t += ms; tick(); await new Promise(r => setTimeout(r, 0)); };
+  const step = async (ms) => { for (let i = 0; i < Math.max(1, ms / 1000); i++) { t += Math.min(ms, 1000); tick(); await new Promise(r => setTimeout(r, 0)); } }; // a tick a second, as the app
   await step(0); await step(1000);
   eq("hook: read once, shared", [calls, heldBy(store["nightglass.devices"], "server/t1").length], [1, 1]);
   fail = true; await step(READ_MS); await step(READ_MS);
@@ -111,6 +111,27 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   eq("hook: a read whose answer is lost does not stop the next", [calls, Array.isArray(store["nightglass.devices"])], [asked + 1, true]);
   names = []; const before = calls; await step(READ_MS);
   eq("hook: no lease machine, no exec", calls, before);
+  Date.now = real;
+}
+{ // the sidebar and the title row take turns; a hidden sidebar's timers stop, so its reader never sees that it is hidden
+  const store = {}, real = Date.now, writes = [], ticks = []; let t = MS, hidden = false, slow = null;
+  Date.now = () => t;
+  let facts = [`session ${S2}`, used("emu", 5)];
+  const h = (mine) => ({ shared: k => store[k], setShared: (k, v) => { store[k] = v; writes.push(v && deviceNamed(v, "emu").gone); }, hidden: () => !mine(), machines: () => [{ name: "server" }],
+    exec: async () => { if (slow) await slow; return { code: 0, stdout: text([lease("emu")], facts, Math.floor(t / 1000)) }; } });
+  for (const mine of [() => !hidden, () => hidden]) startDevices({ timer: { every: (_ms, f) => { ticks.push(f); } } }, h(mine));
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const run = async (secs) => { for (let i = 0; i < secs; i++) { t += 1000; if (!hidden) ticks[0](); ticks[1](); await settle(); } };
+  await run(25); hidden = true; await run(45);
+  eq("turns: gone is known", store["nightglass.devices"] && deviceNamed(store["nightglass.devices"], "emu").gone, true);
+  writes.length = 0; hidden = false; await run(3);
+  eq("turns: shown again after 45 s, nothing blanks and gone stays", [writes.includes(null), writes.includes(false), deviceNamed(store["nightglass.devices"], "emu").gone], [false, false, true]);
+  facts = [`session ${S1}`, used("emu", 5)]; await run(12); hidden = true; await run(3);
+  facts = [`session ${S2}`, used("emu", 5)]; await run(25); // the session ends while the title row reads
+  const known = deviceNamed(store["nightglass.devices"], "emu").gone;
+  let answer; slow = new Promise(r => { answer = r; }); await run(10); // its next read is under way
+  hidden = false; await run(1); writes.length = 0; answer(); slow = null; await settle(); await settle();
+  eq("turns: shown during the other's read, gone stays", [known, writes.includes(false), deviceNamed(store["nightglass.devices"], "emu").gone], [true, false, true]);
   Date.now = real;
 }
 {
