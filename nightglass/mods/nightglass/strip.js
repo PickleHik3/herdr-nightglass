@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout, settings } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
-import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
+import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
 import { hdwColor } from "./hdw.js";
 import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
@@ -21,17 +21,6 @@ export function summary(snap) {
   const w = live.filter(r => r.kind === "working").length;
   const i = live.filter(r => r.kind === "idle").length;
   return `${w} working · ${i} idle`;
-}
-
-// A pane's title, as the pane header and the title row say it: a mod pane its name, else title, else mod; a terminal
-// its name (pane.rename, herdr-app 0.1.17; null or absent otherwise), else its folder, else title, else program,
-// else its address.
-export function paneTitle(p) {
-  if (!p) return "";
-  const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
-  if (!p.terminal) return named || p.title || p.mod || "Mod";
-  const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
-  return named || folder || p.title || p.program?.name || short(p.terminal);
 }
 
 // ---- pane header ----
@@ -84,7 +73,9 @@ export function renderPane(view) {
       })
       .child(div().child(addr)).child(ico("copy", 11, C.ink)))
     .child(mark(kind))
-    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(isJoined() && !p.focused ? C.muted : C.fg).child(paneTitle(p)))
+    // The same title as the pane's row in the sidebar; its folder is the tooltip.
+    .child(div().id(`tn-title-${id}`).min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(isJoined() && !p.focused ? C.muted : C.fg)
+      .when(!!p.cwd, el => el.tooltip(paneFolder(p))).child(paneTitle(p)))
     .when(!!p.branch, el => el.child(h_flex().flex_none().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
       .child(ico("branch", 11, C.muted)).child(div().whitespace_nowrap().child(p.branch))))
     .child(div().flex_1().min_w(0).h(1))

@@ -152,10 +152,11 @@ function rowEl(view, r, compact, onPick) {
     .hover(s => s.bg(r.focused ? mc : waiting ? alpha(C.red, 0.28) : C.raised))
     .on_hover((hv, cx) => { if (hv) view.hover = r.address; else if (view.hover === r.address) view.hover = null; cx.notify(); })
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); onPick?.(); focusRow(r); })
-    // Right-click opens Herdr's tab menu (Rename, Close, ...) for the row's tab, as the title bar's tabs did.
+    // Right-click opens the menu of the pane header's "⋯" (Rename, Split, Close pane, ...) for the row's pane: a row is a
+    // pane, and its Rename sets the pane's name, the one both places show (a tab's name shows in neither).
     .on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
-      openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: r.tab, space: r.space } } });
+      openOverlay({ mod: "menu", kind: "popup", width: 220, props: { tab: "pane", target: { pane: r.pane, terminal: r.address } } });
     })
     .child(v_flex().flex_1().min_w(0).pl(8).pr(5).py(3).gap(1).justify_center()
     .child(h_flex().w_full().h(20).gap(8).items_center()
