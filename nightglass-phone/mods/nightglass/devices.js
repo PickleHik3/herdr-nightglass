@@ -2,8 +2,9 @@
 // that are connected or leased. The sidebar reads it (main.js) and shares it under DEVICES_KEY; deviceui.js draws it.
 //
 // A lease file only says until when a device is taken. Whether anybody still uses it comes from the same machine:
-//   idle   `ad` logs every command (~/.local/state/ad/log/<day>.jsonl, no owner, but the device): the last one on the
-//          device that was not about leases, or the start of the lease. Nothing for IDLE_MS: idle since then.
+//   idle   `ad` logs every command when it ends (~/.local/state/ad/log/<day>.jsonl, no owner, but the device): the end of
+//          the last one on the device that was not about leases, or the start of the lease. Nothing for IDLE_MS: idle
+//          since then. One that still runs (a long logcat) is not in the log yet, so the running ones are asked too.
 //   gone   the lease's owner is a Claude session; the running ones are in ~/.claude*/sessions/<pid>.json. A session that
 //          ended or was cleared can't release its lease any more: it runs out by itself.
 // No imports from Herdr: its calls come in as `h`, so node can test this file (scripts/check-devices.mjs).
@@ -15,30 +16,37 @@ export const GONE_MS = 2 * 60000;   // a missing session counts only with no use
 const STALE_MS = 30000;             // no good read for this long: nothing is shown rather than old times
 
 // After LEASE_SCRIPT's output and a "@@devices" line: `slot|phone <name> <serial>` for ad's named targets (a slot is one ad
-// can start and stop), `up <serial>` for what the machine's running adb server has connected (never starts one),
-// `session <id>` for each running Claude session, `used <device> <ms>` for the last command on each device. The log is
-// read backwards and only until every leased device has been seen.
+// can start and stop) and `addr <name> <ip:port>` for a phone given by host name, as `ad` connects it by address; `up <serial>` for what the machine's running adb server has connected (never starts one),
+// `session <id>` for each running Claude session (the first sessionId in its file: former ones follow), `busy <device>` for
+// an `ad` command running now, `used <device> <ms>` for the end of the last command on each device. The log is read backwards and only until every leased device has been seen.
 export const DEVICE_SCRIPT = `${LEASE_SCRIPT}; echo "@@devices"
 now=$(date +%s); S="$HOME/.local/state/ad"; T="$HOME/.config/ad/targets"; want=
 for f in "$S/leases"/*; do [ -f "$f" ] || continue; e=$(sed -n 's/^expires=//p' "$f"); [ "\${e:-0}" -gt "$now" ] && want="$want \${f##*/}"; done
-[ -f "$T" ] && awk '!/^#/ && NF { s = v = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^#/) break; if (index($i, "start=") == 1) s = 1; if (index($i, "via=") == 1) v = 1 } print (s && v ? "slot" : "phone"), $1, $2 }' "$T"
+[ -f "$T" ] && awk '!/^#/ && NF { s = v = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^#/) break; if (index($i, "start=") == 1) s = 1; if (index($i, "via=") == 1) v = 1 } print (s && v ? "slot" : "phone"), $1, ($2 ~ /:/ ? $2 : $2 ":5555") }' "$T" | while read -r k n s; do
+  echo "$k $n $s"; [ "$k" = phone ] || continue
+  case "\${s%:*}" in *[!0-9.]*) a=$(timeout 2 getent ahostsv4 "\${s%:*}" | awk 'NR == 1 { print $1 }'); [ -n "$a" ] && echo "addr $n $a:\${s##*:}";; esac
+done
 pgrep -x adb >/dev/null && "$HOME/Android/Sdk/platform-tools/adb" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print "up", $1 }'
-for f in "$HOME"/.claude*/sessions/[0-9]*.json; do p=\${f##*/}; kill -0 "\${p%.json}" 2>/dev/null && echo "session $(sed -n 's/.*"sessionId":"\\([^"]*\\)".*/\\1/p' "$f")"; done
+set --; for f in "$HOME"/.claude*/sessions/[0-9]*.json; do p=\${f##*/}; kill -0 "\${p%.json}" 2>/dev/null && set -- "$@" "$f"; done
+[ $# -gt 0 ] && awk 'match($0, /"sessionId":"[^"]*"/) { print "session", substr($0, RSTART + 13, RLENGTH - 14) }' "$@"
+ps -eo args= | awk '$1 ~ /bash$/ && $2 ~ /android-control\\/ad$/ && $3 == "-s" && $5 != "lease" { print "busy", $4 }'
 [ -n "$want" ] && for f in $(ls -r "$S/log" 2>/dev/null | grep '\\.jsonl$' | head -2); do tac "$S/log/$f"; done | awk -v want="$want" '
   BEGIN { n = split(want, w, " "); for (i in w) need[w[i]] = 1 }
   /"cmd":"(lease|devices)"/ || /"err":"[^"]*lease/ { next }
   { i = index($0, "\\"target\\":\\""); if (!i) next; t = substr($0, i + 10); t = substr(t, 1, index(t, "\\"") - 1); if (t == "" || t in seen) next
-    seen[t] = 1; split($0, a, /[:,]/); print "used", t, a[2]; if (t in need && --n == 0) exit }'
+    seen[t] = 1; split($0, a, /[:,]/); printf "used %s %.0f\\n", t, a[2] + a[4]; if (t in need && --n == 0) exit }'
 exit 0`;
 
 export function parseDevices(text) {
   const [head, tail = ""] = String(text ?? "").split("@@devices");
-  const out = { ...parseLeases(head), targets: [], up: new Set(), sessions: new Set(), used: new Map() };
+  const out = { ...parseLeases(head), targets: [], up: new Set(), sessions: new Set(), busy: new Set(), used: new Map() };
   for (const line of tail.split("\n")) {
     const [k, a, b] = line.trim().split(/\s+/);
     if (!a) continue;
     if (k === "slot" || k === "phone") out.targets.push({ name: a, serial: b ?? null, phone: k === "phone" });
+    else if (k === "addr") { const t = out.targets.find(t => t.name === a); if (t) t.addr = b; }
     else if (k === "up") out.up.add(a);
+    else if (k === "busy") out.busy.add(a);
     else if (k === "session") out.sessions.add(a);
     else if (k === "used" && Number(b) > 0) out.used.set(a, Number(b));
   }
@@ -60,13 +68,14 @@ export function deviceList(parsed, nowMs, state = {}) {
   const all = new Map();
   for (const [name, s] of Object.entries(SLOTS)) all.set(name, { name, phone: false, serial: s.ssh === LEASE_SSH ? s.serial : null });
   for (const t of parsed.targets) if (!all.has(t.name) && !t.phone) all.set(t.name, { name: t.name, phone: false, serial: null });
-  for (const t of parsed.targets) if (!all.has(t.name) && (live.has(t.name) || parsed.up.has(t.serial))) all.set(t.name, t);
+  for (const t of parsed.targets) if (!all.has(t.name) && (live.has(t.name) || parsed.up.has(t.serial) || parsed.up.has(t.addr))) all.set(t.name, t);
   for (const name of live.keys()) if (!all.has(name)) all.set(name, { name, phone: true, serial: null }); // leased by its serial
   const missing = new Set(), list = [];
-  for (const { name, phone, serial } of all.values()) {
-    const l = live.get(name), up = serial ? parsed.up.has(serial) || (!!l?.serial && parsed.up.has(l.serial)) : null;
+  for (const { name, phone, serial, addr } of all.values()) {
+    const l = live.get(name), ids = [name, serial, addr, l?.serial].filter(Boolean);
+    const up = serial ? ids.some(k => parsed.up.has(k)) : null;
     if (!l) { list.push({ name, phone, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
-    const used = Math.max(l.since * 1000, ...[name, serial, l.serial].map(k => parsed.used.get(k) ?? 0));
+    const used = ids.some(k => parsed.busy.has(k)) ? clock : Math.max(l.since * 1000, ...ids.map(k => parsed.used.get(k) ?? 0));
     const rest = clock - used;
     const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && rest >= GONE_MS;
     if (lost) missing.add(l.owner);
@@ -98,7 +107,8 @@ export function parseRun(text) {
   return Object.fromEntries([...line.matchAll(/(\S+) \((up|stopped|unreachable)\b/g)].map(m => [m[1], m[2]]));
 }
 
-// The sidebar's hook (main.js): reads every READ_MS while the window shows. `h`: { exec, machines, shared, setShared, hidden }.
+// The sidebar's hook, and the title row's for while the sidebar is hidden (main.js): reads every READ_MS. `h`: { exec,
+// machines, shared, setShared, hidden } with `hidden` true while the window is hidden or the other one reads.
 export function startDevices(cx, h) {
   const st = { at: -Infinity, okAt: null, busy: false };
   const share = (v) => { if (JSON.stringify(h.shared(DEVICES_KEY) ?? null) !== JSON.stringify(v)) h.setShared(DEVICES_KEY, v); };

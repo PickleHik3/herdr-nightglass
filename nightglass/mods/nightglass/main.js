@@ -102,7 +102,12 @@ export default class Nightglass extends View {
       tb = startTb(cx, { run, terminals, panes, focused, machines, hc, busy: () => !!hdw.pending || emuBusy(emu) });
       emu = startEmuLauncher(cx, { run, panes, terminals, focused, machines, exec, hc, shared, setShared, hidden: windowHidden, // emulator docks (emu.js)
         busy: () => !!hdw.pending || tbBusy(tb) });
-      startDevices(cx, { exec, machines, shared, setShared, hidden: windowHidden }); // Android devices and their leases (devices.js)
+    }
+    // Android devices and their leases (devices.js), for the sidebar, the Board and the emulator docks. A hidden sidebar's
+    // timers stop, so the title row reads them then.
+    if (role === "sidebar" || role === "titlebar") {
+      const mine = () => (role === "titlebar") === !!findNode(layout(), "sidebar")?.hidden;
+      startDevices(cx, { exec, machines, shared, setShared, hidden: () => windowHidden() || !mine() });
     }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
@@ -135,7 +140,7 @@ export default class Nightglass extends View {
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
-    if (role === "devices") { loadRun(this, cx); cx.timer.every(5000, (cx) => cx.notify()); } // the times run on
+    if (role === "devices") { loadRun(this, cx); cx.timer.every(5000, (cx) => { loadRun(this, cx); cx.notify(); }); } // the times run on
     if (role === "newmenu") prefetchAgents(cx);
     if (role === "agentmenu") loadAgents(this, props().machine, cx);
   }
