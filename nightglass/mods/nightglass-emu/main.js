@@ -474,9 +474,9 @@ export default class EmuDock extends View {
     const st = div().flex_1().min_h(0).flex().items_center().justify_center().gap(24).p(PAD).overflow_hidden();
     if (!devs.length || !this.size) return st;
     const L = layoutFor(devs.length, this.size.w, this.size.h, this.aspectAll());
-    const label = (d, focus) => div().flex().items_center().gap(6).child(this.dot(c, d))
-      .child(div().font_weight(500).child(d.model ?? d.slot))
-      .child(div().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
+    const label = (d, focus) => div().max_w_full().flex().items_center().gap(6).child(this.dot(c, d))
+      .child(div().flex_none().font_weight(500).child(d.model ?? d.slot))
+      .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
     const metaRow = (d) => div().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d));
     if (devs.length === 1) return st.child(div().flex().flex_col().items_center().gap(8).child(this.phoneEl(c, devs[0], L.phone, true)).child(this.leftEl(c, devs[0], this.size.w - 2 * PAD)));
     if (devs.length === 2) {
@@ -485,7 +485,7 @@ export default class EmuDock extends View {
     }
     const [f, ...rest] = devs;
     return st
-      .child(div().flex().flex_col().items_center().gap(8).child(label(f, true)).child(this.phoneEl(c, f, L.phone, true)).child(metaRow(f)).child(this.leftEl(c, f, L.phone)))
+      .child(div().max_w(L.phone + 24).flex().flex_col().items_center().gap(8).child(label(f, true)).child(this.phoneEl(c, f, L.phone, true)).child(metaRow(f)).child(this.leftEl(c, f, L.phone)))
       .child(div().flex().flex_col().gap(16).children(rest.slice(0, 2).map(d =>
         div().id(`emu-thumb-${d.slot}`).flex().flex_col().items_center().gap(6).cursor_pointer()
           .on_click((_e, cx) => { this.order = [d.slot, ...this.order.filter(s => s !== d.slot)]; cx.notify(); })
@@ -494,7 +494,7 @@ export default class EmuDock extends View {
   }
 
   // The time left on a device's lease, after how long it has not been used (the sidebar works that out: devices.js).
-  // `room` px wide; without the 160 for both, the time alone, in amber.
+  // `room` px wide; without the 160 for both, the time alone, in amber; under 60 without its "left".
   leftEl(c, d, room) {
     const now = Date.now(), info = (call("shared", DEVICES_KEY) ?? []).find?.(x => x.name === d.slot && x.leased);
     const unused = info?.gone ? "session ended" : info?.idleAt != null ? `idle ${spanText(now - info.idleAt)}` : null;
@@ -502,7 +502,7 @@ export default class EmuDock extends View {
     return div().h(LEFT).flex_none().max_w_full().px(room < 90 ? 6 : 9).flex().items_center().gap(5).rounded(LEFT / 2).bg(c.raised).overflow_hidden().text_size(11).text_color(c.muted)
       .when(both, el => el.child(div().min_w(0).truncate().text_color(c.amber).child(`${unused} ·`)))
       .child(div().flex_none().font_weight(500).text_color(unused && !both ? c.amber : c.fg).child(spanText(d.lease.expires * 1000 - (this.clockOff ?? 0) - now)))
-      .child(div().flex_none().child("left"));
+      .when(room >= 60, el => el.child(div().flex_none().child("left")));
   }
 
   // One phone: a black frame around the live screen, or "Booting" with how far along it is.
