@@ -26,13 +26,16 @@ export const paneFolder = (p) => p?.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]
 // A pane's one title: the sidebar, the Board, the phone's cards, the pane header and the title row all show this. The
 // name someone gave the pane (pane.rename, the only rename the mod offers for a terminal; "" takes it off again), else
 // the terminal's title (what Claude or another agent advertises), else a shell's folder, else the program, else the
-// address. A mod pane: its name, else title, else mod.
+// address. A mod pane: its name, else the name its tab was made with ("Files") when it has the tab to itself, else
+// title, else mod.
 export function paneTitle(p) {
   if (!p) return "";
   const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const said = text(p.name) || text(p.title);
-  if (!p.terminal) return said || p.mod || "Mod";
-  return said || (p.status == null && paneFolder(p)) || p.program?.name || short(p.terminal);
+  if (!p.terminal) {
+    const tab = text(p.name) ? null : spaces().flatMap(s => s.tabs ?? []).find(t => t.id === p.tab);
+    return text(p.name) || (tab?.named && tab.panes === 1 && text(tab.name)) || text(p.title) || p.mod || "Mod";
+  }
+  return text(p.name) || text(p.title) || (p.status == null && paneFolder(p)) || p.program?.name || short(p.terminal);
 }
 // What an agent reported (OSC 7501 report), when the core carries a readable message.
 function reportText(term) {
