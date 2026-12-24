@@ -65,7 +65,7 @@ export const adbLine = (cfg, serial, args) => {
 // Prints the machine's clock (so expiry is judged on its own clock) and every lease file. Hidden files are skipped.
 export const LEASE_SCRIPT = 'echo "now=$(date +%s)"; for f in "$HOME/.local/state/ad/leases"/*; do [ -f "$f" ] || continue; echo "@lease ${f##*/}"; cat "$f"; echo; done';
 
-// { now, leases: [{ slot, owner, purpose, expires, since, started, terminal, core }] } from LEASE_SCRIPT's output.
+// { now, leases: [{ slot, owner, purpose, expires, since, started, serial, terminal, core }] } from LEASE_SCRIPT's output.
 export function parseLeases(text) {
   const out = { now: null, leases: [] };
   let cur = null;
@@ -73,7 +73,7 @@ export function parseLeases(text) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("@lease ")) {
-      cur = { slot: line.slice(7).trim(), owner: null, purpose: "", expires: 0, since: 0, started: false, terminal: null, core: null };
+      cur = { slot: line.slice(7).trim(), owner: null, purpose: "", expires: 0, since: 0, started: false, serial: null, terminal: null, core: null };
       out.leases.push(cur);
       continue;
     }
@@ -86,6 +86,7 @@ export function parseLeases(text) {
     else if (k === "expires") cur.expires = Number(v) || 0;
     else if (k === "since") cur.since = Number(v) || 0;
     else if (k === "started_emu") cur.started = v === "1";
+    else if (k === "serial") cur.serial = v || null;
     else if (k === "terminal") cur.terminal = v || null;
     else if (k === "terminal_core") cur.core = v || null;
   }
@@ -96,7 +97,7 @@ export function parseLeases(text) {
 // $HC_TERMINAL_SOCKET). A lease from another core (a sandbox) names a terminal that is not "server/<id>": ignored.
 // terminal_core absent means a lease written before `ad` recorded it: treated as default for now (drop this once no
 // such lease can be live; leases expire within hours).
-const ownCore = (l) => l.core == null || l.core === "default";
+export const ownCore = (l) => l.core == null || l.core === "default";
 
 // The unexpired leases of slots the dock can show that name a terminal of the default core, judged on the lease
 // machine's clock (else `nowS`, epoch seconds).
@@ -107,6 +108,14 @@ export function liveLeases(parsed, nowS) {
 
 // The app address of the terminal that holds a lease: "server/t142".
 export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${machine}/${l.terminal}`;
+
+// Shared value: every Android device and its lease, kept by the sidebar (mods/nightglass/devices.js deviceList).
+export const DEVICES_KEY = "nightglass.devices";
+// A length of time in minutes: "<1m", "27m", "1h 05m".
+export function spanText(ms) {
+  const m = Math.floor(ms / 60000);
+  return !(m >= 1) ? "<1m" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
 
 // ---- whose dock ----
 // Each agent has its own dock, beside it. Herdr's panes() gives a mod pane no props, so the dock's pane carries its
