@@ -5,7 +5,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout, settings } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
-import { hdwColor } from "./hdw.js";
+import { hdwColor, claudeAccount } from "./hdw.js";
 import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 import { outline } from "./outline.js";
@@ -59,6 +59,7 @@ export function renderPane(view) {
   const mk = snapshot().rows.find(r => r.address === p.terminal)?.machine ?? LOCAL;
   const mc = machineColor(mk);
   const hc = hdwColor(p, terminals()); // account colour of an hdw worker (hdw.js): chip and header rule; null leaves the pane as it was
+  const acct = claudeAccount(p, terminals()), ac = acct?.color ?? C.muted;
   const kind = p.status === "blocked" ? "waiting" : p.status ?? (p.program?.shell === false ? "working" : "idle");
   return root
     .when(!!hc, el => el.bg(isJoined() ? CLEAR : mix(hc, C.glassSolid, 0.14)).border_b(2).border_color(hc))
@@ -95,6 +96,10 @@ export function renderPane(view) {
     .child(div().w(1).h(14).flex_none().bg(C.rim))
     .child(h_flex().flex_shrink(10000).min_w(12).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
       .child(prog(p.program, 12, C.muted)).child(div().min_w(0).truncate().child(p.program?.name ?? "")))
+    // Which Claude account this pane uses (hdw.js). It keeps its width: the labels before it give way first.
+    .when(!!acct, el => el.child(h_flex().id(`tn-acct-${id}`).h(18).flex_none().max_w(120).px(7).items_center().rounded(9)
+      .bg(alpha(ac, 0.16)).border(1).border_color(alpha(ac, 0.45)).text_size(11).font_medium().text_color(C.fg)
+      .tooltip(`Claude account: ${acct.name}`).child(div().min_w(0).truncate().child(acct.name))))
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); setPressed(anchorBelowRight(e, 220)); })
