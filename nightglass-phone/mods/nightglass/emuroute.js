@@ -39,16 +39,16 @@ export const PANEL_PAD = 17;     // the panel's border and side padding, mirrore
 export const TILE_GAP = 12;      // between phones, mirrored by the band
 export const MID = 16;           // a phone's centre column, where its line comes down: exact centre without measuring
 export const COLS = ["waiting", "working", "done", "idle"];
-// The panel's rows around each phone: its stations, a phone's name and its meta line (emuboard.js).
-export const STATIONS_H = 28, LABEL_H = 16, META_H = 16;
+// The panel's rows around each phone: its stations, a phone's name, its meta line and its lease's time (emuboard.js).
+export const STATIONS_H = 28, LABEL_H = 16, META_H = 16, LEFT_H = 20;
 
 // A phone's size in the panel: as wide as its tile (the tiles row's width shared by `n` phones), unless that is
-// taller than the panel has room for below the stations and the name, and above the meta line. Taken from the row's
+// taller than the panel has room for below the stations and the name, and above the meta line and the time. Taken from the row's
 // width every time, not from a tile width worked out once: a phone added in a panel that kept its size would keep
 // the width of one fewer.
 export function phoneSize(rowW, panelH, n, aspect) {
   const tile = (rowW - TILE_GAP * Math.max(0, n - 1)) / Math.max(1, n);
-  const room = panelH - 2 - STATIONS_H - LABEL_H - META_H - 2 * 8 - 12;
+  const room = panelH - 2 - STATIONS_H - LABEL_H - META_H - LEFT_H - 3 * 8 - 12;
   const w = Math.max(60, Math.floor(Math.min(tile, room > 0 ? room / aspect : Infinity)));
   return { w, h: Math.round(w * aspect) };
 }
@@ -141,8 +141,8 @@ export function linkSegments(l, colW, tileW, band = BAND) {
 export const NARROW = 1200;
 export const CELL_GAP = 8;
 const EMPTY_H = 104;              // a row with no cards: the header and its "None"
-const PANEL_ROWS = 90;            // the panel without its phones (phoneSize)
-const PANEL_MIN = PANEL_ROWS + 120;
+const PANEL_ROWS = 118;           // the panel without its phones (phoneSize)
+const PANEL_MIN = PANEL_ROWS + 132; // the narrowest phone, 60 px, at 2.2 times its width
 export const isNarrow = (w) => w > 0 && w < NARROW;
 
 // Room goes where the cards are. A row's empty column shrinks to EMPTY_W; one with far fewer cards than its neighbour to

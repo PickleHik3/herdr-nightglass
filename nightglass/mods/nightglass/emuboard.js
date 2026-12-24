@@ -10,9 +10,11 @@ import { View, div, image } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
-import { slotFor, q, adbLine } from "./leases.js";
+import { slotFor, q, adbLine, DEVICES_KEY } from "./leases.js";
+import { deviceNamed } from "./devices.js";
+import { leasePill } from "./deviceui.js";
 import { showTerminals } from "./seam.js";
-import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, slotHue, phoneSize } from "./emuroute.js";
+import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, LEFT_H, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
@@ -230,7 +232,8 @@ export class EmuMatrix extends View {
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(w.slot)))
       .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
-      .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta));
+      .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta))
+      .child(leasePill(deviceNamed(call("shared", DEVICES_KEY), w.slot), LEFT_H));
   }
 
   phone(d, w, h) {
