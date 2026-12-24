@@ -3,7 +3,9 @@
 import { DOCK_MOD, bareId, dockTag, dockOf } from "./leases.js";
 
 export const HEAD = 36, FOOT = 48, PAD = 16, RAIL = 52, CAP = 0.4;
-const LABELS = 52;  // two devices: the label row above each phone and the meta row below (18 + 8 each)
+export const LEFT = 20;     // the row with the lease's time under each phone
+const UNDER = LEFT + 8;     // that row and its gap
+const LABELS = 52 + UNDER;  // two devices: also the label row above each phone and the meta row below (18 + 8 each)
 
 // A phone frame `w` wide around a screen of `aspect` (height / width): its bezel and height.
 export const bezel = (w) => Math.max(2, Math.round(w * 0.025));
@@ -23,7 +25,7 @@ export function widthFor(h, aspect, cap) {
 export function layoutFor(n, W, H, aspect) {
   const stage = Math.max(80, H - HEAD - FOOT - 2 * PAD);
   if (n <= 1) {
-    const want = widthFor(stage, aspect, 320);
+    const want = widthFor(stage - UNDER, aspect, 320);
     const phone = Math.max(40, Math.min(want, W - 96));
     return { phone, thumb: 0, want: want + 96 };
   }
@@ -32,7 +34,7 @@ export function layoutFor(n, W, H, aspect) {
     const phone = Math.max(40, Math.min(want, Math.floor((W - 88) / 2)));
     return { phone, thumb: 0, want: 2 * want + 88 };
   }
-  const thumbOf = (pw) => widthFor(Math.floor((frameH(pw, aspect) - 16 - 2 * 22) / 2), aspect, 160);
+  const thumbOf = (pw) => widthFor(Math.floor((frameH(pw, aspect) - 16 - 2 * (22 + LEFT + 6)) / 2), aspect, 160);
   const want = widthFor(stage - LABELS, aspect, 300);
   let phone = want;
   while (phone > 40 && phone + thumbOf(phone) + 80 > W) phone--;

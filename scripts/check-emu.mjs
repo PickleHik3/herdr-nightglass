@@ -72,7 +72,7 @@ const leaseText = (rows, now = 1000) => `now=${now}\n` + rows.map(([slot, f]) =>
 const p = parseLeases(leaseText([["office", { expires: 2000, since: 900, terminal: "t142" }], ["emu", { expires: 999, since: 10, terminal: "t7" }],
   ["pong", { expires: 2000, since: 5, terminal: "t9" }], ["emu2", { expires: 2000, since: 5 }]]));
 const coreText = (core) => `now=1000\n@lease emu\nexpires=2000\nsince=1\nterminal=t7\n${core === undefined ? "" : `terminal_core=${core}\n`}`;
-eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, terminal: "t142", core: null }]);
+eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, serial: null, terminal: "t142", core: null }]);
 eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["office"]);
 eq("live: judged on the lease machine's clock", liveLeases({ ...p, now: 500 }).map(l => l.slot), ["office", "emu"]);
 eq("core: default, or absent (a lease from before it was written), is ours; another core is ignored",

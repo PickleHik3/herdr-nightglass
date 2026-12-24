@@ -1,0 +1,123 @@
+// nightglass: every Android device of the android-control skill (`ad`) and who has it: the emulator slots, and the phones
+// that are connected or leased. The sidebar reads it (main.js) and shares it under DEVICES_KEY; deviceui.js draws it.
+//
+// A lease file only says until when a device is taken. Whether anybody still uses it comes from the same machine:
+//   idle   `ad` logs every command (~/.local/state/ad/log/<day>.jsonl, no owner, but the device): the last one on the
+//          device that was not about leases, or the start of the lease. Nothing for IDLE_MS: idle since then.
+//   gone   the lease's owner is a Claude session; the running ones are in ~/.claude*/sessions/<pid>.json. A session that
+//          ended or was cleared can't release its lease any more: it runs out by itself.
+// No imports from Herdr: its calls come in as `h`, so node can test this file (scripts/check-devices.mjs).
+import { SLOTS, LEASE_SSH, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, leaseMachine, useLeaseMachine, DEVICES_KEY, spanText } from "./leases.js";
+
+export const READ_MS = 10000;
+export const IDLE_MS = 10 * 60000;  // as long as `ad` keeps a lease alive after its holder's last command (LEASE_IDLE)
+export const GONE_MS = 2 * 60000;   // a missing session counts only with no use for this long, and on two reads in a row
+const STALE_MS = 30000;             // no good read for this long: nothing is shown rather than old times
+
+// After LEASE_SCRIPT's output and a "@@devices" line: `slot|phone <name> <serial>` for ad's named targets (a slot is one ad
+// can start and stop), `up <serial>` for what the machine's running adb server has connected (never starts one),
+// `session <id>` for each running Claude session, `used <device> <ms>` for the last command on each device. The log is
+// read backwards and only until every leased device has been seen.
+export const DEVICE_SCRIPT = `${LEASE_SCRIPT}; echo "@@devices"
+now=$(date +%s); S="$HOME/.local/state/ad"; T="$HOME/.config/ad/targets"; want=
+for f in "$S/leases"/*; do [ -f "$f" ] || continue; e=$(sed -n 's/^expires=//p' "$f"); [ "\${e:-0}" -gt "$now" ] && want="$want \${f##*/}"; done
+[ -f "$T" ] && awk '!/^#/ && NF { s = v = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^#/) break; if (index($i, "start=") == 1) s = 1; if (index($i, "via=") == 1) v = 1 } print (s && v ? "slot" : "phone"), $1, $2 }' "$T"
+pgrep -x adb >/dev/null && "$HOME/Android/Sdk/platform-tools/adb" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print "up", $1 }'
+for f in "$HOME"/.claude*/sessions/[0-9]*.json; do p=\${f##*/}; kill -0 "\${p%.json}" 2>/dev/null && echo "session $(sed -n 's/.*"sessionId":"\\([^"]*\\)".*/\\1/p' "$f")"; done
+[ -n "$want" ] && for f in $(ls -r "$S/log" 2>/dev/null | grep '\\.jsonl$' | head -2); do tac "$S/log/$f"; done | awk -v want="$want" '
+  BEGIN { n = split(want, w, " "); for (i in w) need[w[i]] = 1 }
+  /"cmd":"(lease|devices)"/ || /"err":"[^"]*lease/ { next }
+  { i = index($0, "\\"target\\":\\""); if (!i) next; t = substr($0, i + 10); t = substr(t, 1, index(t, "\\"") - 1); if (t == "" || t in seen) next
+    seen[t] = 1; split($0, a, /[:,]/); print "used", t, a[2]; if (t in need && --n == 0) exit }'
+exit 0`;
+
+export function parseDevices(text) {
+  const [head, tail = ""] = String(text ?? "").split("@@devices");
+  const out = { ...parseLeases(head), targets: [], up: new Set(), sessions: new Set(), used: new Map() };
+  for (const line of tail.split("\n")) {
+    const [k, a, b] = line.trim().split(/\s+/);
+    if (!a) continue;
+    if (k === "slot" || k === "phone") out.targets.push({ name: a, serial: b ?? null, phone: k === "phone" });
+    else if (k === "up") out.up.add(a);
+    else if (k === "session") out.sessions.add(a);
+    else if (k === "used" && Number(b) > 0) out.used.set(a, Number(b));
+  }
+  return out;
+}
+
+const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; // else a person at a shell ("manual") or $AD_OWNER
+
+// The list to show, slots first: [{ name, phone, leased, up, endsAt, purpose, address, idleAt, gone }].
+//   up       true | false | null (not known: an emulator on another machine)
+//   endsAt   this computer's ms; idleAt: last used then, null while in use; address: the holder's terminal, or null
+// `state` ({ off, missing }) is kept between reads: the clocks' difference, so the times don't jitter, and the owners
+// that were missing on the last read.
+export function deviceList(parsed, nowMs, state = {}) {
+  const clock = parsed.now ? parsed.now * 1000 : nowMs, off = clock - nowMs;
+  if (state.off == null || Math.abs(off - state.off) > 3000) state.off = off;
+  const here = (ms) => ms - state.off;
+  const live = new Map(parsed.leases.filter(l => l.expires * 1000 > clock).map(l => [l.slot, l]));
+  const all = new Map();
+  for (const [name, s] of Object.entries(SLOTS)) all.set(name, { name, phone: false, serial: s.ssh === LEASE_SSH ? s.serial : null });
+  for (const t of parsed.targets) if (!all.has(t.name) && !t.phone) all.set(t.name, { name: t.name, phone: false, serial: null });
+  for (const t of parsed.targets) if (!all.has(t.name) && (live.has(t.name) || parsed.up.has(t.serial))) all.set(t.name, t);
+  for (const name of live.keys()) if (!all.has(name)) all.set(name, { name, phone: true, serial: null }); // leased by its serial
+  const missing = new Set(), list = [];
+  for (const { name, phone, serial } of all.values()) {
+    const l = live.get(name), up = serial ? parsed.up.has(serial) || (!!l?.serial && parsed.up.has(l.serial)) : null;
+    if (!l) { list.push({ name, phone, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
+    const used = Math.max(l.since * 1000, ...[name, serial, l.serial].map(k => parsed.used.get(k) ?? 0));
+    const rest = clock - used;
+    const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && rest >= GONE_MS;
+    if (lost) missing.add(l.owner);
+    list.push({ name, phone, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
+      address: l.terminal && ownCore(l) ? leaseAddress(l) : null,
+      idleAt: rest >= IDLE_MS ? here(used) : null, gone: lost && !!state.missing?.has(l.owner) });
+  }
+  state.missing = missing;
+  return list;
+}
+
+const listOf = (v) => Array.isArray(v) ? v : [];
+export const deviceNamed = (list, name) => listOf(list).find(d => d.name === name) ?? null;
+export const heldBy = (list, address) => listOf(list).filter(d => d.leased && d.address === address);
+export const isUnused = (d) => !!d?.leased && (d.gone || d.idleAt != null);
+// The second line of a device: what it is taken for, after why it may not be in use. `run`: "up" | "stopped" |
+// "unreachable" from `ad devices`, for a free emulator on another machine.
+export function deviceNote(d, now, run) {
+  if (d.leased) return [d.gone ? "its session ended" : d.idleAt != null ? `idle ${spanText(now - d.idleAt)}` : null, d.purpose].filter(Boolean).join(" · ");
+  if (d.phone) return "connected";
+  const s = d.up != null ? (d.up ? "up" : "stopped") : run;
+  return s === "up" ? "running" : s ?? "";
+}
+
+// { name: "up" | "stopped" | "unreachable" } from `ad devices`, which asks each emulator's host (some seconds).
+export const RUN_SCRIPT = 'PATH="$HOME/Android/Sdk/platform-tools:$HOME/.local/bin:$PATH" "$HOME/.claude/skills/android-control/ad" devices';
+export function parseRun(text) {
+  const line = String(text ?? "").split("\n").find(l => l.startsWith("emulators:")) ?? "";
+  return Object.fromEntries([...line.matchAll(/(\S+) \((up|stopped|unreachable)\b/g)].map(m => [m[1], m[2]]));
+}
+
+// The sidebar's hook (main.js): reads every READ_MS while the window shows. `h`: { exec, machines, shared, setShared, hidden }.
+export function startDevices(cx, h) {
+  const st = { at: -Infinity, okAt: null, busy: false };
+  const share = (v) => { if (JSON.stringify(h.shared(DEVICES_KEY) ?? null) !== JSON.stringify(v)) h.setShared(DEVICES_KEY, v); };
+  const tick = () => {
+    const now = Date.now();
+    if (h.hidden()) { st.at = -Infinity; st.okAt = null; return; }
+    st.okAt ??= now;
+    if (now - st.okAt > STALE_MS) share(null);
+    if (st.busy || now - st.at < READ_MS) return;
+    st.at = now;
+    if (!useLeaseMachine(h.machines())) { share(null); return; } // a gallery install without that machine: no exec
+    st.busy = true;
+    Promise.resolve(h.exec("sh", ["-c", DEVICE_SCRIPT], { on: leaseMachine(), timeout: 15000 })).then((r) => {
+      if (r?.code !== 0) return;
+      const t = Date.now();
+      share(deviceList(parseDevices(r.stdout), t, st));
+      st.okAt = t;
+    }).catch(() => {}).finally(() => { st.busy = false; });
+  };
+  cx.timer.every(1000, tick);
+  return st;
+}
