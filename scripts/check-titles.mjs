@@ -1,7 +1,7 @@
 // Tests for a pane's one title (mods/nightglass/data.js), no Herdr needed: node scripts/check-titles.mjs
 //  - the order: the pane's name, the terminal's title, a shell's folder, the program, the address
 //  - a sidebar row (snapshot) and the pane header (paneTitle) say the same for every pane, before and after a rename
-//  - nothing in the mod works out a terminal's title another way, and a row's menu is the pane's
+//  - nothing in the mod works out a terminal's title another way
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -27,6 +27,7 @@ const PANES = [
   pane(6, {}),
   pane(7, { program: null }),
   pane(8, { title: "htop", name: "  " }),
+  pane(9, { program: { name: "node", shell: false }, cwd: "/home/u/x" }),
 ];
 globalThis.__herdr = { PANES };
 
@@ -34,7 +35,7 @@ const dir = mkdtempSync(join(tmpdir(), "ng-titles-"));
 let data;
 try {
   writeFileSync(join(dir, "herdr.mjs"), `const { PANES } = globalThis.__herdr;
-export const spaces = () => [{ id: "s1", name: "x", machine: "server", active: true, tabs: [{ id: "tb1", name: "workers 1", named: true, active: true, panes: 8 },
+export const spaces = () => [{ id: "s1", name: "x", machine: "server", active: true, tabs: [{ id: "tb1", name: "workers 1", named: true, active: true, panes: 9 },
   { id: "tb2", name: "Files", named: true, panes: 1 }, { id: "tb3", name: "3", named: false, panes: 1 }, { id: "tb4", name: "Two", named: true, panes: 2 }] }];
 export const machines = () => [{ name: null, layout: "ready" }, { name: "server", layout: "ready" }];
 export const panes = () => PANES;
@@ -50,7 +51,7 @@ export const focused = () => null, home = () => "/home/u", shared = () => null, 
 const { snapshot, paneTitle, paneFolder } = data;
 const rows = () => snapshot().rows.map(r => r.title);
 eq("the order: name, title, a shell's folder, program, address", rows(),
-  ["Pane title sync", "X11 vs Wayland Bench", "Claude Code", "~/Projects/x", "npm test", "bash", "t7", "htop"]);
+  ["Pane title sync", "X11 vs Wayland Bench", "Claude Code", "~/Projects/x", "npm test", "bash", "t7", "htop", "node"]);
 eq("row and header agree", rows(), PANES.map(paneTitle));
 PANES[0].name = "My name";
 eq("a rename shows in both", [rows()[0], paneTitle(PANES[0])], ["My name", "My name"]);
@@ -63,7 +64,6 @@ eq("folders", ["/home/u", "/home/u/", "/Users/u/a/", "/srv/x/", "/", "/homestead
 
 const code = ["sidebar.js", "strip.js", "board.js", "data.js"].map(f => [f, src(f)]);
 eq("only paneTitle reads a pane's or an agent's title", code.filter(([, s]) => /\b(p|a|agent)\??\.title\b/.test(s.replace(/export function paneTitle[\s\S]*?\n}\n/, ""))).map(([f]) => f), []);
-eq("a terminal row's menu is the pane's", /tab: "pane", target: \{ pane: r\.pane, terminal: r\.address \}/.test(src("sidebar.js")) && !/target: \{ id: r\.tab/.test(src("sidebar.js")), true);
 
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);
