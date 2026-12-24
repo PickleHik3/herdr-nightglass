@@ -11,6 +11,9 @@ import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
 import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
 import { syncSeam } from "./seam.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
+import { DEVICES_KEY } from "./leases.js";
+import { heldBy, isUnused } from "./devices.js";
+import { devicesBtn } from "./deviceui.js";
 
 const MOD = "nightglass";
 
@@ -143,6 +146,7 @@ function rowEl(view, r, compact, onPick) {
   // changes a row's height, so the rows below never move under the pointer.
   const showNow = !compact && !!r.now && (r.focused || waiting);
   const closable = !compact && r.kind !== "offline";
+  const held = heldBy(shared(DEVICES_KEY), r.address);
   const h = showNow ? 44 : 30; // design: 44 with the "now" line, 30 without
   return h_flex().id(`tn-row-${r.address}`).w_full().min_w(0).h(h).flex_none().relative().items_stretch().rounded(6).overflow_hidden()
     .bg(r.focused ? mc : waiting ? alpha(C.red, 0.2) : CLEAR).cursor_pointer().text_size(12).text_color(r.focused ? t1 : C.muted)
@@ -162,8 +166,13 @@ function rowEl(view, r, compact, onPick) {
     .child(h_flex().w_full().h(20).gap(8).items_center()
       .child(mark(r.kind))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
-      // A live emulator leased by this agent (emu.js keeps the list): the phone glyph.
-      .when(emuLive(shared(EMU_LIVE_KEY), r.address), el => el.child(ico("phone", 12, r.focused ? t2 : C.teal)))
+      // The Android devices this agent has leased (devices.js; until that is read, emu.js's list of live emulators): the
+      // phone glyph, with their number from two on, amber while one of them is not in use.
+      .when(held.length > 0 || emuLive(shared(EMU_LIVE_KEY), r.address), el => {
+        const color = r.focused ? t2 : held.some(isUnused) ? C.amber : C.teal;
+        return el.child(h_flex().flex_none().gap(1).items_center().child(ico("phone", 12, color))
+          .when(held.length > 1, e => e.child(div().font_family(MONO).text_size(10.5).text_color(color).child(String(held.length)))));
+      })
       .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : C.muted).child(r.kind === "offline" ? "" : dur(r.ms)))
       .child(fadeUnder(h_flex().id(`tn-row-c-${r.address}`).flex_none().h(18).px(6).rounded(5).items_center().font_family(MONO).text_size(10.5)
         .bg(r.focused ? t1 : C.raised).text_color(r.focused ? lightOf(mc) : C.muted).child(r.short), closable && hover)))
@@ -487,11 +496,11 @@ const settingsBtn = () => {
   const key = bindingOf("app.settings");
   return iconBtn("tn-settings", "settings", 14, C.muted, CLEAR, key ? `Settings (${key})` : "Settings", 28, 28, () => run("app.settings"));
 };
-// The dock's last row, the very bottom of the sidebar: the toggle and Settings, then Files and Changes at the right.
+// The dock's last row, the very bottom of the sidebar: the toggle and Settings, then the Android devices, Files and Changes at the right.
 const settingsRow = () => h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(2).items_center()
   .child(toggleBtn(true)).child(settingsBtn())
   .child(div().flex_1().min_w(0).h(1))
-  .children(panelBtns(28, 28));
+  .children(devicesBtn(28, 28)).children(panelBtns(28, 28));
 // A press that no control takes drags the window (the layout's window_drag on the sidebar block): any empty part of the
 // sidebar, as the title row. Every control stops its own left press (`.on_mouse_down("left", stop)`), so pressing a row,
 // tile, capsule or button never moves the window. (The window buttons are the title row's, strip.js renderTitlebar.)
@@ -655,7 +664,7 @@ function rail(base, view, snap) {
           .when(!!m.light, el => el.child(light(m, 4, 4))))))
     )
     .child((v_flex().w_full().flex_none().items_center().gap(4))
-      .children(panelBtns(36, 32, true))
+      .children(devicesBtn(36, 32, true)).children(panelBtns(36, 32, true))
       .child(btn("tn-settings", bindingOf("app.settings") ? `Settings (${bindingOf("app.settings")})` : "Settings", () => run("app.settings"), ico("settings", 15, C.muted)))
       // the toggle is last, in a row with the full sidebar's 10 px padding: it sits where it does in the dock
       .child(h_flex().w_full().flex_none().pl(10).child(toggleBtn(false))));

@@ -9,7 +9,7 @@
 //   header   a 40 px title bar saved by an older version (hidden once; it draws nothing and starts nothing)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
 //   pane     the pane header
-//   newmenu, agentmenu, spaces          popups opened by the roles above
+//   newmenu, agentmenu, spaces, devices popups opened by the roles above
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
 import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
@@ -22,12 +22,14 @@ import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuest
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
+import { startDevices } from "./devices.js";
+import { renderDevicesPopup, loadRun } from "./deviceui.js";
 import { syncSeam } from "./seam.js";
 import { overlayTick } from "./outline.js";
 import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
-const POPUPS = ["newmenu", "agentmenu", "spaces", "colors"];
+const POPUPS = ["newmenu", "agentmenu", "spaces", "colors", "devices"];
 // The phone layout's fit_zoom steps the app zoom up to fit its 412 designed px and notes the zoom it found here;
 // coming back to this layout puts that zoom back (layout-cycle does the same when it leaves the phone layout).
 const ZOOM_BEFORE = "nightglass-phone.zoomBefore";
@@ -100,6 +102,7 @@ export default class Nightglass extends View {
       tb = startTb(cx, { run, terminals, panes, focused, machines, hc, busy: () => !!hdw.pending || emuBusy(emu) });
       emu = startEmuLauncher(cx, { run, panes, terminals, focused, machines, exec, hc, shared, setShared, hidden: windowHidden, // emulator docks (emu.js)
         busy: () => !!hdw.pending || tbBusy(tb) });
+      startDevices(cx, { exec, machines, shared, setShared, hidden: windowHidden }); // Android devices and their leases (devices.js)
     }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
     // The board reads what each waiting agent asks every 5 s while it shows (a hidden stack child doesn't run), and
@@ -132,6 +135,7 @@ export default class Nightglass extends View {
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
+    if (role === "devices") { loadRun(this, cx); cx.timer.every(5000, (cx) => cx.notify()); } // the times run on
     if (role === "newmenu") prefetchAgents(cx);
     if (role === "agentmenu") loadAgents(this, props().machine, cx);
   }
@@ -248,6 +252,7 @@ export default class Nightglass extends View {
       case "agentmenu": return renderAgentMenu(this);
       case "spaces": return renderSpacesPopup(this);
       case "colors": return renderColorsPopup();
+      case "devices": return renderDevicesPopup(this);
       default: return div();
     }
   }

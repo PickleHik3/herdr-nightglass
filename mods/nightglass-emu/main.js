@@ -10,8 +10,8 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText } from "./leases.js";
+import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -149,7 +149,11 @@ export default class EmuDock extends View {
       let list = null;
       try {
         const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
-        if (r.code === 0) list = liveLeases(parseLeases(r.stdout), Math.floor(Date.now() / 1000));
+        if (r.code === 0) {
+          const read = parseLeases(r.stdout);
+          list = liveLeases(read, Math.floor(Date.now() / 1000));
+          this.clockOff = read.now ? read.now * 1000 - Date.now() : 0; // the lease machine's clock against this one's
+        }
       } catch { list = null; }
       this.leaseBusy = false;
       if (!list) return; // unreachable: keep what shows
@@ -474,19 +478,29 @@ export default class EmuDock extends View {
       .child(div().font_weight(500).child(d.model ?? d.slot))
       .child(div().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
     const metaRow = (d) => div().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d));
-    if (devs.length === 1) return st.child(this.phoneEl(c, devs[0], L.phone, true));
+    if (devs.length === 1) return st.child(div().flex().flex_col().items_center().gap(8).child(this.phoneEl(c, devs[0], L.phone, true)).child(this.leftEl(c, devs[0])));
     if (devs.length === 2) {
       return st.children(devs.map(d => div().flex().flex_col().items_center().gap(8).min_w(0)
-        .child(label(d)).child(this.phoneEl(c, d, L.phone, true)).child(metaRow(d))));
+        .child(label(d)).child(this.phoneEl(c, d, L.phone, true)).child(metaRow(d)).child(this.leftEl(c, d))));
     }
     const [f, ...rest] = devs;
     return st
-      .child(div().flex().flex_col().items_center().gap(8).child(label(f, true)).child(this.phoneEl(c, f, L.phone, true)).child(metaRow(f)))
+      .child(div().flex().flex_col().items_center().gap(8).child(label(f, true)).child(this.phoneEl(c, f, L.phone, true)).child(metaRow(f)).child(this.leftEl(c, f)))
       .child(div().flex().flex_col().gap(16).children(rest.slice(0, 2).map(d =>
         div().id(`emu-thumb-${d.slot}`).flex().flex_col().items_center().gap(6).cursor_pointer()
           .on_click((_e, cx) => { this.order = [d.slot, ...this.order.filter(s => s !== d.slot)]; cx.notify(); })
           .child(div().flex().items_center().gap(5).text_size(11).child(this.dot(c, d, 7)).child(d.model ?? d.slot))
-          .child(this.phoneEl(c, d, L.thumb, false)))));
+          .child(this.phoneEl(c, d, L.thumb, false)).child(this.leftEl(c, d)))));
+  }
+
+  // The time left on a device's lease, after how long it has not been used (the sidebar works that out: devices.js).
+  leftEl(c, d) {
+    const now = Date.now(), info = (call("shared", DEVICES_KEY) ?? []).find?.(x => x.name === d.slot && x.leased);
+    const unused = info?.gone ? "session ended" : info?.idleAt != null ? `idle ${spanText(now - info.idleAt)}` : null;
+    return div().h(LEFT).flex_none().max_w_full().px(9).flex().items_center().gap(5).rounded(LEFT / 2).bg(c.raised).overflow_hidden().text_size(11).text_color(c.muted)
+      .when(!!unused, el => el.child(div().min_w(0).truncate().text_color(c.amber).child(`${unused} ·`)))
+      .child(div().flex_none().font_weight(500).text_color(c.fg).child(spanText(d.lease.expires * 1000 - (this.clockOff ?? 0) - now)))
+      .child(div().flex_none().child("left"));
   }
 
   // One phone: a black frame around the live screen, or "Booting" with how far along it is.
