@@ -30,6 +30,8 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
    - From this repo: copy `nightglass/layouts`, `nightglass/mods` and `nightglass/themes` (or the same three from `nightglass-phone/`) into the Herdr home.
 4. **Switch** with `herdr-app do layout.switch --name nightglass` (or `--name nightglass-phone`). Done when the window shows the sidebar with the machine headings and a **Board** button, and the Herdr home has no `layout.error` file.
 
+**Rename with F2.** Herdr binds `f2` to `tab.rename`, and Nightglass shows a pane's name, not its tab's. If the person agrees, set `"f2": "pane.rename"` in the Herdr home's `keys.json`.
+
 ### What gets installed
 
 | Mod | What it is | In the gallery folders |

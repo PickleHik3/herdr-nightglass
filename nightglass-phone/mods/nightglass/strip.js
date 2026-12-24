@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout, settings } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
-import { snapshot, short, LOCAL, mArg, mname } from "./data.js";
+import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
 import { hdwColor } from "./hdw.js";
 import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
@@ -21,17 +21,6 @@ export function summary(snap) {
   const w = live.filter(r => r.kind === "working").length;
   const i = live.filter(r => r.kind === "idle").length;
   return `${w} working · ${i} idle`;
-}
-
-// A pane's title, as the pane header and the title row say it: a mod pane its name, else title, else mod; a terminal
-// its name (pane.rename, herdr-app 0.1.17; null or absent otherwise), else its folder, else title, else program,
-// else its address.
-export function paneTitle(p) {
-  if (!p) return "";
-  const named = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null;
-  if (!p.terminal) return named || p.title || p.mod || "Mod";
-  const folder = p.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+/, "~").replace(/\/+$/, "") : "";
-  return named || folder || p.title || p.program?.name || short(p.terminal);
 }
 
 // ---- pane header ----
@@ -84,9 +73,12 @@ export function renderPane(view) {
       })
       .child(div().child(addr)).child(ico("copy", 11, C.ink)))
     .child(mark(kind))
-    .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(isJoined() && !p.focused ? C.muted : C.fg).child(paneTitle(p)))
-    .when(!!p.branch, el => el.child(h_flex().flex_none().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
-      .child(ico("branch", 11, C.muted)).child(div().whitespace_nowrap().child(p.branch))))
+    // The same title as the pane's row in the sidebar; its folder is the tooltip. In a narrow header the branch, machine
+    // and program labels give way first (down to their icons, the branch altogether), then the title.
+    .child(div().id(`tn-title-${id}`).min_w(0).flex_shrink(1).truncate().text_size(12).font_semibold().text_color(isJoined() && !p.focused ? C.muted : C.fg)
+      .when(!!p.cwd, el => el.tooltip(paneFolder(p))).child(paneTitle(p)))
+    .when(!!p.branch, el => el.child(h_flex().flex_shrink(10000).min_w(0).overflow_hidden().gap(4).items_center().font_family(MONO).text_size(10.5).text_color(C.muted)
+      .child(ico("branch", 11, C.muted)).child(div().min_w(0).truncate().child(p.branch))))
     .child(div().flex_1().min_w(0).h(1))
     // Scrolled up into the history: a pill back to the latest output. It sits right after the spacer, so the
     // machine, program and options buttons stay put when it comes and goes. `scroll` is from Herdr 0.1.16; older
@@ -98,11 +90,11 @@ export function renderPane(view) {
       .on_mouse_down("left", stop)
       .on_click(() => run("terminal.scroll", { to: "bottom", terminal: p.terminal }))
       .child(ico("chevron-down", 12, mc)).child(div().child("Latest"))))
-    .child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(C.muted)
-      .child(ico(mk === LOCAL ? "monitor" : "server", 11, mc)).child(div().whitespace_nowrap().child(mname(mk))))
+    .child(h_flex().flex_shrink(10000).min_w(11).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
+      .child(ico(mk === LOCAL ? "monitor" : "server", 11, mc)).child(div().min_w(0).truncate().child(mname(mk))))
     .child(div().w(1).h(14).flex_none().bg(C.rim))
-    .child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(C.muted)
-      .child(prog(p.program, 12, C.muted)).child(div().child(p.program?.name ?? "")))
+    .child(h_flex().flex_shrink(10000).min_w(12).overflow_hidden().gap(6).items_center().text_size(12).text_color(C.muted)
+      .child(prog(p.program, 12, C.muted)).child(div().min_w(0).truncate().child(p.program?.name ?? "")))
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); setPressed(anchorBelowRight(e, 220)); })
