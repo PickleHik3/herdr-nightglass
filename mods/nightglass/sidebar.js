@@ -398,7 +398,7 @@ function dock(view, usage, stats) {
     .when(!!usage, el => el.child(usage.head))
     .when(!!stats, el => el.child(stats))
     .when(!!usage || !!stats, el => el.child(hairline()))
-    .child(settingsRow((view.width ?? 264) < 200));
+    .child(settingsRow((view.width ?? nodePx("sidebar") ?? 264) / zoom() < 200));
 }
 
 // Disk: a used bar like cpu/ram, and what's free as the text (df's Available, so the two agree).
@@ -497,11 +497,14 @@ const settingsBtn = () => {
   return iconBtn("tn-settings", "settings", 14, C.muted, CLEAR, key ? `Settings (${key})` : "Settings", 28, 28, () => run("app.settings"));
 };
 // The dock's last row, the very bottom of the sidebar: the toggle and Settings, then the Android devices, Files and Changes at the right.
-// `tight`: under 200 px there is no room for the numbers beside their icons.
-const settingsRow = (tight) => h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(tight ? 0 : 2).items_center()
-  .child(toggleBtn(true)).child(settingsBtn())
-  .child(div().flex_1().min_w(0).h(1))
-  .children(devicesBtn(tight ? 26 : 28, 28, tight)).children(panelBtns(tight ? 26 : 28, 28, tight));
+// `narrow`: under 200 px there is no room for the numbers beside their icons, once the devices button is there.
+const settingsRow = (narrow) => {
+  const devices = devicesBtn(narrow ? 26 : 28, 28, narrow), tight = narrow && devices.length > 0;
+  return h_flex().id("tn-dockrow").w_full().h(28).flex_none().gap(tight ? 0 : 2).items_center()
+    .child(toggleBtn(true)).child(settingsBtn())
+    .child(div().flex_1().min_w(0).h(1))
+    .children(devices).children(panelBtns(tight ? 26 : 28, 28, tight));
+};
 // A press that no control takes drags the window (the layout's window_drag on the sidebar block): any empty part of the
 // sidebar, as the title row. Every control stops its own left press (`.on_mouse_down("left", stop)`), so pressing a row,
 // tile, capsule or button never moves the window. (The window buttons are the title row's, strip.js renderTitlebar.)
