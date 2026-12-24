@@ -3,7 +3,7 @@
 //  - DEVICE_SCRIPT itself, in a made-up home folder
 //  - every mod file parses (most import Herdr, so no other check loads them)
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, startDevices, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
@@ -35,6 +35,8 @@ const used = (n, minAgo) => `used ${n} ${MS - minAgo * MIN * 1000}`;
 eq("an expired lease is free", deviceNamed(list([lease("emu", { left: -1 })], []), "emu").leased, false);
 eq("never used: idle since it was taken", deviceNamed(list([lease("emu", { age: 25 })], [`session ${S1}`]), "emu").idleAt, MS - 25 * MIN * 1000);
 eq("just taken: not idle, whatever the last holder did", deviceNamed(list([lease("emu", { age: 1 })], [used("emu", 300)]), "emu").idleAt, null);
+eq("a command still running: in use, whatever the log says", isUnused(deviceNamed(list([lease("emu")], [used("emu", 47), "busy emu"]), "emu")), false);
+eq("a phone given by host name, connected by address", list([], ["phone pong np2:5555", "addr pong 100.1.2.3:5555", "up 100.1.2.3:5555"]).slice(5).map(d => [d.name, d.up]), [["pong", true]]);
 eq("used through its serial", deviceNamed(list([lease("emu")], [used("emu", 40), used("emulator-5554", 1)]), "emu").idleAt, null);
 eq("a leased phone that isn't connected, and one leased by serial", list([lease("surface", { term: "t2" }), lease("emulator-5586")], TARGETS).slice(5).map(d => [d.name, d.leased, d.address]),
   [["surface", true, "server/t2"], ["emulator-5586", true, "server/t1"]]);
@@ -65,21 +67,26 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   for (const d of [join(S, "leases"), join(S, "log"), join(home, ".config/ad"), join(home, ".claude_x/sessions")]) mkdirSync(d, { recursive: true });
   const put = (slot, owner, exp, since) => writeFileSync(join(S, "leases", slot), `owner=${owner}\npurpose=p q\nexpires=${exp}\nstarted_emu=1\nsince=${since}\nterminal=t9\nterminal_core=default\n`);
   put("office", S1, now + 3600, now - 7200); put("emu", S2, now + 600, now - 7200); put("omen", S1, now - 5, now - 7200);
-  writeFileSync(join(home, ".config/ad/targets"), "# c\npong np2:5555 drop=termux # x\noffice 127.0.0.1:5555 via=h start=a stop=b\npong-office 1.2.3.4:5555 via=h # start=no\n");
-  writeFileSync(join(home, `.claude_x/sessions/${process.pid}.json`), `{"pid":${process.pid},"sessionId":"${S1}","cwd":"/x"}`); // no newline at its end, as Claude writes it
+  writeFileSync(join(home, ".config/ad/targets"), "# c\npong localhost drop=termux # x\noffice 127.0.0.1:5555 via=h start=a stop=b\npong-office 1.2.3.4:5555 via=h # start=no\n");
+  writeFileSync(join(home, `.claude_x/sessions/${process.pid}.json`), `{"pid":${process.pid},"sessionId":"${S1}","cwd":"/x","formerNames":[{"name":"n","sessionId":"${S2}"}]}`); // no newline at its end, as Claude writes it
   writeFileSync(join(home, ".claude_x/sessions/999999999.json"), `{"pid":999999999,"sessionId":"${S2}"}`);
-  const row = (minAgo, target, cmd, args = "", exit = 0, err = "") => `{"t":${(now - minAgo * 60) * 1000},"ms":5,"run":"","target":"${target}","cmd":"${cmd}","args":"${args}","exit":${exit}${err ? `,"err":"${err}"` : ""}}`;
-  writeFileSync(join(S, "log/2026-01-01.jsonl"), row(90, "emu", "tap") + "\n");
+  const row = (minAgo, target, cmd, args = "", exit = 0, err = "", mins = 0) => `{"t":${(now - (minAgo + mins) * 60) * 1000},"ms":${mins * 60000 + 5},"run":"","target":"${target}","cmd":"${cmd}","args":"${args}","exit":${exit}${err ? `,"err":"${err}"` : ""}}`;
+  writeFileSync(join(S, "log/2026-01-01.jsonl"), row(90, "emu", "tap") + "\n" + row(80, "emu", "logcat", "", 0, "", 47) + "\n");
   writeFileSync(join(S, "log/2026-01-02.jsonl"), [row(50, "office", "tap"), row(18, "office", "top", 'say \\"target\\":\\"emu\\"'), row(9, "office", "tap", "", 1, "office is leased by x"),
     row(3, "office", "lease", "acquire"), row(1, "", "devices")].join("\n") + "\n");
+  mkdirSync(join(home, "android-control"));
+  writeFileSync(join(home, "android-control/ad"), "#!/usr/bin/env bash\nread -r _\n");
+  const run = ["ng-dev", "ng-other"].map((d, i) => spawn("bash", [join(home, "android-control/ad"), "-s", d, ...(i ? ["lease", "acquire", "--wait"] : ["logcat"])], { stdio: ["pipe", "ignore", "ignore"] }));
+  await new Promise(r => setTimeout(r, 150));
   try {
     const p = parseDevices(execFileSync("sh", ["-c", DEVICE_SCRIPT], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" }));
-    eq("script: targets", p.targets, [{ name: "pong", serial: "np2:5555", phone: true }, { name: "office", serial: "127.0.0.1:5555", phone: false }, { name: "pong-office", serial: "1.2.3.4:5555", phone: true }]);
+    eq("script: targets", p.targets, [{ name: "pong", serial: "localhost:5555", phone: true, addr: "127.0.0.1:5555" }, { name: "office", serial: "127.0.0.1:5555", phone: false }, { name: "pong-office", serial: "1.2.3.4:5555", phone: true }]);
     eq("script: only sessions that run", [...p.sessions], [S1]);
-    eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 90]]);
+    eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 80]]);
+    eq("script: a running command, not one waiting for a lease", [p.busy.has("ng-dev"), p.busy.has("ng-other")], [true, false]);
     const l = deviceList(p, Date.now());
     eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["office", true, "p q"]]);
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { for (const c of run) c.kill(); rmSync(home, { recursive: true, force: true }); }
 }
 { // the hook: one read at a time, nothing without the machine, nothing stale
   const store = {}, real = Date.now; let t = MS, tick, calls = 0, fail = false, names = [{ name: "server" }];

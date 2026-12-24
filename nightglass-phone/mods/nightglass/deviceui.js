@@ -33,11 +33,12 @@ export function devicesBtn(w, h, compact) {
     .when(leased.length > 0 && compact, el => el.child(div().absolute().top(1).right(1).px(4).rounded(5).bg(C.raised).font_family(MONO).text_size(9.5).text_color(color).child(String(leased.length))))];
 }
 
-// Whether the free emulators on other machines run: only their hosts know, so it is asked when the list opens.
+// Whether the free emulators on other machines run: only their hosts know, so it is asked when the list opens, and
+// again every RUN_MS while it stays open.
 export function loadRun(view, cx) {
   const list = shared(DEVICES_KEY), last = shared(RUN_KEY);
   if (!Array.isArray(list) || !list.some(d => !d.leased && !d.phone && d.up == null)) return;
-  if (last && Date.now() - last.at < RUN_MS) return;
+  if (view.asking || (last && Date.now() - last.at < RUN_MS)) return;
   if (!useLeaseMachine(machines())) return;
   view.asking = true;
   cx.spawn(async (cx) => {
