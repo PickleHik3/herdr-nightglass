@@ -34,7 +34,8 @@ const dir = mkdtempSync(join(tmpdir(), "ng-titles-"));
 let data;
 try {
   writeFileSync(join(dir, "herdr.mjs"), `const { PANES } = globalThis.__herdr;
-export const spaces = () => [{ id: "s1", name: "x", machine: "server", active: true, tabs: [{ id: "tb1", name: "workers 1", named: true, active: true }] }];
+export const spaces = () => [{ id: "s1", name: "x", machine: "server", active: true, tabs: [{ id: "tb1", name: "workers 1", named: true, active: true, panes: 8 },
+  { id: "tb2", name: "Files", named: true, panes: 1 }, { id: "tb3", name: "3", named: false, panes: 1 }, { id: "tb4", name: "Two", named: true, panes: 2 }] }];
 export const machines = () => [{ name: null, layout: "ready" }, { name: "server", layout: "ready" }];
 export const panes = () => PANES;
 export const agents = () => PANES.filter(p => p.status).map(p => ({ address: p.terminal, title: p.title, pane_name: p.name, program: p.program }));
@@ -56,6 +57,8 @@ eq("a rename shows in both", [rows()[0], paneTitle(PANES[0])], ["My name", "My n
 PANES[0].name = null; PANES[0].title = "Next task";
 eq("the name taken off: what the agent advertises now, in both", [rows()[0], paneTitle(PANES[0])], ["Next task", "Next task"]);
 eq("mod panes: name, title, mod", [{ mod: "m", name: "N", title: "T" }, { mod: "m", title: "T" }, { mod: "m" }, null].map(paneTitle), ["N", "T", "m", ""]);
+eq("a mod pane alone in a named tab: the tab's name, under the pane's own", [{ mod: "files", title: "files", tab: "tb2" }, { mod: "files", title: "files", tab: "tb2", name: "Mine" },
+  { mod: "files", title: "files", tab: "tb3" }, { mod: "files", title: "files", tab: "tb4" }].map(paneTitle), ["Files", "Mine", "files", "files"]);
 eq("folders", ["/home/u", "/home/u/", "/Users/u/a/", "/srv/x/", "/", "/homestead/u/x", null].map(cwd => paneFolder({ cwd })), ["~", "~", "~/a", "/srv/x", "/", "/homestead/u/x", ""]);
 
 const code = ["sidebar.js", "strip.js", "board.js", "data.js"].map(f => [f, src(f)]);

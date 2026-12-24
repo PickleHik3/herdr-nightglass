@@ -5,7 +5,7 @@ import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, 
 import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx, findNode,
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
   shownPalette, paletteSwatches, pickOf, over } from "./lib.js";
-import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine } from "./data.js";
+import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine, paneTitle } from "./data.js";
 import { usageParts, syncPanels, syncPaneTint, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
 import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
@@ -249,7 +249,8 @@ function capsule(view, sp, m, compact, onPick, under) {
     .when(rows.length > 0, el => el.child(v_flex().w_full().min_w(0).p(3).pt(4).gap(1).children(rows)));
 }
 
-// Tabs with no terminal (a mod's tab: Files, a browser, ...) get a row of their own: the tab's name.
+// Tabs with no terminal (a mod's tab: Files, a browser, ...) get a row of their own: a lone pane's title and menu, as a
+// terminal's row has (its header says and renames the same); with several panes the tab's name and menu.
 function modTabs(sp) {
   const withTerm = new Set(panes().filter(p => p.terminal).map(p => p.tab));
   const tabs = spaces().find(s => s.id === sp.id)?.tabs ?? [];
@@ -257,6 +258,7 @@ function modTabs(sp) {
 }
 function modTabRow(view, sp, t, onPick) {
   const on = !!(t.active && sp.active);
+  const own = panes().filter(p => p.tab === t.id), pane = own.length === 1 ? own[0] : null;
   return h_flex().id(`tn-tab-${t.id}`).w_full().min_w(0).h(30).flex_none().px(8).gap(8).items_center().rounded(6)
     .bg(on ? C.raisedHi : CLEAR).cursor_pointer().text_size(12).text_color(on ? C.fg : C.muted)
     .hover(s => s.bg(on ? C.raisedHi : C.raised))
@@ -268,10 +270,11 @@ function modTabRow(view, sp, t, onPick) {
     })
     .on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
-      openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.id, space: sp.id } } });
+      openOverlay({ mod: "menu", kind: "popup", width: pane ? 220 : 200, props: pane ? { tab: "pane", target: { pane: pane.pane, terminal: null } }
+        : { tab: "tab", target: { id: t.id, space: sp.id } } });
     })
     .child(ico("panel", 12, on ? C.fg : C.muted))
-    .child(div().flex_1().min_w(0).truncate().when(on, el => el.font_medium()).child(String(t.name ?? "Tab")));
+    .child(div().flex_1().min_w(0).truncate().when(on, el => el.font_medium()).child(pane ? paneTitle(pane) : String(t.name ?? "Tab")));
 }
 
 // What the stats line says about a machine: how it is reached and how long it has been up (or how stale it is).
