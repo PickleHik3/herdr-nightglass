@@ -102,7 +102,7 @@ Set the label from the status line command in each login's `settings.json`, with
 [ -n "$HC_TERMINAL_ID" ] && hc label "$HC_TERMINAL_ID" claude.account=work >/dev/null 2>&1 &
 ```
 
-Use the status line and not a `SessionStart` hook: a `claude -p` helper started from a pane runs hooks with that pane's `HC_TERMINAL_ID`, and may use another login. The status line runs often, so remember the last name set and skip the call while it is the same. The tag's colours are `HDW_COLORS` in `mods/nightglass/hdw.js`; a name not in it gets a grey tag.
+Use the status line and not a `SessionStart` hook: a `claude -p` helper started from a pane runs hooks with that pane's `HC_TERMINAL_ID`, and may use another login. The status line runs often, so remember the last name set for each terminal and skip the call while it is the same. In a pane too narrow for the tag, it isn't drawn. The tag's colours are `HDW_COLORS` in `mods/nightglass/hdw.js`; a name not in it gets a grey tag.
 
 ## Layout cycle
 
