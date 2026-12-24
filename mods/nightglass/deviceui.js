@@ -39,9 +39,10 @@ export function devicesBtn(w, h, compact) {
 export function loadRun(view, cx) {
   const list = shared(DEVICES_KEY), last = shared(RUN_KEY);
   if (!Array.isArray(list) || !list.some(d => !d.leased && !d.phone && d.up == null)) return;
-  if (view.asking || (last && Date.now() - last.at < RUN_MS)) return;
+  if (view.asking || Date.now() - Math.max(last?.at ?? 0, view.askedAt ?? 0) < RUN_MS) return;
   if (!useLeaseMachine(machines())) return;
   view.asking = true;
+  view.askedAt = Date.now(); // a failed answer waits as long as a good one
   cx.spawn(async (cx) => {
     let r = null;
     try { r = await exec("sh", ["-c", RUN_SCRIPT], { on: leaseMachine(), timeout: 30000 }); } catch { r = null; }

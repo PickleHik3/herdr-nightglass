@@ -13,6 +13,7 @@ import { SLOTS, LEASE_SSH, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, lea
 export const READ_MS = 10000;
 export const IDLE_MS = 10 * 60000;  // as long as `ad` keeps a lease alive after its holder's last command (LEASE_IDLE)
 export const GONE_MS = 2 * 60000;   // a missing session counts only with no use for this long, and on two reads in a row
+const LOST_MS = 20000;              // a read without an answer for this long (exec gives up after 15 s) has lost it: hidden meanwhile
 const STALE_MS = 30000;             // no good read for this long: nothing is shown rather than old times
 
 // After LEASE_SCRIPT's output and a "@@devices" line: `slot|phone <name> <serial>` for ad's named targets (a slot is one ad
@@ -58,8 +59,8 @@ const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; // else a person
 // The list to show, slots first: [{ name, phone, leased, up, endsAt, purpose, address, idleAt, gone }].
 //   up       true | false | null (not known: an emulator on another machine)
 //   endsAt   this computer's ms; idleAt: last used then, null while in use; address: the holder's terminal, or null
-// `state` ({ off, missing }) is kept between reads: the clocks' difference, so the times don't jitter, and the owners
-// that were missing on the last read.
+// `state` ({ off, missing, was }) is kept between reads: the clocks' difference, so the times don't jitter, the owners that
+// were missing on the last read, and for a first read the devices another reader had as gone.
 export function deviceList(parsed, nowMs, state = {}) {
   const clock = parsed.now ? parsed.now * 1000 : nowMs, off = clock - nowMs;
   if (state.off == null || Math.abs(off - state.off) > 3000) state.off = off;
@@ -75,13 +76,13 @@ export function deviceList(parsed, nowMs, state = {}) {
     const l = live.get(name), ids = [name, serial, addr, l?.serial].filter(Boolean);
     const up = serial ? ids.some(k => parsed.up.has(k)) : null;
     if (!l) { list.push({ name, phone, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
-    const used = ids.some(k => parsed.busy.has(k)) ? clock : Math.max(l.since * 1000, ...ids.map(k => parsed.used.get(k) ?? 0));
-    const rest = clock - used;
-    const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && rest >= GONE_MS;
+    const ended = Math.max(l.since * 1000, ...ids.map(k => parsed.used.get(k) ?? 0));
+    const used = ids.some(k => parsed.busy.has(k)) ? clock : ended, rest = clock - used;
+    const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && clock - ended >= GONE_MS; // a running command may be one it left behind
     if (lost) missing.add(l.owner);
     list.push({ name, phone, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
       address: l.terminal && ownCore(l) ? leaseAddress(l) : null,
-      idleAt: rest >= IDLE_MS ? here(used) : null, gone: lost && !!state.missing?.has(l.owner) });
+      idleAt: rest >= IDLE_MS ? here(used) : null, gone: lost && !!(state.missing ? state.missing.has(l.owner) : state.was?.has(name)) });
   }
   state.missing = missing;
   return list;
@@ -110,23 +111,24 @@ export function parseRun(text) {
 // The sidebar's hook, and the title row's for while the sidebar is hidden (main.js): reads every READ_MS. `h`: { exec,
 // machines, shared, setShared, hidden } with `hidden` true while the window is hidden or the other one reads.
 export function startDevices(cx, h) {
-  const st = { at: -Infinity, okAt: null, busy: false };
+  const st = { at: -Infinity, okAt: null, run: null };
   const share = (v) => { if (JSON.stringify(h.shared(DEVICES_KEY) ?? null) !== JSON.stringify(v)) h.setShared(DEVICES_KEY, v); };
   const tick = () => {
     const now = Date.now();
-    if (h.hidden()) { st.at = -Infinity; st.okAt = null; return; }
+    if (h.hidden()) { st.at = -Infinity; st.okAt = st.missing = null; return; }
     st.okAt ??= now;
     if (now - st.okAt > STALE_MS) share(null);
-    if (st.busy || now - st.at < READ_MS) return;
+    if ((st.run != null && now - st.run < LOST_MS) || now - st.at < READ_MS) return;
     st.at = now;
     if (!useLeaseMachine(h.machines())) { share(null); return; } // a gallery install without that machine: no exec
-    st.busy = true;
+    const run = st.run = now;
+    if (!st.missing) st.was = new Set(listOf(h.shared(DEVICES_KEY)).filter(d => d.gone).map(d => d.name));
     Promise.resolve(h.exec("sh", ["-c", DEVICE_SCRIPT], { on: leaseMachine(), timeout: 15000 })).then((r) => {
-      if (r?.code !== 0) return;
+      if (r?.code !== 0 || st.run !== run) return;
       const t = Date.now();
       share(deviceList(parseDevices(r.stdout), t, st));
       st.okAt = t;
-    }).catch(() => {}).finally(() => { st.busy = false; });
+    }).catch(() => {}).finally(() => { if (st.run === run) st.run = null; });
   };
   cx.timer.every(1000, tick);
   return st;

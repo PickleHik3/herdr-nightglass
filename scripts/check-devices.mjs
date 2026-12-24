@@ -48,6 +48,9 @@ eq("a terminal of another core: leased, no agent", (({ leased, address }) => [le
   eq("back again: not gone", gone(list([lease("emu")], [...facts, `session ${S1}`], st)), false);
   const busy = [`session ${S2}`, used("emu", 1)], b = {};
   eq("still used (a session without a file): not gone", [gone(list([lease("emu")], busy, b)), gone(list([lease("emu")], busy, b))], [false, false]);
+  const o = {}, left = [...facts, "busy emu"];
+  eq("a command its session left running: gone all the same", [gone(list([lease("emu")], left, o)), gone(list([lease("emu")], left, o))], [false, true]);
+  eq("a first read after another reader had it as gone", [["emu"], ["omen"]].map(w => gone(list([lease("emu")], facts, { was: new Set(w) }))), [true, false]);
   const p = {};
   eq("a person at a shell is never gone", [1, 2].map(() => gone(list([lease("emu", { owner: "manual" })], facts, p))), [false, false]);
   const n = {};
@@ -84,15 +87,16 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
     eq("script: only sessions that run", [...p.sessions], [S1]);
     eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 80]]);
     eq("script: a running command, not one waiting for a lease", [p.busy.has("ng-dev"), p.busy.has("ng-other")], [true, false]);
+    p.busy.clear(); // the real devices of this computer: `ps` sees them from the made-up home too
     const l = deviceList(p, Date.now());
     eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["office", true, "p q"]]);
   } finally { for (const c of run) c.kill(); rmSync(home, { recursive: true, force: true }); }
 }
 { // the hook: one read at a time, nothing without the machine, nothing stale
-  const store = {}, real = Date.now; let t = MS, tick, calls = 0, fail = false, names = [{ name: "server" }];
+  const store = {}, real = Date.now; let t = MS, tick, calls = 0, fail = false, stuck = false, names = [{ name: "server" }];
   Date.now = () => t;
   const h = { shared: k => store[k], setShared: (k, v) => { store[k] = v; }, hidden: () => false, machines: () => names,
-    exec: async () => { calls++; return fail ? { code: 255, stdout: "" } : { code: 0, stdout: text([lease("emu")], [`session ${S1}`, used("emu", 0)]) }; } };
+    exec: async () => { calls++; if (stuck) await new Promise(() => {}); return fail ? { code: 255, stdout: "" } : { code: 0, stdout: text([lease("emu")], [`session ${S1}`, used("emu", 0)]) }; } };
   startDevices({ timer: { every: (_ms, f) => { tick = f; } } }, h);
   const step = async (ms) => { t += ms; tick(); await new Promise(r => setTimeout(r, 0)); };
   await step(0); await step(1000);
@@ -101,6 +105,10 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   eq("hook: kept through a failed read", Array.isArray(store["nightglass.devices"]), true);
   await step(READ_MS); await step(READ_MS);
   eq("hook: gone when no read works for 30 s", store["nightglass.devices"], null);
+  fail = false; stuck = true; await step(READ_MS); const asked = calls; stuck = false; await step(READ_MS);
+  eq("hook: waits for a read under way", calls, asked);
+  await step(READ_MS);
+  eq("hook: a read whose answer is lost does not stop the next", [calls, Array.isArray(store["nightglass.devices"])], [asked + 1, true]);
   names = []; const before = calls; await step(READ_MS);
   eq("hook: no lease machine, no exec", calls, before);
   Date.now = real;
