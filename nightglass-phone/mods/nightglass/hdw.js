@@ -31,9 +31,9 @@ export function claudeAccount(p, terms) {
   return name ? { name, color: HDW_COLORS[name.toLowerCase()] ?? null } : null;
 }
 // Whether the tag has room in a header `w` px wide (0: not measured yet, taken as room). It never shrinks, so without
-// this it would push the pane options button out: the rest needs 205 px with the title gone and the labels down to their
+// this it would push the pane options button out: the rest needs 218 px with the title gone and the labels down to their
 // icons, 75 more while the "Latest" pill shows (`scrolled`); the tag its text, padding and gap, 130 at most.
-export const tagFits = (w, name, scrolled) => !(w > 0) || w >= 205 + (scrolled ? 75 : 0) + Math.min(130, 26 + 6.5 * name.length);
+export const tagFits = (w, name, scrolled) => !(w > 0) || w >= 218 + (scrolled ? 75 : 0) + Math.min(130, 26 + 6.5 * name.length);
 
 // ---- placement ----
 // Quadrants: 1 top left, 2 top right, 3 bottom left, 4 bottom right. The app places a running terminal with
