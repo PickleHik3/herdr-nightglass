@@ -2,7 +2,7 @@
 //  - hdwColor from a fake terminals() list
 //  - placeTick against a small fake app: the commands it runs for workers 1-5, a freed quadrant, a parked worker
 //  - the `hdw.placed` claim: two windows racing, foreign / parked / stale claims, remote addresses, failed writes
-import { hdwColor, claudeAccount, placeTick, newPlaceState, labelArgs, parseClaim } from "../mods/nightglass/hdw.js";
+import { hdwColor, claudeAccount, tagFits, placeTick, newPlaceState, labelArgs, parseClaim } from "../mods/nightglass/hdw.js";
 
 let fails = 0;
 const eq = (name, got, want) => {
@@ -34,14 +34,19 @@ const claude = { key: "claude" }, aterms = [
   { address: "box/a2", labels: { "claude.account": "work" } },
   { address: "box/a3", labels: { "hdw.worker": "w", "hdw.account": "lib" } },
   { address: "box/a4", labels: {} },
+  { address: "box/a5", labels: { "claude.account": "syd", "hdw.account": "lib" } },
 ];
 const acctOf = (terminal, program = claude, app = null) => JSON.stringify(claudeAccount({ terminal, program, app }, aterms));
 eq("account tag", acctOf("box/a1"), '{"name":"famn","color":"#8b5cf6"}');
 eq("account not in the table", acctOf("box/a2"), '{"name":"work","color":null}');
 eq("a worker's account", acctOf("box/a3"), '{"name":"lib","color":"#f59e0b"}');
+eq("both labels: the one Claude itself set", acctOf("box/a5"), '{"name":"syd","color":"#22c55e"}');
 eq("no account label", acctOf("box/a4"), "null");
 eq("back in the shell: no tag", acctOf("box/a1", { key: "shell" }), "null");
 eq("another agent: no tag", acctOf("box/a1", { key: "codex" }, "codex"), "null");
+eq("tag room: unmeasured, 275 px, scrolled up, wide and scrolled up, too narrow, a long name",
+  [tagFits(0, "syd", true), tagFits(275, "syd", false), tagFits(275, "syd", true), tagFits(340, "syd", true), tagFits(240, "famn", false), tagFits(300, "a-very-long-account-name", false)].join(),
+  "true,true,false,true,false,false");
 eq("mod pane: no tag", JSON.stringify(claudeAccount({ terminal: null }, aterms)), "null");
 
 // ---- a fake app ----
