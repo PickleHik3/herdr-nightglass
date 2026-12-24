@@ -35,7 +35,7 @@ export function paneTitle(p) {
     const tab = text(p.name) ? null : spaces().flatMap(s => s.tabs ?? []).find(t => t.id === p.tab);
     return text(p.name) || (tab?.named && tab.panes === 1 && text(tab.name)) || text(p.title) || p.mod || "Mod";
   }
-  return text(p.name) || text(p.title) || (p.status == null && paneFolder(p)) || p.program?.name || short(p.terminal);
+  return text(p.name) || text(p.title) || (p.status == null && p.program?.shell !== false && paneFolder(p)) || p.program?.name || short(p.terminal);
 }
 // What an agent reported (OSC 7501 report), when the core carries a readable message.
 function reportText(term) {
