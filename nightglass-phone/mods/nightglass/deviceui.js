@@ -20,6 +20,7 @@ export function devicesBtn(w, h, compact) {
   const leased = list.filter(d => d.leased), unused = leased.filter(isUnused).length;
   const tip = `Android devices: ${leased.length} of ${list.length} leased${unused ? `, ${unused} not in use` : ""}`;
   const color = unused ? C.amber : C.muted, height = heightOf(list.length);
+  const badge = compact && w >= 32; // a narrower button has no room for it: its icon takes the colour
   return [h_flex().id("tn-devices").h(h).min_w(w).px(leased.length && !compact ? 7 : 0).gap(5).flex_none().relative().justify_center().items_center().rounded(9)
     .bg(CLEAR).cursor_pointer().hover(s => s.bg(C.raised)).tooltip(tip)
     // The list opens above the button, which is at the window's bottom.
@@ -28,9 +29,9 @@ export function devicesBtn(w, h, compact) {
       setPressed(e?.local_position ? { x: Math.max(8, Math.round(e.position.x - e.local_position.x)), y: Math.max(8, Math.round(e.position.y - e.local_position.y - height - 6)) } : "pointer");
     })
     .on_click(() => openOverlay({ mod: "nightglass", kind: "popup", frame: "none", width: W, height, at: getPressed(), props: { role: "devices", h: height } }))
-    .child(ico("phone", 13, C.muted))
+    .child(ico("phone", 13, compact && !badge ? color : C.muted))
     .when(leased.length > 0 && !compact, el => el.child(div().font_family(MONO).text_size(10.5).text_color(color).child(String(leased.length))))
-    .when(leased.length > 0 && compact, el => el.child(div().absolute().top(1).right(1).px(4).rounded(5).bg(C.raised).font_family(MONO).text_size(9.5).text_color(color).child(String(leased.length))))];
+    .when(leased.length > 0 && badge, el => el.child(div().absolute().top(1).right(1).px(4).rounded(5).bg(C.raised).font_family(MONO).text_size(9.5).text_color(color).child(String(leased.length))))];
 }
 
 // Whether the free emulators on other machines run: only their hosts know, so it is asked when the list opens, and
