@@ -21,6 +21,19 @@ function tildePath(cwd) {
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
+// A pane's folder, "~" for a home folder on any machine.
+export const paneFolder = (p) => p?.cwd ? p.cwd.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "~").replace(/(.)\/+$/, "$1") : "";
+// A pane's one title: the sidebar, the Board, the phone's cards, the pane header and the title row all show this. The
+// name someone gave the pane (pane.rename, the only rename the mod offers for a terminal; "" takes it off again), else
+// the terminal's title (what Claude or another agent advertises), else a shell's folder, else the program, else the
+// address. A mod pane: its name, else title, else mod.
+export function paneTitle(p) {
+  if (!p) return "";
+  const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
+  const said = text(p.name) || text(p.title);
+  if (!p.terminal) return said || p.mod || "Mod";
+  return said || (p.status == null && paneFolder(p)) || p.program?.name || short(p.terminal);
+}
 // What an agent reported (OSC 7501 report), when the core carries a readable message.
 function reportText(term) {
   const r = term?.report;
@@ -86,7 +99,7 @@ export function snapshot() {
           address: p.terminal, short: addr, pane: p.pane, space: s.id, spaceName: s.name, tab: tab.id, tabName: tab.name,
           tabActive: tab.active, spaceActive: s.active, machine: m.key, machineName: m.name,
           status, kind: offline ? "offline" : status, agent, program: prog,
-          title: (agent && a?.title) || p.title || prog?.name || addr,
+          title: paneTitle(p),
           cwd, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
           pinned: !!a?.pinned, seq: a?.seq ?? 0,
           ms: since(p.terminal, raw, term, tab, now, a?.since),
