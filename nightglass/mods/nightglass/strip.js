@@ -114,7 +114,7 @@ export function renderPane(view) {
 // ---- the title row: the focused pane's title at the left, the window buttons at the right ----
 // A slim row over the work column (layout block "titlebar", window_drag): a press nothing takes drags the window, the
 // buttons stop it. It says "Board" while the board shows and nothing in the empty view.
-export function renderTitlebar() {
+export function renderTitlebar(view) {
   // What the main stack shows decides: the terminals (main), the Board, or the empty view.
   const shown = findNode(layout(), "main-stack")?.active ?? "main";
   let title = "", icon = null, color = C.muted;
@@ -133,7 +133,7 @@ export function renderTitlebar() {
     .when(!!icon, el => el.child(ico(icon, 12, color)))
     .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.muted).child(title))
     .child(div().flex_1().min_w(0).h(1))
-    .children(windowButtons(26));
+    .children(windowButtons(26, view));
 }
 
 // ---- empty view: a machine with no spaces, shown in the main stack instead of the terminals ----
