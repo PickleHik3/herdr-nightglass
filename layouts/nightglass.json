@@ -60,7 +60,7 @@
     "close_button": {
       "kind": "switch",
       "label": "Close button",
-      "description": "A close button at the top right on Linux desktops that draw no window buttons, such as Hyprland.",
+      "description": "A close button at the top right on Linux desktops that draw none, such as Hyprland.",
       "default": true
     }
   },
