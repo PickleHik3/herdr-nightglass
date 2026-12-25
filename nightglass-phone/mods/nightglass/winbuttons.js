@@ -22,12 +22,14 @@ function shownButtons() {
 }
 
 // Each stops its left press, so pressing one never drags the window. An empty list where there is nothing to draw.
-// view: the one drawing them; it remembers the pointer on close, whose glyph takes the ink that reads on red.
-export const windowButtons = (size, view) => shownButtons().map(([id, icon, command]) => {
+// Close turns red under the pointer, with a glyph that reads on red: a second face over the plain one, shown by its own
+// hover style. (An on_hover flag can miss the pointer leaving after a press or a key, and left that glyph on no red.)
+export const windowButtons = (size) => shownButtons().map(([id, icon, command]) => {
+  const face = (el, color) => el.flex_none().justify_center().items_center().rounded(8).child(ico(icon, 12, color));
   const close = command === "window.close";
-  return h_flex().id(id).w(size).h(size).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
-    .hover(s => s.bg(close ? C.red : C.raised))
-    .when(close, el => el.on_hover((over, cx) => { if (view.closeHover !== over) { view.closeHover = over; cx.notify(); } }))
-    .on_mouse_down("left", stop).on_click(() => run(command))
-    .child(ico(icon, 12, close && view.closeHover ? C.ink : C.muted));
+  return face(h_flex().id(id).relative().w(size).h(size), C.muted).cursor_pointer()
+    .when(!close, el => el.hover(s => s.bg(C.raised)))
+    .when(close, el => el.child(face(h_flex().id(`${id}-hot`).absolute().top(0).left(0).size_full(), C.ink)
+      .bg(C.red).opacity(0).hover(s => s.opacity(1))))
+    .on_mouse_down("left", stop).on_click(() => run(command));
 });

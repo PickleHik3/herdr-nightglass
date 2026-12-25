@@ -516,7 +516,7 @@ const zoom = () => Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
 // The brand row: logo, "herdr", "+". It drags the window (the sidebar block's window_drag); the toggle and the window
 // buttons are elsewhere (the dock's last row, the title row).
 function brand(view, snap) {
-  const wins = ownButtons(view);
+  const wins = ownButtons();
   return h_flex().id("tn-brand").w_full().h(28).flex_none().gap(4).items_center()
     .child(h_flex().size(22).flex_none().ml(2).rounded(6).bg(C.accent).justify_center().items_center().child(ico("logo", 14, C.onAccent)))
     .child(div().flex_1().min_w(0).pl(6).text_size(14).font_semibold().text_color(C.fg).truncate().child("herdr"))
@@ -525,7 +525,7 @@ function brand(view, snap) {
     .when(wins.length > 0, el => el.child(div().w(1).h(16).flex_none().mx(2).bg(C.rim)).children(wins));
 }
 const hasTitlebar = () => { const n = findNode(layout(), "titlebar"); return !!n && !n.hidden; };
-const ownButtons = (view) => hasTitlebar() ? [] : windowButtons(22, view);
+const ownButtons = () => hasTitlebar() ? [] : windowButtons(22);
 
 const sampleTerm = (snap) => snap.rows.map(r => r.short).filter(Boolean)
   .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
@@ -636,7 +636,7 @@ function rail(base, view, snap) {
     .bg(on ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(C.raisedHi)).tooltip(tip)
     .on_mouse_down("left", stop).on_click(press).child(child);
   const board = boardShown();
-  const wins = ownButtons(view);
+  const wins = ownButtons();
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
     // the middle scrolls (short windows); Files / Changes / Settings and the toggle below stay
     .child((v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())

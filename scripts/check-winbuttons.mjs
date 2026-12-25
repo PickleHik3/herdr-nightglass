@@ -30,7 +30,7 @@ try {
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 const ALL = ["tn-win-min", "tn-win-max", "tn-win-close"], CLOSE = ["tn-win-close"];
-const shown = (win, opts = {}) => { T.win = win; T.opts = opts; return mod.windowButtons(26, {}).map(e => e.name); };
+const shown = (win, opts = {}) => { T.win = win; T.opts = opts; return mod.windowButtons(26).map(e => e.name); };
 const linux = { platform: "linux", titlebar: "none", buttons: false };
 
 eq("Linux, the app leaves the buttons to the layout (GNOME, KDE): all three", shown({ ...linux, buttons: true }), ALL);
@@ -43,7 +43,7 @@ eq("macOS draws its own: none", shown({ ...linux, platform: "macos" }), []);
 eq("Windows: all three", shown({ platform: "windows", titlebar: "none", buttons: true }), ALL);
 eq("no window (herdr-app check): none", shown(null), []);
 T.win = linux; T.opts = {};
-mod.windowButtons(26, {})[0].click();
+mod.windowButtons(26)[0].click();
 eq("a click on the lone button closes the window", T.ran, ["window.close"]);
 
 console.log(fails ? `\n${fails} failed` : "\nall passed");
