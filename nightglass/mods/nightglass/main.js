@@ -251,7 +251,7 @@ export default class Nightglass extends View {
       case "strip": return div();
       case "board": return renderBoard(this);
       case "pane": return renderPane(this);
-      case "titlebar": syncSeam(this); return renderTitlebar();
+      case "titlebar": syncSeam(this); return renderTitlebar(this);
       case "empty": return renderEmpty();
       case "newmenu": return renderNewMenu(this);
       case "agentmenu": return renderAgentMenu(this);

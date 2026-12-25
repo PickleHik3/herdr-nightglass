@@ -22,6 +22,12 @@ function shownButtons() {
 }
 
 // Each stops its left press, so pressing one never drags the window. An empty list where there is nothing to draw.
-export const windowButtons = (size) => shownButtons().map(([id, icon, command]) => h_flex().id(id).w(size).h(size).flex_none()
-  .justify_center().items_center().rounded(8).cursor_pointer().hover(s => s.bg(command === "window.close" ? C.red : C.raised))
-  .on_mouse_down("left", stop).on_click(() => run(command)).child(ico(icon, 12, C.muted)));
+// view: the one drawing them; it remembers the pointer on close, whose glyph takes the ink that reads on red.
+export const windowButtons = (size, view) => shownButtons().map(([id, icon, command]) => {
+  const close = command === "window.close";
+  return h_flex().id(id).w(size).h(size).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
+    .hover(s => s.bg(close ? C.red : C.raised))
+    .when(close, el => el.on_hover((over, cx) => { if (view.closeHover !== over) { view.closeHover = over; cx.notify(); } }))
+    .on_mouse_down("left", stop).on_click(() => run(command))
+    .child(ico(icon, 12, close && view.closeHover ? C.ink : C.muted));
+});
