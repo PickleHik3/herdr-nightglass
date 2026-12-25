@@ -2,13 +2,14 @@
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, window, layout, settings } from "herdr";
+import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, layout, settings } from "herdr";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
 import { hdwColor, claudeAccount, tagFits } from "./hdw.js";
 import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 import { outline } from "./outline.js";
+import { windowButtons } from "./winbuttons.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 
@@ -110,16 +111,6 @@ export function renderPane(view) {
       .child(ico("dots", 14, C.muted)));
 }
 
-// Window buttons: minimise, maximise, close (only where the app draws none: window().buttons). Each stops its left
-// press, so pressing one never drags the window. (Not in lib.js: that file is a byte-identical copy in the phone mods.)
-export const windowButtons = (size) => [
-  ["tn-win-min", "win-min", () => run("window.minimize"), false],
-  ["tn-win-max", "win-max", () => run("window.maximize"), false],
-  ["tn-win-close", "win-close", () => run("window.close"), true],
-].map(([id, icon, action, danger]) => h_flex().id(id).w(size).h(size).flex_none().justify_center().items_center().rounded(8)
-  .cursor_pointer().hover(s => s.bg(danger ? C.red : C.raised))
-  .on_mouse_down("left", stop).on_click(action).child(ico(icon, 12, C.muted)));
-
 // ---- the title row: the focused pane's title at the left, the window buttons at the right ----
 // A slim row over the work column (layout block "titlebar", window_drag): a press nothing takes drags the window, the
 // buttons stop it. It says "Board" while the board shows and nothing in the empty view.
@@ -142,7 +133,7 @@ export function renderTitlebar() {
     .when(!!icon, el => el.child(ico(icon, 12, color)))
     .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.muted).child(title))
     .child(div().flex_1().min_w(0).h(1))
-    .when(!!window()?.buttons, el => el.children(windowButtons(26)));
+    .children(windowButtons(26));
 }
 
 // ---- empty view: a machine with no spaces, shown in the main stack instead of the terminals ----
