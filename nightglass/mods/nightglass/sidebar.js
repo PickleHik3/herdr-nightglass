@@ -8,7 +8,8 @@ import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion
 import { snapshot, LOCAL, ALL, mkey, mArg, onArg, lastSeen, upText, statsMachine, paneTitle } from "./data.js";
 import { usageParts, syncPanels, syncPaneTint, changesKey, CHANGES_KEY } from "./header.js";
 import { boardShown, boardEnabled, showBoard, showTerminals } from "./board.js";
-import { attention, summary, EMPTY_KEY, windowButtons } from "./strip.js";
+import { attention, summary, EMPTY_KEY } from "./strip.js";
+import { windowButtons } from "./winbuttons.js";
 import { syncSeam } from "./seam.js";
 import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 import { DEVICES_KEY } from "./leases.js";
@@ -507,7 +508,7 @@ const settingsRow = (narrow) => {
 };
 // A press that no control takes drags the window (the layout's window_drag on the sidebar block): any empty part of the
 // sidebar, as the title row. Every control stops its own left press (`.on_mouse_down("left", stop)`), so pressing a row,
-// tile, capsule or button never moves the window. (The window buttons are the title row's, strip.js renderTitlebar.)
+// tile, capsule or button never moves the window. (The window buttons are the title row's, winbuttons.js.)
 // macOS draws its own traffic lights at the layout's traffic_lights; the first row starts below them.
 const macInset = () => window()?.platform === "macos" ? 18 : 0;
 const zoom = () => Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
@@ -515,14 +516,16 @@ const zoom = () => Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
 // The brand row: logo, "herdr", "+". It drags the window (the sidebar block's window_drag); the toggle and the window
 // buttons are elsewhere (the dock's last row, the title row).
 function brand(view, snap) {
+  const wins = ownButtons();
   return h_flex().id("tn-brand").w_full().h(28).flex_none().gap(4).items_center()
     .child(h_flex().size(22).flex_none().ml(2).rounded(6).bg(C.accent).justify_center().items_center().child(ico("logo", 14, C.onAccent)))
     .child(div().flex_1().min_w(0).pl(6).text_size(14).font_semibold().text_color(C.fg).truncate().child("herdr"))
     .child(newBtn(view, snap, 28, 28))
     // A layout without the title row (an older saved one with these mods): the window buttons stay here.
-    .when(!hasTitlebar() && !!window()?.buttons, el => el.child(div().w(1).h(16).flex_none().mx(2).bg(C.rim)).children(windowButtons(22)));
+    .when(wins.length > 0, el => el.child(div().w(1).h(16).flex_none().mx(2).bg(C.rim)).children(wins));
 }
 const hasTitlebar = () => { const n = findNode(layout(), "titlebar"); return !!n && !n.hidden; };
+const ownButtons = () => hasTitlebar() ? [] : windowButtons(22);
 
 const sampleTerm = (snap) => snap.rows.map(r => r.short).filter(Boolean)
   .sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0))[0] ?? "t1";
@@ -633,10 +636,11 @@ function rail(base, view, snap) {
     .bg(on ? C.raised : CLEAR).cursor_pointer().hover(s => s.bg(C.raisedHi)).tooltip(tip)
     .on_mouse_down("left", stop).on_click(press).child(child);
   const board = boardShown();
+  const wins = ownButtons();
   return floatBox(base).items_center().pt(10 + macInset()).pb(10).gap(8)
     // the middle scrolls (short windows); Files / Changes / Settings and the toggle below stay
     .child((v_flex().id("tn-rail-mid").w_full().flex_1().min_h(0).items_center().gap(8).overflow_y_scrollbar())
-      .when(!hasTitlebar() && !!window()?.buttons, el => el.child(v_flex().flex_none().gap(2).items_center().children(windowButtons(22))))
+      .when(wins.length > 0, el => el.child(v_flex().flex_none().gap(2).items_center().children(wins)))
       .child(h_flex().size(28).flex_none().rounded(8).bg(C.accent).justify_center().items_center().child(ico("logo", 16, C.onAccent)))
       .child(newBtn(view, snap, 36, 32))
       .child(btn("tn-search", `${searchHint(snap)}${bindingOf("app.palette") ? ` (${bindingOf("app.palette")})` : ""}`, () => run("app.palette"), ico("search", 14, C.muted)))
