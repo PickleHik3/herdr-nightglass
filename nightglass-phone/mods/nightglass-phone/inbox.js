@@ -12,7 +12,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, shared, setShared, openOverlay, closeOverlay, setAgentOrder, hc, notify } from "herdr";
-import { C, M, MONO, CLEAR, COLORS_KEY, alpha, mix, dur, ico, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow,
+import { C, M, MONO, CLEAR, COLORS_KEY, alpha, mix, dur, ico, prog, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow,
   shownPalette, paletteSwatches, pickOf, allColor } from "./lib.js";
 import { snapshot, LOCAL, ALL, mArg, lastSeen, statsMachine, spendText } from "./data.js";
 import { MOD, WIN, DESIGN_W, zoom, dsg, pico, ringS, popupIsOpen, popupJustClosed, swipeArea, swipeBody, watchScroll, tap, needsRows, finishedRows, isDismissed, dismissRows } from "./phone.js";
@@ -189,6 +189,7 @@ function cardTop(r) {
     .child(machineGlyph(r.machine, 20))
     .child(div().flex_none().max_w(120).truncate().font_medium().text_color(C.fg).child(r.machineName))
     .child(div().flex_1().min_w(0).truncate().child([r.spaceName, `${dur(r.ms)} ago`].filter(Boolean).join(" · ")))
+    .child(prog(r.program, 16, C.muted))
     .child(div().flex_none().px(6).py(3).rounded(6).bg(machineColor(r.machine)).font_family(MONO).text_size(10.5).font_semibold().text_color(C.ink).child(r.short));
 }
 // A collapsed card in the queue: the top row and the title; tapping it expands it (and collapses the open one).
@@ -291,6 +292,7 @@ function agentRow(view, r) {
     .text_size(13).text_color(cur ? t1 : r.kind === "offline" ? C.dim : C.muted).cursor_pointer()
     .on_click(tap(view, () => openDetail(r)))
     .child(mark(r.kind))
+    .child(prog(r.program, 16, cur ? t2 : C.muted))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().when(cur, el => el.font_semibold()).child(r.title))
       .child(div().truncate().font_family(MONO).text_size(10.5).line_height("15px").text_color(cur ? t2 : waiting ? C.red : C.muted).child(r.now)))

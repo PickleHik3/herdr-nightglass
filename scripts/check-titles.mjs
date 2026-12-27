@@ -60,6 +60,9 @@ eq("the name taken off: what the agent advertises now, in both", [rows()[0], pan
 eq("mod panes: name, title, mod", [{ mod: "m", name: "N", title: "T" }, { mod: "m", title: "T" }, { mod: "m" }, null].map(paneTitle), ["N", "T", "m", ""]);
 eq("a mod pane alone in a named tab: the tab's name, under the pane's own", [{ mod: "files", title: "files", tab: "tb2" }, { mod: "files", title: "files", tab: "tb2", name: "Mine" },
   { mod: "files", title: "files", tab: "tb3" }, { mod: "files", title: "files", tab: "tb4" }].map(paneTitle), ["Files", "Mine", "files", "files"]);
+const pi = { key: "pi", name: "Pi", shell: false };
+eq("pi's own \"π - \" goes (its icon stands there), a name or another program's title stays whole", [pane(1, { program: pi, title: "π - launcher" }), pane(1, { program: pi, title: "π - x", name: "π - mine" }),
+  pane(1, { program: pi, title: "π -" }), pane(1, { program: claude, title: "π - notes" })].map(paneTitle), ["launcher", "π - mine", "π -", "π - notes"]);
 eq("folders", ["/home/u", "/home/u/", "/Users/u/a/", "/srv/x/", "/", "/homestead/u/x", null].map(cwd => paneFolder({ cwd })), ["~", "~", "~/a", "/srv/x", "/", "/homestead/u/x", ""]);
 
 const code = ["sidebar.js", "strip.js", "board.js", "data.js"].map(f => [f, src(f)]);

@@ -241,7 +241,11 @@ export const nodePx = (id) => findNode(layout(), id)?.size?.px;
 
 // ---- icons ----
 export const ico = (name, size, color) => svg(`${M}/${name}.svg`).size(size).flex_none().text_color(color ?? C.dim);
+// Pi's own icon is a one-colour glyph with wide margins, a faint speck at these sizes beside Claude and Codex: it gets a
+// solid tile instead, white with a dark glyph on the dark themes and the other way round on the light ones.
 export function prog(p, size, color) {
+  if (p?.key === "pi" || p?.icon === "icons/pi.svg") return h_flex().size(size).flex_none().justify_center().items_center().rounded(size * 0.24).bg(C.fg)
+    .child(svg(`${M}/pi.svg`).size(size * 0.8).flex_none().text_color(C.wall));
   if (p?.icon) return (p.tint ? svg(p.icon).text_color(color ?? C.muted) : image(p.icon)).size(size).flex_none();
   return image(`${M}/herdr.png`).size(size).rounded(3).flex_none();
 }

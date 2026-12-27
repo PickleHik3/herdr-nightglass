@@ -32,6 +32,8 @@ Machine colours, eight slots: Blue, Sky, Teal, Green, Amber, Orange, Rose, Viole
 
 ## How it behaves
 
+Program icons (`prog` in `lib.js`): each terminal row has its program's icon (12 px) between the status mark and the title; cards, pane headers and agent menus have it too. Pi's one-colour glyph is drawn as a solid tile (`pi.svg`, text colour with the backdrop's colour on it), and the "π - " before its titles is left out.
+
 Status marks (10 px slot) on rows, tabs and cards:
 - waiting (the agent is blocked on you): 7 px red square (the theme's blocked colour), pulsing opacity 0.3 to 1 every 1 s for 10 s after something starts waiting, then solid; its row has a 20% red fill; its space capsule turns red-tinted with a red outline.
 - working: 6 px green dot, static.

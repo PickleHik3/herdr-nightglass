@@ -35,7 +35,9 @@ export function paneTitle(p) {
     const tab = text(p.name) ? null : spaces().flatMap(s => s.tabs ?? []).find(t => t.id === p.tab);
     return text(p.name) || (tab?.named && tab.panes === 1 && text(tab.name)) || text(p.title) || p.mod || "Mod";
   }
-  return text(p.name) || text(p.title) || (p.status == null && p.program?.shell !== false && paneFolder(p)) || p.program?.name || short(p.terminal);
+  // Pi puts "π - " before its title; its icon stands beside the title everywhere.
+  const title = p.program?.key === "pi" ? text(p.title)?.replace(/^π\s*-\s*(?=\S)/, "") : text(p.title);
+  return text(p.name) || title || (p.status == null && p.program?.shell !== false && paneFolder(p)) || p.program?.name || short(p.terminal);
 }
 // What an agent reported (OSC 7501 report), when the core carries a readable message.
 function reportText(term) {

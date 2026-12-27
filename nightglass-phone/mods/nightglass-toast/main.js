@@ -5,10 +5,10 @@
 // So on the phone layout (it has the "inbox" node) the toast is a one-line 32 px capsule at the TOP of that box
 // (opaque glass, rim, a dot tinted by kind), the rest of the box transparent; elsewhere it is the stock look.
 // lib.js is the desktop mod's, verbatim.
-import { View, div, image } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, layout } from "herdr";
-import { C, alpha, findNode, enter, startEnter } from "./lib.js";
+import { C, alpha, findNode, enter, startEnter, prog } from "./lib.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 
@@ -34,7 +34,7 @@ export default class Toast extends View {
       .child(enter(h_flex().id("toast").w_full().h(32).flex_none().px(12).gap(8).items_center().rounded(16), this.shown, 6)
         .bg(C.glassSolid).border(1).border_color(C.rim).cursor_pointer().text_size(12)
         .on_click(act)
-        .child(p.icon ? image(p.icon).size(14).flex_none() : div().size(8).rounded(4).flex_none().bg(dot))
+        .child(p.icon ? prog({ icon: p.icon }, 14) : div().size(8).rounded(4).flex_none().bg(dot))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(C.fg).child(text)));
   }
 
@@ -42,7 +42,7 @@ export default class Toast extends View {
     const t = theme();
     return enter(h_flex().id("toast").size_full().px(18).gap(12).items_center(), this.shown, 6).bg(t.popover).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(act)
-      .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"]))
+      .child(p.icon ? prog({ icon: p.icon }, 18) : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"]))
       .child(v_flex().flex_1().overflow_hidden()
         .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(p.title ?? ""))
         .when(Boolean(p.body), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(p.body ?? ""))));

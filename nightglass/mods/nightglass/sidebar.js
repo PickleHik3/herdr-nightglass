@@ -166,6 +166,7 @@ function rowEl(view, r, compact, onPick) {
     .child(v_flex().flex_1().min_w(0).pl(8).pr(5).py(3).gap(1).justify_center()
     .child(h_flex().w_full().h(20).gap(8).items_center()
       .child(mark(r.kind))
+      .child(prog(r.program, 12, r.focused ? t2 : C.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
       // The Android devices this agent has leased (devices.js; until that is read, emu.js's list of live emulators): the
       // phone glyph, with their number from two on, amber while one of them is not in use.
