@@ -43,7 +43,7 @@ export const agents = () => PANES.filter(p => p.status).map(p => ({ address: p.t
 export const terminals = () => PANES.map(p => ({ address: p.terminal }));
 export const focused = () => null, home = () => "/home/u", shared = () => null, setShared = () => null, hc = () => null;
 `);
-  writeFileSync(join(dir, "lib.mjs"), "export const notePulse = () => {}, PULSE_MS = 0, windowHidden = () => false;\n");
+  writeFileSync(join(dir, "lib.mjs"), "export const notePulse = () => {}, PULSE_MS = 0, windowHidden = () => false, dur = () => 0;\n");
   writeFileSync(join(dir, "data.mjs"), src("data.js").replace('from "herdr"', 'from "./herdr.mjs"').replace('from "./lib.js"', 'from "./lib.mjs"'));
   data = await import(pathToFileURL(join(dir, "data.mjs")));
 } finally { rmSync(dir, { recursive: true, force: true }); }

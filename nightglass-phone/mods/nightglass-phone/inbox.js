@@ -14,9 +14,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, props, shared, setShared, openOverlay, closeOverlay, setAgentOrder, hc, notify } from "herdr";
 import { C, M, MONO, CLEAR, COLORS_KEY, alpha, mix, dur, ico, mark, ring, level, machineColor, machineGlyph, nearBlack, darkOf, lightOf, anchorBelow,
   shownPalette, paletteSwatches, pickOf, allColor } from "./lib.js";
-import { snapshot, LOCAL, ALL, mArg, lastSeen, statsMachine } from "./data.js";
+import { snapshot, LOCAL, ALL, mArg, lastSeen, statsMachine, spendText } from "./data.js";
 import { MOD, WIN, DESIGN_W, zoom, dsg, pico, ringS, popupIsOpen, popupJustClosed, swipeArea, swipeBody, watchScroll, tap, needsRows, finishedRows, isDismissed, dismissRows } from "./phone.js";
-import { USAGE_KEY, STATS_KEY, PREVIEW_KEY, diskUsed, usageHeight, dialogChoices, choiceLabel, isPermission, ringColors, toolIcon, usageMachine } from "./polls.js";
+import { USAGE_KEY, STATS_KEY, PREVIEW_KEY, diskUsed, usageHeight, dialogChoices, choiceLabel, isPermission, ringColors, toolIcon, usageMachine, spendBar } from "./polls.js";
 import { actionRows } from "./newmenu.js";
 import { openDetail } from "./detail.js";
 
@@ -60,21 +60,30 @@ function header(view, snap, filter, usageRows) {
     .children(groups.map(g => h_flex().flex_none().h(36).pl(6).pr(8).gap(4).items_center().rounded(18).bg(C.raised).border(1).border_color(C.rim)
       .child(toolIcon(g.tool, ICON))
       .children(g.rows.map(ringOf))));
-  return floatBox(v_flex().id("tnp-head").w_full().flex_none().pl(10).pr(6).py(6).gap(8))
+  const s = spendOf(usageRows);
+  return floatBox(v_flex().id("tnp-head").w_full().flex_none().pl(10).pr(6).py(6))
     .child(h_flex().w_full().h(40).gap(8).items_center()
       .child(image(`${M}/herdr.png`).size(28).rounded(7).flex_none())
       .child(usage)
       .child(roundBtn("tnp-search", ico("search", 18, C.fg), false, () => run("app.palette")))
-      .child(roundBtn("tnp-plus", ico("plus", 18, view.plus ? C.onAccent : C.fg), !!view.plus, (_e, cx) => { view.plus = !view.plus; if (!view.plus) view.agentOpen = null; cx.notify(); })));
+      .child(roundBtn("tnp-plus", ico("plus", 18, view.plus ? C.onAccent : C.fg), !!view.plus, (_e, cx) => { view.plus = !view.plus; if (!view.plus) view.agentOpen = null; cx.notify(); })))
+    // The month's API spend, a thin line under the row (only when the usage tool reports one).
+    .when(!!s, el => el.child(h_flex().id("tnp-usage-spend").w_full().h(SPEND_H).flex_none().pr(4).gap(8).items_center().cursor_pointer()
+      .opacity(u?.stale ? 0.6 : 1).on_click(() => openUsage(view, usageRows.length))
+      .child(div().flex_none().text_size(11).text_color(C.muted).child(s.label))
+      .child(spendBar(s))
+      .child(div().flex_none().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(level(s.pct, C.muted)).child(spendText(s)))));
 }
+const SPEND_H = 18;
+const spendOf = (usageRows) => usageRows.length ? shared(USAGE_KEY)?.spend ?? null : null;
 // The "+" rows float over the inbox just under the header (top: the inbox's 4 px + the header's 52 px + the 8 px gap), so
 // opening them moves nothing: they used to open inside the header and push the cards and tabs down ~46 px under the finger.
 const PLUS_TOP = 64;
-function plusPanel(view, snap, filter) {
+function plusPanel(view, snap, filter, usageH) {
   const m = filter && filter !== ALL ? snap.mBy.get(filter) : statsMachine(snap, ALL);
   const close = () => { view.plus = false; view.agentOpen = null; };
   // Solid glass (the see-through one let the cards under it show between the chips).
-  return floatBox(v_flex().id("tnp-actions").absolute().top(PLUS_TOP).left(8).right(8).pl(10).pr(8).py(8).gap(6)).bg(C.glassSolid)
+  return floatBox(v_flex().id("tnp-actions").absolute().top(PLUS_TOP + usageH).left(8).right(8).pl(10).pr(8).py(8).gap(6)).bg(C.glassSolid)
     .children(actionRows(view, snap, m, (cx) => { close(); view.tab = "all"; cx?.notify(); }, shared("nightglass-phone.changes") ?? 0, false));
 }
 function openUsage(view, n) {
@@ -83,8 +92,9 @@ function openUsage(view, n) {
   if (popupIsOpen("usage") && view.usageId) { closeOverlay(view.usageId); return; }
   const z = zoom();
   const Wd = WIN.w > 0 ? dsg(WIN.w) : DESIGN_W, Hd = WIN.h > 0 ? dsg(WIN.h) : 900;
-  const h = Math.min(usageHeight(n), Math.max(160, Hd - 120));
-  view.usageId = openOverlay({ mod: MOD, kind: "popup", frame: "none", width: (Wd - 16) / Wd, height: h, at: { x: Math.round(8 * z), y: Math.round(64 * z) }, props: { role: "usage", h } });
+  const s = shared(USAGE_KEY)?.spend ? 1 : 0;
+  const h = Math.min(usageHeight(n + s), Math.max(160, Hd - 120 - s * SPEND_H));
+  view.usageId = openOverlay({ mod: MOD, kind: "popup", frame: "none", width: (Wd - 16) / Wd, height: h, at: { x: Math.round(8 * z), y: Math.round((64 + s * SPEND_H) * z) }, props: { role: "usage", h } });
 }
 
 // ---- machine cards: the filter ----
@@ -356,7 +366,7 @@ export function renderInbox(view) {
   const nAll = mine.filter(r => r.agent).length;
   const Hd = WIN.h > 0 ? dsg(WIN.h) : 860;
   // the excerpt gets what the rest of the column leaves (header, usage lines, "+" rows, cards, tabs, card chrome, pager)
-  const usageH = 0; // the usage wells share the header row
+  const usageH = spendOf(usageRows) ? SPEND_H : 0; // the usage wells share the header row, the API spend line adds to it
   const exH = Math.round(Math.max(EX_MIN, Math.min(EX_MAX, Hd - 470 - usageH))); // the "+" rows float: they take no room
   const body = [];
   if (view.tab === "needs") {
@@ -400,7 +410,7 @@ export function renderInbox(view) {
     .child(segTabs(view, q.length, q.some(x => x.kind === "waiting"), nAll))
     .child(swipeArea(watchScroll(v_flex().id("tnp-body").w_full().flex_1().min_h(0).overflow_y_scroll(), view))
       .child(swipeBody(v_flex().w_full().flex_none().gap(10)).children(body)))
-    .when(!!view.plus, el => el.child(plusPanel(view, snap, filter)));
+    .when(!!view.plus, el => el.child(plusPanel(view, snap, filter, usageH)));
 }
 
 // ---- popup: the colour of a machine ----

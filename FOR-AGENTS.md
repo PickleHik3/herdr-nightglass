@@ -92,6 +92,8 @@ These rings show the Claude Code and Codex plan limits (5-hour inside, weekly ou
 
 **Several accounts per tool.** `nightglass-usage` reads one login per tool on purpose. To show more, extend the script, or point the mod at any program that prints the same JSON. `parseUsageJson` in `mods/nightglass/data.js` defines that format, and the script's `--json` output is an example. `USAGE_CMD` in the same file is the command the mod runs.
 
+**API spend.** The same JSON may carry the organization's pay-as-you-go API cost this month, which both layouts draw as a thin bar under the rings: `"spend": {"label": "API", "limit": 200, "used": 63.2, "resets_at": 1798761600, "scope": "organization", "reported_until": 1798300800, "error": null}`, in USD. `scope` is `"console"` when the person noted the figure from the Console by hand at `reported_until`. `nightglass-usage` does not report it. `parseSpendJson` in `mods/nightglass/data.js` reads it.
+
 ## Claude account tag
 
 For a person with several Claude Code logins, one `CLAUDE_CONFIG_DIR` each: a pane running Claude shows its account's name as a small tag in the pane header. The mod reads it from the terminal's `claude.account` label, and draws nothing without one.

@@ -5,7 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, spaces, panes, machines, focused, shared, setShared, exec, hc } from "herdr";
 import { C, MONO, alpha, dur, ring, level, windowHidden } from "./lib.js";
-import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, snapshot, STATS_SCRIPT, parseStats, onArg, mkey } from "./data.js";
+import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, parseSpendJson, spendText, snapshot, STATS_SCRIPT, parseStats, onArg, mkey } from "./data.js";
 import { swipeArea, swipeBody } from "./phone.js";
 
 export const USAGE_KEY = "nightglass.usage";            // the desktop mod's key: same data, same format
@@ -14,7 +14,7 @@ export const PREVIEW_KEY = "nightglass-phone.preview";  // { address, lines, at,
 export const diskUsed = (data) => data.diskTotal > 0 ? Math.round(100 - data.diskFree / data.diskTotal * 100) : 0;
 // Popover (Glass usage panel, as the desktop's): 10 pad, legend 16, one 62 px well per account, 8 gaps, 10 pad.
 const UROW = 62;
-export const usageHeight = (n) => 20 + 16 + n * UROW + n * 8;
+export const usageHeight = (n) => 20 + 16 + n * UROW + n * 8; // n: the accounts, and one for the API spend when there is one
 
 // ---- pollers (called from timers, each with its own cx): as the desktop header does ----
 const place = (s) => {
@@ -88,13 +88,13 @@ export function pollUsage(view, cx) {
   if (view.usageTried && now - view.usageTried < wait) return;
   view.usageTried = now; view.usageBusy = true;
   cx.spawn(async (cx) => {
-    let rows = null;
+    let rows = null, spend = null;
     try {
       const r = await exec("sh", ["-c", USAGE_CMD], { on: onArg(um), timeout: 60000 });
-      if (r.code === 0) rows = parseUsageJson(r.stdout);
+      if (r.code === 0) { rows = parseUsageJson(r.stdout); spend = parseSpendJson(r.stdout); }
     } catch { rows = null; }
     view.usageBusy = false;
-    if (rows && rows.length) setShared(USAGE_KEY, { at: Date.now(), rows, stale: false });
+    if (rows && rows.length) setShared(USAGE_KEY, { at: Date.now(), rows, spend, stale: false });
     else { const prev = shared(USAGE_KEY); if (prev && !prev.stale) setShared(USAGE_KEY, { ...prev, stale: true }); }
   });
 }
@@ -162,6 +162,10 @@ export const toolIcon = (tool, size) => image(`icons/${tool === "codex" ? "codex
 const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
 export const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
 
+// The month's API spend as a thin bar (the header's line and the popover's row).
+export const spendBar = (s) => div().flex_1().min_w(0).h(4).rounded(2).bg(C.raised).overflow_hidden()
+  .child(div().h(4).rounded(2).w(`${Math.max(2, Math.min(100, s.pct))}%`).bg(level(s.pct, C.accent)));
+
 // ---- popover: usage (the desktop's Glass usage panel: legend + one well per account) ----
 export function renderUsage() {
   const p = props();
@@ -187,9 +191,16 @@ export function renderUsage() {
         .when(!!r.note, el => el.child(div().text_size(11).text_color(C.amber).truncate().child(r.note)))
         .when(!r.note, el => el.child(bar("wk", r.week, resetIn(r.weekAt))).child(bar("5h", r.five, resetIn(r.fiveAt)))));
   };
+  const spendRow = (s) => v_flex().w_full().h(UROW).flex_none().px(10).gap(6).justify_center().rounded(10).bg(s.pct >= 85 ? alpha(C.red, 0.16) : C.well)
+    .child(h_flex().w_full().gap(6).items_center()
+      .child(div().flex_none().text_size(12).font_semibold().text_color(C.fg).child(`${s.label} spend`))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(s.note ? C.amber : C.muted).child(s.note || s.scope))
+      .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(level(s.pct, C.fg)).child(spendText(s))))
+    .child(h_flex().w_full().gap(6).items_center().child(spendBar(s))
+      .child(div().w(46).flex_none().text_right().whitespace_nowrap().font_family(MONO).text_size(10.5).text_color(C.muted).child(resetIn(s.resetAt) ?? "")));
   // Glass popup: an overlay gets no backdrop blur, so its fill is the opaque glass base (C.glassSolid, as the desktop's pane header
   // and empty view), with rim, shadow_xl, radius 12. The rows scroll inside; the popover is a max height.
-  return v_flex().id("tnp-usage").w_full().max_h(p.h ?? usageHeight(rows.length)).min_h(0).bg(C.glassSolid).rounded(12).border(1).border_color(C.rim)
+  return v_flex().id("tnp-usage").w_full().max_h(p.h ?? usageHeight(rows.length + (u?.spend ? 1 : 0))).min_h(0).bg(C.glassSolid).rounded(12).border(1).border_color(C.rim)
     .shadow_xl().overflow_hidden().p(10).gap(8).opacity(u?.stale ? 0.6 : 1)
     .child(h_flex().w_full().h(16).flex_none().gap(12).items_center().text_size(11).text_color(C.muted)
       .child(h_flex().gap(5).items_center().child(div().size(9).rounded(5).border(2).border_color(C.accent)).child(div().child("outer: week")))
@@ -197,5 +208,5 @@ export function renderUsage() {
       .child(div().flex_1())
       .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(C.muted).child(u?.stale ? `stale · ${age}` : age)))
     .child(swipeArea(v_flex().id("tnp-usage-list").w_full().flex_1().min_h(0).overflow_y_scroll())
-      .child(swipeBody(v_flex().w_full().flex_none().gap(8)).children(rows.map(row))));
+      .child(swipeBody(v_flex().w_full().flex_none().gap(8)).children(rows.map(row)).children(u?.spend ? [spendRow(u.spend)] : [])));
 }
