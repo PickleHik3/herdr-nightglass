@@ -4,7 +4,7 @@
 //  - names imported from gpui-kit / gpui-base are declared in mods/nightglass/gpui-kit.d.ts, and from
 //    "herdr" in herdr.d.ts (set HERDR_DTS=<path to the app's herdr.d.ts>; skipped when unset)
 //  - every builder method called is declared in the d.ts files
-//  - lib.js and data.js are still byte-identical copies of the desktop mod's
+//  - lib.js, data.js and live.js are still byte-identical copies of the desktop mod's
 //  - the layout parses, names only this mod, every role has a case in main.js, node ids the mod uses exist
 //  - APIs the phone mod uses that the desktop mod does not use are listed; each must be in PROVEN below (proven by
 //    `herdr-app check` on app 0.1.13, see scripts/stage-role-checks.mjs) or the run fails. Names known to be absent
@@ -119,10 +119,10 @@ console.log(`phone-only API names (not used by the desktop mod): ${phoneApi.map(
   console.log(`theme tokens used: ${[...used].sort().join(", ")}`);
 }
 
-for (const f of ["lib.js", "data.js"]) {
+for (const f of ["lib.js", "data.js", "live.js"]) {
   if (readFileSync(join(PHONE, f), "utf8") !== readFileSync(join(DESK, f), "utf8")) bad(`${f} differs from the desktop copy (re-sync: cp mods/nightglass/${f} mods/nightglass-phone/)`);
 }
-console.log("lib.js, data.js: identical to the desktop mod's");
+console.log("lib.js, data.js, live.js: identical to the desktop mod's");
 
 const layout = JSON.parse(readFileSync(join(ROOT, "layouts/nightglass-phone.json"), "utf8"));
 console.log("layout JSON: valid");
@@ -221,6 +221,7 @@ console.log(`icon references checked: ${nIcons}; ring arcs: phone ring-s-*, desk
   const r = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: src, encoding: "utf8" });
   if (r.status !== 0) bad(`nightglass-toast/main.js: syntax: ${r.stderr}`);
   if (readFileSync(join(T, "lib.js"), "utf8") !== readFileSync(join(DESK, "lib.js"), "utf8")) bad("mods/nightglass-toast/lib.js differs from the desktop copy");
+  if (readFileSync(join(T, "live.js"), "utf8") !== readFileSync(join(DESK, "live.js"), "utf8")) bad("mods/nightglass-toast/live.js differs from the desktop copy");
   if (!/findNode\(layout\(\), "inbox"\)/.test(src) || !/glassSolid/.test(src) || !/\.h\(32\)/.test(src) || !/closeOverlay\(p\.overlay\)/.test(src)) bad("nightglass-toast/main.js: phone capsule (32 px, glassSolid, tap closes) or the phone-layout switch (inbox node) is missing");
   if (layout.toast !== "nightglass-toast") bad("layout: root key toast must be \"nightglass-toast\" (the capsule toast)");
   console.log("toast mod: syntax ok, lib.js identical, phone capsule only when the layout has the inbox node; the phone layout selects it (toast key)");

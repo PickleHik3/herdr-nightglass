@@ -1,7 +1,8 @@
 // nightglass: the sidebar (expanded and rail), its New popup and the rail's spaces popup.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, closeOverlay, setAgentOrder, props, spaces, focused, shared, setShared, knownAgents, window, settings, layout, panes } from "herdr";
+import { run, openOverlay, closeOverlay, setAgentOrder, props, focused, shared, setShared, knownAgents, window } from "herdr";
+import { spaces, settings, layout, panes } from "./live.js";
 import { C, M, MONO, CLEAR, alpha, mix, nearBlack, darkOf, lightOf, revealMotion, dur, ico, prog, mark, level, stop, nodePx, findNode,
   anchorBelow, anchorRight, setPressed, getPressed, bindingOf, machineColor, machineGlyph, COLORS_KEY,
   shownPalette, paletteSwatches, pickOf, over } from "./lib.js";

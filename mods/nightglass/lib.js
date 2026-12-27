@@ -1,7 +1,8 @@
 // nightglass: shared helpers (palette, icons, status marks, popup anchors, formatting).
 import { svg, image, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, keys, window, layout, shared, setShared, machines, run } from "herdr";
+import { window, shared, setShared, run } from "herdr";
+import { theme, keys, layout, machines } from "./live.js";
 // layoutOptions arrived in herdr-app 0.1.19; a named import of it would stop the whole mod loading on an older app.
 // Through the namespace a missing export is just undefined.
 import * as herdr from "herdr";
@@ -121,10 +122,12 @@ function foreignTokens(t) {
     ...LIT, light: false, hi: "#ffffff", shade: alpha("#000000", 0.45), split: "#f07ad8", splitText: "#f07ad8",
   };
 }
-let sig = null, cache = null;
+let last = null, sig = null, cache = null;
 export const C = new Proxy({}, {
   get(_o, k) {
     const t = theme();
+    if (t === last) return cache[k]; // the same object: the same render (live.js)
+    last = t;
     const s = `${t.canvas}|${t.chrome}|${t.surface}|${t.accent}|${t.foreground}|${t.blocked}|${t.working}|${t.muted}`;
     if (s !== sig) { sig = s; cache = build(t); }
     return cache[k];
