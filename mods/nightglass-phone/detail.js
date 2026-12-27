@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, shared, setShared } from "herdr";
-import { C, MONO, CLEAR, alpha, ico, mark, machineColor } from "./lib.js";
+import { C, MONO, CLEAR, alpha, ico, prog, mark, machineColor } from "./lib.js";
 import { snapshot, short } from "./data.js";
 import { pico, detailAddress, setViewState, sheetShown, setSheet, DETAIL_IDS, dismissRows, needsRows } from "./phone.js";
 import { openComposer, closeComposer, targetTerminal } from "./composer.js";
@@ -75,6 +75,7 @@ export function renderDbar(view) {
           .font_family(MONO).text_size(10.5).font_semibold().text_color(C.ink).child(String(n)))))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().min_w(0).gap(6).items_center()
+          .when(!!r, el => el.child(prog(r.program, 14, C.muted)))
           .child(div().min_w(0).truncate().font_semibold().text_color(C.fg).child(r?.title ?? (addr ? short(addr) : "No terminal")))
           // A live emulator leased by this agent (emudock.js keeps the list): the phone glyph, as on the desktop's rows.
           .when(emuLive(shared(EMU_LIVE_KEY), addr), el => el.child(ico("phone", 14, C.teal))))

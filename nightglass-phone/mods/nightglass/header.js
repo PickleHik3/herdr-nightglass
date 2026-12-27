@@ -5,7 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
 import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop, machineColor } from "./lib.js";
-import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, mkey, mname, onArg } from "./data.js";
+import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, parseSpendJson, spendText, mkey, mname, onArg } from "./data.js";
 
 export const CHANGES_KEY = "nightglass.changes"; // the focused space's git change count, { key, n }, read by the dock
 const USAGE_KEY = "nightglass.usage";
@@ -66,13 +66,13 @@ export function pollUsage(view, cx) {
   if (view.usageTried && now - view.usageTried < wait) return;
   view.usageTried = now; view.usageBusy = true;
   cx.spawn(async (cx) => {
-    let rows = null;
+    let rows = null, spend = null;
     try {
       const r = await exec("sh", ["-c", USAGE_CMD], { on: onArg(um), timeout: 60000 });
-      if (r.code === 0) rows = parseUsageJson(r.stdout);
+      if (r.code === 0) { rows = parseUsageJson(r.stdout); spend = parseSpendJson(r.stdout); }
     } catch { rows = null; }
     view.usageBusy = false;
-    if (rows && rows.length) setShared(USAGE_KEY, { at: Date.now(), rows, stale: false });
+    if (rows && rows.length) setShared(USAGE_KEY, { at: Date.now(), rows, spend, stale: false });
     else { const prev = shared(USAGE_KEY); if (prev && !prev.stale) setShared(USAGE_KEY, { ...prev, stale: true }); }
   });
 }
@@ -187,7 +187,11 @@ export function usageParts(view) {
       .child(toolIcon(g.tool, RING))
       .when(!fit.includes(g), el => el.child(div().flex_1().min_w(0).h(1)))
       .child(h_flex().flex_none().gap(GAP).items_center().children(g.rows.map(ringOf)))));
-  if (!openState) return { head, panel: null };
+  // The month's API spend (only when the usage tool reports one): sidebar.js draws it as a bar under the wells.
+  const s = u.spend;
+  const spend = s ? { label: s.label, pct: s.pct, text: spendText(s), stale: u.stale,
+    tip: [`${s.label} spend this month`, s.scope, s.resetAt ? `resets in ${resetIn(s.resetAt)}` : "", s.note].filter(Boolean).join(" · ") } : null;
+  if (!openState) return { head, spend, panel: null };
   const bar = (label, pct, reset) => h_flex().w_full().gap(6).items_center().font_family(MONO).text_size(10.5)
     .child(div().w(18).flex_none().text_color(C.muted).child(label))
     .child(div().flex_1().min_w(0).h(4).rounded(2).bg(C.raised).overflow_hidden()
@@ -221,5 +225,5 @@ export function usageParts(view) {
     .children(rows.map(row))
     .child(h_flex().id("tn-usage-fold").w_full().h(14).flex_none().justify_center().items_center().rounded(7).cursor_pointer()
       .tooltip("Collapse").hover(s => s.bg(C.raised)).on_mouse_down("left", stop).on_click(toggle).child(ico("chevron-down", 12, C.muted)));
-  return { head, panel };
+  return { head, spend, panel };
 }

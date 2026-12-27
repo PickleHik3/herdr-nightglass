@@ -166,6 +166,7 @@ function rowEl(view, r, compact, onPick) {
     .child(v_flex().flex_1().min_w(0).pl(8).pr(5).py(3).gap(1).justify_center()
     .child(h_flex().w_full().h(20).gap(8).items_center()
       .child(mark(r.kind))
+      .child(prog(r.program, 12, r.focused ? t2 : C.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
       // The Android devices this agent has leased (devices.js; until that is read, emu.js's list of live emulators): the
       // phone glyph, with their number from two on, amber while one of them is not in use.
@@ -361,15 +362,15 @@ function allGroups(view, snap, compact, onHead, onPick, under) {
 // ---- stats (inside the dock) ----
 // Labelled bars with right-aligned mono values. The machine's name and meta are the sidebar heading's; the All
 // view has no heading, so its stats keep a small one (head).
+const bar = (label, pct, text) => h_flex().w_full().h(16).flex_none().gap(10).items_center()
+  .child(div().w(56).flex_none().whitespace_nowrap().overflow_hidden().text_size(11).text_color(C.muted).child(label)) // wide enough for "Memory" at zoom, never wraps
+  .child(div().flex_1().min_w(0).h(4).rounded(2).bg(C.well).overflow_hidden()
+    .child(div().h(4).rounded(2).w(`${Math.max(2, Math.min(100, pct))}%`).bg(level(pct, C.fg))))
+  // A fixed text column, so every bar gets exactly the same length.
+  .child(div().w(STAT_TEXT_W).flex_none().text_right().whitespace_nowrap().truncate().font_family(MONO).text_size(10.5).text_color(C.fg).child(text));
 function statsBlock(view, m, head) {
   const st = view.stats?.[m.key];
   const data = st?.data;
-  const bar = (label, pct, text) => h_flex().w_full().h(16).flex_none().gap(10).items_center()
-    .child(div().w(56).flex_none().whitespace_nowrap().overflow_hidden().text_size(11).text_color(C.muted).child(label)) // wide enough for "Memory" at zoom, never wraps
-    .child(div().flex_1().min_w(0).h(4).rounded(2).bg(C.well).overflow_hidden()
-      .child(div().h(4).rounded(2).w(`${Math.max(2, Math.min(100, pct))}%`).bg(level(pct, C.fg))))
-    // A fixed text column, so every bar gets exactly the same length.
-    .child(div().w(STAT_TEXT_W).flex_none().text_right().whitespace_nowrap().truncate().font_family(MONO).text_size(10.5).text_color(C.fg).child(text));
   return v_flex().id("tn-stats").w_full().flex_none().gap(10).opacity(m.offline ? 0.6 : 1)
     .when(head, el => el.child(h_flex().w_full().h(14).gap(6).items_center()
       .child(machineIcon(m, 12, C.muted))
@@ -397,6 +398,8 @@ function dock(view, usage, stats) {
   return (floatBox(v_flex().id("tn-dock").w_full().flex_none().p(10).gap(10))).rounded_t(0).border_t(1).border_color(C.rim)
     .when(!!usage?.panel, el => el.child(usage.panel).child(hairline()))
     .when(!!usage, el => el.child(usage.head))
+    .when(!!usage?.spend, el => el.child(bar(usage.spend.label, usage.spend.pct, usage.spend.text).id("tn-usage-spend")
+      .opacity(usage.spend.stale ? 0.6 : 1).on_mouse_down("left", stop).tooltip(usage.spend.tip)))
     .when(!!stats, el => el.child(stats))
     .when(!!usage || !!stats, el => el.child(hairline()))
     .child(settingsRow((view.width ?? nodePx("sidebar") ?? 264) / zoom() < 200));

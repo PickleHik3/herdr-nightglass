@@ -1,6 +1,6 @@
 // nightglass: live data (machines, spaces, terminals as rows), machine stats and ai-usage parsing.
 import { spaces, machines, panes, agents, terminals, focused, home, shared, setShared, hc } from "herdr";
-import { notePulse, PULSE_MS, windowHidden } from "./lib.js";
+import { notePulse, PULSE_MS, windowHidden, dur } from "./lib.js";
 
 export const LOCAL = "@local";
 export const mkey = (n) => n ?? LOCAL;
@@ -35,7 +35,9 @@ export function paneTitle(p) {
     const tab = text(p.name) ? null : spaces().flatMap(s => s.tabs ?? []).find(t => t.id === p.tab);
     return text(p.name) || (tab?.named && tab.panes === 1 && text(tab.name)) || text(p.title) || p.mod || "Mod";
   }
-  return text(p.name) || text(p.title) || (p.status == null && p.program?.shell !== false && paneFolder(p)) || p.program?.name || short(p.terminal);
+  // Pi puts "π - " before its title; its icon stands beside the title everywhere.
+  const title = p.program?.key === "pi" ? text(p.title)?.replace(/^π\s*-\s*(?=\S)/, "") : text(p.title);
+  return text(p.name) || title || (p.status == null && p.program?.shell !== false && paneFolder(p)) || p.program?.name || short(p.terminal);
 }
 // What an agent reported (OSC 7501 report), when the core carries a readable message.
 function reportText(term) {
@@ -206,6 +208,19 @@ export function parseUsageJson(text) {
     };
   });
 }
+
+// The same answer's optional `spend`: { label, limit, used, resets_at, scope: "organization" | "console", reported_until, error }, this
+// month's pay-as-you-go API cost in USD. null when the tool has no figure.
+export function parseSpendJson(text) {
+  let s;
+  try { s = JSON.parse(text)?.spend; } catch { return null; }
+  if (!s || !(s.limit > 0) || typeof s.used !== "number") return null;
+  return { label: s.label || "API", limit: s.limit, used: s.used, pct: s.used / s.limit * 100, resetAt: s.resets_at ?? null,
+    scope: s.scope === "console" ? `read in the Console ${dur(Date.now() - s.reported_until * 1000)} ago` : "whole organization", note: s.error ?? "" };
+}
+// "$11", and cents only below ten dollars; "$1,250".
+export const usd = (n) => n < 10 && n % 1 ? `$${n.toFixed(2)}` : `$${String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",")}`;
+export const spendText = (s) => `${usd(s.used)}/${usd(s.limit)}`; // "$63/$200"
 
 // ---- the desktop board (board.js): agents by column, and what each waiting one asks ----
 // Columns follow the agent's status (an unreachable machine's agents keep their last one, drawn dimmed). A finished agent

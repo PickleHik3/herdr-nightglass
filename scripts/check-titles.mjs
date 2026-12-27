@@ -43,7 +43,7 @@ export const agents = () => PANES.filter(p => p.status).map(p => ({ address: p.t
 export const terminals = () => PANES.map(p => ({ address: p.terminal }));
 export const focused = () => null, home = () => "/home/u", shared = () => null, setShared = () => null, hc = () => null;
 `);
-  writeFileSync(join(dir, "lib.mjs"), "export const notePulse = () => {}, PULSE_MS = 0, windowHidden = () => false;\n");
+  writeFileSync(join(dir, "lib.mjs"), "export const notePulse = () => {}, PULSE_MS = 0, windowHidden = () => false, dur = () => 0;\n");
   writeFileSync(join(dir, "data.mjs"), src("data.js").replace('from "herdr"', 'from "./herdr.mjs"').replace('from "./lib.js"', 'from "./lib.mjs"'));
   data = await import(pathToFileURL(join(dir, "data.mjs")));
 } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -60,6 +60,9 @@ eq("the name taken off: what the agent advertises now, in both", [rows()[0], pan
 eq("mod panes: name, title, mod", [{ mod: "m", name: "N", title: "T" }, { mod: "m", title: "T" }, { mod: "m" }, null].map(paneTitle), ["N", "T", "m", ""]);
 eq("a mod pane alone in a named tab: the tab's name, under the pane's own", [{ mod: "files", title: "files", tab: "tb2" }, { mod: "files", title: "files", tab: "tb2", name: "Mine" },
   { mod: "files", title: "files", tab: "tb3" }, { mod: "files", title: "files", tab: "tb4" }].map(paneTitle), ["Files", "Mine", "files", "files"]);
+const pi = { key: "pi", name: "Pi", shell: false };
+eq("pi's own \"π - \" goes (its icon stands there), a name or another program's title stays whole", [pane(1, { program: pi, title: "π - launcher" }), pane(1, { program: pi, title: "π - x", name: "π - mine" }),
+  pane(1, { program: pi, title: "π -" }), pane(1, { program: claude, title: "π - notes" })].map(paneTitle), ["launcher", "π - mine", "π -", "π - notes"]);
 eq("folders", ["/home/u", "/home/u/", "/Users/u/a/", "/srv/x/", "/", "/homestead/u/x", null].map(cwd => paneFolder({ cwd })), ["~", "~", "~/a", "/srv/x", "/", "/homestead/u/x", ""]);
 
 const code = ["sidebar.js", "strip.js", "board.js", "data.js"].map(f => [f, src(f)]);

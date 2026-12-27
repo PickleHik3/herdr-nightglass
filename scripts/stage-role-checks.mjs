@@ -79,7 +79,7 @@ const USAGE = { at: Date.now() - 30000, stale: false, rows: [
   { tool: "claude", plan: "Max", name: "Account 3", five: 78, fiveAt: Date.now() / 1000 + 2900, week: 91, weekAt: Date.now() / 1000 + 50000, saved: Date.now() / 1000 - 600, note: "" },
   { tool: "codex", plan: "Plus", name: "Account 4", five: 5, fiveAt: Date.now() / 1000 + 16000, week: 15, weekAt: Date.now() / 1000 + 200000, saved: null, note: "" },
   { tool: "codex", plan: "", name: "Account 5", five: null, fiveAt: null, week: null, weekAt: null, saved: null, note: "no data" },
-] };
+], spend: SCEN === "usage-name" ? null : { label: "API", limit: 500, used: 312.4, pct: 62.48, resetAt: Date.now() / 1000 + 400000, scope: "whole organization", note: "" } };
 const AG = (key, name) => ({ key, name, icon: null, tint: false, tile: null, color: null, shell: false, agent: true, run: [key], installed: true });
 const SD = (cpu, mem) => ({ at: Date.now() - 4000, fail: false, data: { cpu, memPct: mem, memText: "9.9/16 GB", diskFree: 120.5, diskTotal: 512 } });
 const STATS = { "@local": SD(37, 62), "build": SD(91, 70) };
