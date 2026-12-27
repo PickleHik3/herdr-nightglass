@@ -3,7 +3,8 @@
 import { seamDue } from "./seam.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, props, spaces, panes, machines, focused, layout, shared, setShared, exec } from "herdr";
+import { run, props, focused, shared, setShared, exec } from "herdr";
+import { spaces, panes, machines, layout } from "./live.js";
 import { windowHidden, C, MONO, alpha, dur, ico, ring, level, findNode, stop, machineColor } from "./lib.js";
 import { USAGE_MACHINE, USAGE_CMD, parseUsageJson, parseSpendJson, spendText, mkey, mname, onArg } from "./data.js";
 

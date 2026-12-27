@@ -2,7 +2,8 @@
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, panes, props, exec, shared, setShared, terminals, focused, layout, settings } from "herdr";
+import { run, openOverlay, props, exec, shared, setShared, focused } from "herdr";
+import { panes, terminals, layout, settings } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
 import { hdwColor, claudeAccount, tagFits } from "./hdw.js";

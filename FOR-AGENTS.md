@@ -155,6 +155,6 @@ On the phone layout there is no room for the dock: the agent's pane is zoomed ov
 - The source is the root `layouts/`, `mods/` and `themes/`. `nightglass/` and `nightglass-phone/` are the copies the gallery installs from.
 - After any change, run `scripts/sync-gallery.sh`. `--check` reports drift.
 - Each gallery folder has a `RECIPE.md` that describes its layout in full: every size and colour, what the mod runs and stores, and the checks. Keep it in step with the code.
-- `node scripts/check-phone.mjs` fails if the phone mod's `lib.js` or `data.js` differs from the desktop's. Copy those two files verbatim.
+- `node scripts/check-phone.mjs` fails if the phone mod's `lib.js`, `data.js` or `live.js` differs from the desktop's. Copy those three files verbatim (`lib.js` and `live.js` also into `mods/nightglass-toast/`).
 - The dark and light palettes live in one table in `scripts/gen-themes.py`. Running it rewrites both themes and the `PALETTES` block of every copy of `lib.js`.
 - Design notes are in `design/`. `design/readme-artwork.html` is the source of the README hero and infographic: open it in a browser to export them.

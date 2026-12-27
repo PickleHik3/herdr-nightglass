@@ -1,5 +1,6 @@
 // nightglass: live data (machines, spaces, terminals as rows), machine stats and ai-usage parsing.
-import { spaces, machines, panes, agents, terminals, focused, home, shared, setShared, hc } from "herdr";
+import { focused, home, shared, setShared, hc } from "herdr";
+import { spaces, machines, panes, agents, terminals } from "./live.js";
 import { notePulse, PULSE_MS, windowHidden, dur } from "./lib.js";
 
 export const LOCAL = "@local";

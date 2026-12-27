@@ -13,6 +13,7 @@
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
 import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
+import { oneRead } from "./live.js";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
@@ -240,8 +241,10 @@ export default class Nightglass extends View {
   // never falls back to Herdr's larger UI default.
   render() {
     windowHidden(); // read here so the view draws again when the window shows (the poll timers pause while it is hidden)
-    const el = this.renderRole().text_size(13);
-    return POPUPS.includes(props()?.role) ? enter(el, this.shown, -4) : el;
+    return oneRead(() => { // live.js: a render has 50 ms
+      const el = this.renderRole().text_size(13);
+      return POPUPS.includes(props()?.role) ? enter(el, this.shown, -4) : el;
+    });
   }
 
   renderRole() {
