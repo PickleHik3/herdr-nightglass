@@ -26,10 +26,10 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 
 On the phone, `tlstore upgrade herdr-nightglass` brings the store's newest copy, which Herdr picks up the next time it starts.
 
-For the extras, ask your agent:
+**Extras.** Usage rings for your Claude and Codex plans, a monthly API spend bar, browser panes and a few more are off until you want them. Your agent asks which ones fit you when it installs the layout. To add one later:
 
 ```
-Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and set up the usage rings
+Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and show me the optional parts
 ```
 
 ## For agents
@@ -40,6 +40,7 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 - updating an installed copy, keeping the person's own settings
 - the mods it installs
 - the phone setup
+- the optional parts, and which ones to ask a person about
 - the Claude Code / Codex usage rings, with a one-login script in `tools/usage/`
 - the Claude account tag in the pane header, for several logins
 - the layout-cycle key
