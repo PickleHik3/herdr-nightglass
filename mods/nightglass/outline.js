@@ -8,7 +8,8 @@
 // `herdr-app status` prints) and the outline goes while something is open. Without perl it can't ask: it stays then.
 import { div } from "gpui-kit";
 import { Popup } from "gpui-base";
-import { exec, appHome, shared, setShared, panes, focused, layout } from "herdr";
+import { exec, appHome, shared, setShared, focused } from "herdr";
+import { panes, layout } from "./live.js";
 import { C, findNode, alpha, windowHidden } from "./lib.js";
 import { DOCK_MOD, DOCK_SIZES_KEY, dockOf, joinedTo, bareId } from "./leases.js";
 import { EMU_DEVS_KEY } from "./emu.js";

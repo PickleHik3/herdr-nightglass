@@ -127,9 +127,9 @@ export const C = new Proxy({}, {
   get(_o, k) {
     const t = theme();
     if (t === last) return cache[k]; // the same object: the same render (live.js)
-    last = t;
     const s = `${t.canvas}|${t.chrome}|${t.surface}|${t.accent}|${t.foreground}|${t.blocked}|${t.working}|${t.muted}`;
-    if (s !== sig) { sig = s; cache = build(t); }
+    if (s !== sig) { cache = build(t); sig = s; } // noted only once built: the app can stop a render in here
+    last = t;
     return cache[k];
   },
 });
