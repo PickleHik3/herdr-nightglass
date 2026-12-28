@@ -65,7 +65,7 @@ Before the first start, the person runs the benchmark once under Settings > Linu
 
 ## Glass
 
-Nightglass has one dark and one light theme. Glass is a switch in the layout, not another theme: **Settings > Look > Glass** (desktop layout, herdr-app 0.1.19 or newer). With it on, the sidebar writes `window_blur` and see-through fills for the half on screen into `layouts/nightglass.json` through `herdr-app do layout.set`, and turning it off puts the solid look back. It needs a desktop that blurs windows: macOS, Windows, or a Wayland compositor such as Hyprland. WSLg and Termux Launcher can't show it. Done when the desktop shows, blurred, through the gaps, the sidebar and the terminal cards. Check it with a screenshot of the screen (for example `grim` on Wayland): `herdr-app shot` never shows glass.
+Nightglass has one dark and one light theme. Glass is a switch in the layout, not another theme: **Settings > Look > Glass** (desktop layout, herdr-app 0.1.19 or newer). With it on, the sidebar writes `window_blur` and see-through fills for the half on screen into `layouts/nightglass.json` through `herdr-app do layout.set`, and turning it off puts the solid look back. It needs Linux with a compositor that blurs windows, such as Hyprland or KWin: the mod writes the layout with `sh` and `herdr-app`, so macOS and Windows aren't supported yet, and WSLg and Termux Launcher can't show the blur. Done when the desktop shows, blurred, through the gaps, the sidebar and the terminal cards. Check it with a screenshot of the screen (for example `grim` on Wayland): `herdr-app shot` never shows glass.
 
 ## Usage rings
 

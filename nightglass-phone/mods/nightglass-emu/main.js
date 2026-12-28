@@ -38,7 +38,7 @@ const alpha = (hex, a) => /^#[0-9a-f]{6}/i.test(hex ?? "") ? hex.slice(0, 7) + M
 function colors() {
   const t = call("theme") ?? {};
   const fg = t.foreground ?? "#eceef2";
-  const light = (() => { const m = /^#(..)(..)(..)/.exec(t.background ?? "#000000"); return m ? (parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16)) / 3 > 140 : false; })();
+  const light = (() => { const m = /^#(..)(..)(..)/.exec(t.surface ?? t.background ?? "#000000"); return m ? (parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16)) / 3 > 140 : false; })();
   return {
     fg, muted: t.muted ?? "#a8adba", rim: alpha(fg, 0.1), light,
     bg: light ? alpha(fg, 0.04) : alpha("#000000", 0.2), well: light ? alpha(fg, 0.07) : alpha("#000000", 0.38),

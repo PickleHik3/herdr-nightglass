@@ -5,7 +5,7 @@
     "glass": {
       "kind": "switch",
       "label": "Glass",
-      "description": "A see-through window: the desktop shows, blurred, behind the sidebar and the terminals. Needs a desktop that blurs windows (macOS, Windows, some Wayland compositors).",
+      "description": "A see-through window: the desktop shows, blurred, behind the sidebar and the terminals. Needs Linux with a compositor that blurs windows, such as Hyprland or KWin.",
       "default": false
     },
     "fade": {

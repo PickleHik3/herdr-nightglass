@@ -50,9 +50,12 @@ function since(addr, status, term, tab, now, own) {
   return now - seen.get(addr).at;
 }
 
-// Everything the mod draws, from one pass over Herdr's live data.
 // A name someone typed, trimmed, or null.
 const named = (n) => typeof n === "string" && n.trim() ? n.trim() : null;
+// The names hdw.js gives the tabs it opens for workers ("workers 2"): not a person's, so they never take a row's title.
+const WORKERS_TAB = /^workers \d+$/;
+
+// Everything the mod draws, from one pass over Herdr's live data.
 export function snapshot() {
   const sp = spaces(), ps = panes(), foc = focused(), terms = terminals();
   const termBy = new Map(terms.map(t => [t.address, t]));
@@ -90,8 +93,8 @@ export function snapshot() {
           tabActive: tab.active, spaceActive: s.active, machine: m.key, machineName: m.name,
           status, kind: offline ? "offline" : status, agent, program: prog,
           // A name someone gave it wins: the pane's (pane.rename), then its tab's (tab.rename) when the tab is this one
-          // pane; a split tab shows its name on the split box instead (sidebar.js).
-          title: named(p.name) || (tab.panes <= 1 && named(tab.named && tab.name)) || (agent && a?.title) || p.title || prog?.name || addr,
+          // pane and the name is not hdw's; a split tab shows its name on the split box instead (sidebar.js).
+          title: named(p.name) || (tab.panes <= 1 && !WORKERS_TAB.test(tab.name ?? "") && named(tab.named && tab.name)) || (agent && a?.title) || p.title || prog?.name || addr,
           cwd, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
           pinned: !!a?.pinned, seq: a?.seq ?? 0,
           ms: since(p.terminal, raw, term, tab, now, a?.since),
