@@ -39,7 +39,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 |---|---|---|
 | [Usage rings](#usage-rings): plan limits of Claude Code and Codex in the sidebar | has a Claude or ChatGPT plan login on one of their machines | Off: nothing shows, nothing is read or sent |
 | [API spend](#api-spend): this month's Claude API cost against a limit, a bar under the rings | pays for the Claude API by usage and wants the rings too | Off |
-| Board: every agent on one screen | runs several agents at once | On. For someone who doesn't want it: `"board": false` under `layouts` > `nightglass` in the Herdr home's `settings.json`, or Settings > Look |
+| Board: every agent on one screen, by status or by project | runs several agents at once | On. For someone who doesn't want it: `"board": false` under `layouts` > `nightglass` in the Herdr home's `settings.json`, or Settings > Look |
 | [Claude account tag](#claude-account-tag): the account's name on each Claude pane | has several Claude Code logins | Off |
 | [Layout cycle](#layout-cycle): a key that switches layouts | uses more than one layout | Not installed |
 | [Browser panes](#browser-panes): a web page beside an agent | uses terminal-browser | Off |
@@ -157,4 +157,5 @@ On the phone layout there is no room for the dock: the agent's pane is zoomed ov
 - Each gallery folder has a `RECIPE.md` that describes its layout in full: every size and colour, what the mod runs and stores, and the checks. Keep it in step with the code.
 - `node scripts/check-phone.mjs` fails if the phone mod's `lib.js` or `data.js` differs from the desktop's. Copy those two files verbatim.
 - The dark and light palettes live in one table in `scripts/gen-themes.py`. Running it rewrites both themes and the `PALETTES` block of every copy of `lib.js`.
+- Every other `scripts/check-*.mjs` tests one part without Herdr. Run them all after a change.
 - Design notes are in `design/`. `design/readme-artwork.html` is the source of the README hero and infographic: open it in a browser to export them.

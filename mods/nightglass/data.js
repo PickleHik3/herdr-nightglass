@@ -105,7 +105,7 @@ export function snapshot() {
           tabActive: tab.active, spaceActive: s.active, machine: m.key, machineName: m.name,
           status, kind: offline ? "offline" : status, agent, program: prog,
           title: paneTitle(p),
-          cwd, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
+          cwd, dir: p.cwd ?? null, branch: p.branch, focused: !!p.focused || foc?.terminal === p.terminal,
           pinned: !!a?.pinned, seq: a?.seq ?? 0,
           ms: since(p.terminal, raw, term, tab, now, a?.since),
           report,

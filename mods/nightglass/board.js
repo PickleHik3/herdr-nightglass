@@ -1,6 +1,7 @@
 // nightglass: the board. One screen of every agent on every machine in four columns (Needs you, Working, Done, Idle),
 // shown in the main stack in place of the terminals: the sidebar's Board button opens it, a tab (or opening an agent) goes
 // back. A waiting card quotes what the agent asks (data.js pollQuestions); a finished one can be dismissed into Idle.
+// The Projects button swaps the columns for the agents' live tiles by project (projectui.js), and back.
 // On a narrow board (emuroute.js NARROW) the columns stand two by two with shorter cards.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
 import { div } from "gpui-kit";
@@ -11,6 +12,7 @@ import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { showTerminals } from "./seam.js";
 import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
+import { projectBoard, projectTick } from "./projectui.js";
 import { setPlan, bandRow, gutter, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
 
 // ---- shown or not: the main stack's active child ----
@@ -170,10 +172,27 @@ function chips(view, snap) {
       .child(div().font_family(MONO).text_size(10.5).text_color(C.dim).child(String(rows.length)))
       .when(rows.some(r => r.kind === "waiting"), el => el.child(div().size(6).flex_none().rounded(3).bg(C.red)));
   };
-  return h_flex().id("tn-bchips").w_full().h(CHIPS_H).flex_none().gap(6).items_center().overflow_x_scroll()
-    .child(chip(ALL, "All", C.hi))
-    .children(snap.machines.filter(m => agents(m.key).length).map(m => chip(m.key, m.name, machineColor(m.key))));
+  const by = byProject(view);
+  return h_flex().w_full().h(CHIPS_H).flex_none().gap(8).items_center()
+    .child(h_flex().id("tn-bchips").flex_1().min_w(0).h_full().gap(6).items_center().overflow_x_scroll()
+      .child(chip(ALL, "All", C.hi))
+      .children(snap.machines.filter(m => agents(m.key).length).map(m => chip(m.key, m.name, machineColor(m.key)))))
+    .child(h_flex().id("tn-bby").h(26).flex_none().px(10).gap(6).items_center().rounded(13).cursor_pointer()
+      .bg(by ? C.raisedHi : C.raised).border(1).border_color(by ? alpha(C.hi, 0.6) : CLEAR).hover(s => s.bg(C.raisedHi))
+      .tooltip(by ? "Back to the status columns" : "Group the agents by project")
+      .on_click((_e, cx) => {
+        view.byProject = !by;
+        try { localStorage.setItem("boardBy", view.byProject ? "project" : "status"); } catch { /* storage unavailable */ }
+        view.tileKinds = view.tileFlash = null;
+        if (view.byProject) { view.tileTicks = 0; tickProjects(view, cx); }
+        cx.notify();
+      })
+      .child(ico("folder", 12, by ? C.fg : C.muted))
+      .child(div().text_size(12).font_medium().text_color(by ? C.fg : C.muted).child("Projects")));
 }
+export const tickProjects = (view, cx) => projectTick(view, cx, snapshot(), isDismissed);
+// The view last picked, remembered on this device.
+export const byProject = (view) => view.byProject ??= (() => { try { return localStorage.getItem("boardBy") === "project"; } catch { return false; } })();
 
 // The narrow board: the columns two by two; with emulators, the lines down both sides and the panel underneath.
 function matrix(view, cols, plan) {
@@ -206,6 +225,12 @@ export function renderBoard(view) {
       view.boardSize = { w, h };
       cx.notify();
     });
+  // By project there is no panel and no lines: a phone glyph on the row says which agent holds a device.
+  if (byProject(view)) {
+    setPlan(null);
+    const tints = Object.fromEntries(COLS.map(k => [k, COL[k].color()]));
+    return root().child(chips(view, snap)).child(projectBoard(view, snap, cols, tints, size && { w: size.w, h: size.h - CHIPS_H - GAP }, open));
+  }
   if (isNarrow(size?.w)) {
     const plan = matrixPlan(shownDevs, cols, size.w, size.h - CHIPS_H - GAP);
     setPlan(plan.tiles.length ? plan : null);

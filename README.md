@@ -4,7 +4,7 @@
 
 Two soft-card layouts for [Herdr](https://herdr.dev), in dark and light: one for the desk, one for your pocket.
 
-- **Desktop:** a sidebar with every machine, space and agent, plus a **Board** that sorts every agent into Needs you, Working, Done and Idle.
+- **Desktop:** a sidebar with every machine, space and agent, plus a **Board** that sorts every agent into Needs you, Working, Done and Idle, or by the project it works on.
 - **Phone:** an inbox of the agents that need you. Answer a permission prompt with one tap, or open the terminal at full height.
 - **One colour per machine.** Red is kept for agents that need you.
 

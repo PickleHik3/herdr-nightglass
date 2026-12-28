@@ -16,7 +16,8 @@ import { props, exec, hc, run, shared, setShared, settings, panes, spaces, termi
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
-import { renderBoard, boardShown, boardEnabled, showTerminals, boardScrolls } from "./board.js";
+import { renderBoard, boardShown, boardEnabled, showTerminals, boardScrolls, byProject, tickProjects } from "./board.js";
+import { noteHistory } from "./history.js";
 import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
@@ -107,6 +108,8 @@ export default class Nightglass extends View {
     // timers stop, so the title row reads them then.
     if (role === "sidebar" || role === "titlebar") {
       const mine = () => (role === "titlebar") === !!findNode(layout(), "sidebar")?.hidden;
+      // Each agent's status changes, for the tiles' 4-hour strips; also while the window is hidden.
+      cx.timer.every(5000, () => { if (mine()) noteHistory(snapshot().rows); });
       startDevices(cx, { exec, machines, shared, setShared, hidden: () => windowHidden() || !mine() });
     }
     // Roles that draw status marks re-render once when the waiting pulse's window opens or closes (lib.js pulsing).
@@ -117,7 +120,11 @@ export default class Nightglass extends View {
       this.emuMatrix = cx.new(EmuMatrix); // the Emulators panel, shown while an agent's emulator runs (emuboard.js)
       // The block stays alive in the stack when the "board" option is off: no reads then.
       if (boardEnabled()) pollQuestions(cx, snapshot().rows);
-      cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
+      cx.timer.every(5000, live((cx) => {
+        if (boardEnabled()) pollQuestions(cx, snapshot().rows);
+      }));
+      // The project tiles: their screens, git facts and flashes (projectui.js).
+      cx.timer.every(1000, live((cx) => { if (boardEnabled() && boardShown() && byProject(this)) tickProjects(this, cx); }));
       cx.timer.every(30000, live((cx) => cx.notify()));
     }
     if (["sidebar", "pane", "spaces", "board", "titlebar"].includes(role)) {
