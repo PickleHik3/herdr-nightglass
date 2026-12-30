@@ -10,7 +10,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText } from "./leases.js";
+import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -54,7 +54,6 @@ function colors() {
 }
 
 const INFO_SCRIPT = [
-  "echo model=$(getprop ro.product.model)", "echo avd=$(getprop ro.boot.qemu.avd_name)",
   "echo sdk=$(getprop ro.build.version.sdk)", "echo boot=$(getprop sys.boot_completed)",
   "echo size=$(wm size | tail -1 | sed 's/.*: //')",
   "echo rot=$(dumpsys window displays 2>/dev/null | grep -m1 -o 'mDisplayRotation=ROTATION_[0-9]*' | sed 's/.*_//')",
@@ -178,7 +177,7 @@ export default class EmuDock extends View {
 
   addDev(lease) {
     const cfg = slotFor(lease.slot, this.host);
-    this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, model: null, sdk: null, booted: false,
+    this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
       streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
     this.order.push(lease.slot);
@@ -195,7 +194,7 @@ export default class EmuDock extends View {
     if (me) call("run", "pane.close", { pane: me.pane });
   }
 
-  // ---- device facts: model, API level, booted, screen size and rotation ----
+  // ---- device facts: API level, booted, screen size and rotation ----
   adb(d, args, timeout = 10000) {
     return H.exec("sh", ["-c", adbLine(d.cfg, d.serial, args)], { on: d.cfg.on, timeout });
   }
@@ -211,7 +210,6 @@ export default class EmuDock extends View {
         const kv = {};
         for (const line of String(r?.stdout ?? "").split("\n")) { const i = line.indexOf("="); if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
         if (r?.code === 0 && kv.sdk) {
-          d.model = kv.avd || kv.model || d.slot;
           d.sdk = kv.sdk;
           const m = /(\d+)x(\d+)/.exec(kv.size ?? "");
           if (m) { d.w = Number(m[1]); d.h = Number(m[2]); }
@@ -363,7 +361,7 @@ export default class EmuDock extends View {
         ok = r.code === 0;
       } catch { ok = false; }
       call("notify", ok ? { title: "Screenshot saved", body: file, level: "success" }
-        : { title: "Screenshot failed", body: `${d.model ?? d.slot} (${d.serial})`, level: "error" });
+        : { title: "Screenshot failed", body: `${nameOf(d.slot)} (${d.serial})`, level: "error" });
     });
   }
 
@@ -461,7 +459,7 @@ export default class EmuDock extends View {
     if (devs.length === 1) {
       const d = devs[0];
       return row.child(this.dot(c, d))
-        .child(div().flex_none().font_weight(500).child(d.model ?? d.slot))
+        .child(div().flex_none().font_weight(500).child(nameOf(d.slot)))
         .child(div().min_w(0).flex_shrink(1).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(d.serial))
         .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d)))
         .child(hide);
@@ -476,7 +474,7 @@ export default class EmuDock extends View {
     if (!devs.length || !this.size) return st;
     const L = layoutFor(devs.length, this.size.w, this.size.h, this.aspectAll());
     const label = (d, focus) => div().max_w_full().flex().items_center().gap(6).child(this.dot(c, d))
-      .child(div().flex_none().font_weight(500).child(d.model ?? d.slot))
+      .child(div().flex_none().font_weight(500).child(nameOf(d.slot)))
       .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
     const metaRow = (d) => div().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d));
     if (devs.length === 1) return st.child(div().flex().flex_col().items_center().gap(8).child(this.phoneEl(c, devs[0], L.phone, true)).child(this.leftEl(c, devs[0], this.size.w - 2 * PAD)));
@@ -490,7 +488,7 @@ export default class EmuDock extends View {
       .child(div().flex().flex_col().gap(16).children(rest.slice(0, 2).map(d =>
         div().id(`emu-thumb-${d.slot}`).flex().flex_col().items_center().gap(6).cursor_pointer()
           .on_click((_e, cx) => { this.order = [d.slot, ...this.order.filter(s => s !== d.slot)]; cx.notify(); })
-          .child(div().flex().items_center().gap(5).text_size(11).child(this.dot(c, d, 7)).child(d.model ?? d.slot))
+          .child(div().flex().items_center().gap(5).text_size(11).child(this.dot(c, d, 7)).child(nameOf(d.slot)))
           .child(this.phoneEl(c, d, L.thumb, false)).child(this.leftEl(c, d, L.thumb)))));
   }
 
