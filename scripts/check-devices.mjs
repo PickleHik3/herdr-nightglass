@@ -90,11 +90,11 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   const row = (minAgo, target, cmd, args = "", exit = 0, err = "", mins = 0) => `{"t":${(now - (minAgo + mins) * 60) * 1000},"ms":${mins * 60000 + 5},"run":"","target":"${target}","cmd":"${cmd}","args":"${args}","exit":${exit}${err ? `,"err":"${err}"` : ""}}`;
   writeFileSync(join(S, "log/2026-01-01.jsonl"), row(90, "emu", "tap") + "\n" + row(80, "emu", "logcat", "", 0, "", 47) + "\n");
   writeFileSync(join(S, "log/2026-01-02.jsonl"), [row(50, "office", "tap"), row(18, "office", "top", 'say \\"target\\":\\"emu\\"'), row(9, "office", "tap", "", 1, "office is leased by x"),
-    row(3, "office", "lease", "acquire"), row(2, "office", "ban"), row(1, "", "devices")].join("\n") + "\n");
+    row(3, "office", "lease", "acquire"), row(2, "office", "ban"), row(2, "office", "tap", "", 1, "Laptop is banned: the user switched it off"), row(1, "", "devices")].join("\n") + "\n");
   writeFileSync(join(S, "leases/.ban.desk2"), "said=x\n"); writeFileSync(join(S, "leases/.ban.emu.tmp"), "said=x\n");
   mkdirSync(join(home, "android-control"));
   writeFileSync(join(home, "android-control/ad"), "#!/usr/bin/env bash\nread -r _\n");
-  const run = ["ng-dev", "ng-other"].map((d, i) => spawn("bash", [join(home, "android-control/ad"), "-s", d, ...(i ? ["lease", "acquire", "--wait"] : ["logcat"])], { stdio: ["pipe", "ignore", "ignore"] }));
+  const run = [["ng-dev", "logcat"], ["ng-other", "lease", "acquire", "--wait"], ["ng-ban", "ban", "x"]].map(a => spawn("bash", [join(home, "android-control/ad"), "-s", ...a], { stdio: ["pipe", "ignore", "ignore"] }));
   await new Promise(r => setTimeout(r, 150));
   try {
     const p = parseDevices(execFileSync("sh", ["-c", DEVICE_SCRIPT], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" }));
@@ -102,7 +102,7 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
     eq("script: banned emulators", [...p.banned], ["desk2"]);
     eq("script: only sessions that run", [...p.sessions], [S1]);
     eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 80]]);
-    eq("script: a running command, not one waiting for a lease", [p.busy.has("ng-dev"), p.busy.has("ng-other")], [true, false]);
+    eq("script: a running command, not one waiting for a lease, nor a ban", ["ng-dev", "ng-other", "ng-ban"].map(n => p.busy.has(n)), [true, false, false]);
     p.busy.clear(); // the real devices of this computer: `ps` sees them from the made-up home too
     const l = deviceList(p, Date.now());
     eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["office", true, "p q"]]);

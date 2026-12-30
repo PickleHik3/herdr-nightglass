@@ -33,10 +33,10 @@ done
 pgrep -x adb >/dev/null && "$HOME/Android/Sdk/platform-tools/adb" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print "up", $1 }'
 set --; for f in "$HOME"/.claude*/sessions/[0-9]*.json; do p=\${f##*/}; kill -0 "\${p%.json}" 2>/dev/null && set -- "$@" "$f"; done
 [ $# -gt 0 ] && awk 'match($0, /"sessionId":"[^"]*"/) { print "session", substr($0, RSTART + 13, RLENGTH - 14) }' "$@"
-ps -eo args= | awk '$1 ~ /bash$/ && $2 ~ /android-control\\/ad$/ && $3 == "-s" && $5 != "lease" { print "busy", $4 }'
+ps -eo args= | awk '$1 ~ /bash$/ && $2 ~ /android-control\\/ad$/ && $3 == "-s" && $5 !~ /^(lease|ban|allow)$/ { print "busy", $4 }'
 [ -n "$want" ] && for f in $(ls -r "$S/log" 2>/dev/null | grep '\\.jsonl$' | head -2); do tac "$S/log/$f"; done | awk -v want="$want" '
   BEGIN { n = split(want, w, " "); for (i in w) need[w[i]] = 1 }
-  /"cmd":"(lease|devices|ban|allow)"/ || /"err":"[^"]*lease/ { next }
+  /"cmd":"(lease|devices|ban|allow)"/ || /"err":"[^"]*(lease|is banned)/ { next }
   { i = index($0, "\\"target\\":\\""); if (!i) next; t = substr($0, i + 10); t = substr(t, 1, index(t, "\\"") - 1); if (t == "" || t in seen) next
     seen[t] = 1; split($0, a, /[:,]/); printf "used %s %.0f\\n", t, a[2] + a[4]; if (t in need && --n == 0) exit }'
 exit 0`;

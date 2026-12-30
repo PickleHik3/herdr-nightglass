@@ -61,6 +61,7 @@ function setBan(view, d, ban, cx) {
   if (view.banning.has(d.name) || !useLeaseMachine(machines())) return;
   view.banning.add(d.name);
   view.banErr = null;
+  const last = shared(BANS_KEY)?.[d.name] ?? null; // a click just before may still wait for its read
   const say = (v) => { const all = { ...shared(BANS_KEY) }; if (v) all[d.name] = v; else delete all[d.name]; setShared(BANS_KEY, all); };
   say({ banned: ban, at: Date.now() });
   cx.notify();
@@ -69,7 +70,7 @@ function setBan(view, d, ban, cx) {
     try { r = await exec("sh", ["-c", BAN_SCRIPT, "sh", d.name, ban ? "ban" : "allow"], { on: leaseMachine(), timeout: 10000 }); } catch { r = null; }
     if (banDone(r, ban)) say({ banned: ban, at: Date.now() });
     else {
-      say(null);
+      say(last);
       view.banErr = { name: d.name, at: Date.now(), text: `could not ${ban ? "ban" : "allow"} it: ${String(r?.stderr ?? "").trim().split("\n").pop().replace(/^ad: /, "") || `no answer from ${leaseMachine()}`}` };
     }
     view.banning.delete(d.name);
@@ -100,7 +101,7 @@ export function renderDevicesPopup(view) {
         .child(div().w_full().h(16).truncate().text_size(11).text_color(failed ? C.red : unused ? C.amber : C.muted).child(note)))
       // Whether agents may use it: a click bans the emulator, or allows it again. A phone has an empty place there.
       .child(d.phone ? div().w(24).flex_none() : h_flex().id(`tn-ban-${d.name}`).size(24).flex_none().justify_center().items_center().rounded(6)
-        .cursor_pointer().hover(s => s.bg(C.raisedHi)).tooltip(banned ? "Banned for agents. Click to allow" : "Agents may use it. Click to ban")
+        .cursor_pointer().hover(s => s.bg(C.raisedHi)).tooltip(failed ? note : banned ? "Banned for agents. Click to allow" : "Agents may use it. Click to ban")
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); setBan(view, d, !banned, cx); })
         .child(ico(banned ? "ban" : "check-circle", 14, banned ? C.red : C.green)));
   };
