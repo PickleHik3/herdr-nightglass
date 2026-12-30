@@ -68,7 +68,7 @@ export function deviceList(parsed, nowMs, state = {}) {
   const here = (ms) => ms - state.off;
   const live = new Map(parsed.leases.filter(l => l.expires * 1000 > clock).map(l => [l.slot, l]));
   const all = new Map();
-  for (const [name, s] of Object.entries(SLOTS)) all.set(name, { name, phone: false, serial: s.ssh === LEASE_SSH ? s.serial : null });
+  for (const [name, s] of Object.entries(SLOTS)) if (!s.phone) all.set(name, { name, phone: false, serial: s.ssh === LEASE_SSH ? s.serial : null });
   for (const t of parsed.targets) if (!all.has(t.name) && !t.phone) all.set(t.name, { name: t.name, phone: false, serial: null });
   for (const t of parsed.targets) if (!all.has(t.name) && (live.has(t.name) || parsed.up.has(t.serial) || parsed.up.has(t.addr))) all.set(t.name, t);
   for (const name of live.keys()) if (!all.has(name)) all.set(name, { name, phone: true, serial: null }); // leased by its serial
@@ -92,6 +92,10 @@ export function deviceList(parsed, nowMs, state = {}) {
 const listOf = (v) => Array.isArray(v) ? v : [];
 export const deviceNamed = (list, name) => listOf(list).find(d => d.name === name) ?? null;
 export const heldBy = (list, address) => listOf(list).filter(d => d.leased && d.address === address);
+// What the Board streams: the leased devices ([{ slot, address }], emu.js), then the connected ones it shows without a
+// lease too (leases.js `board`), with no agent: address null.
+export const boardDevs = (devs, list) => [...listOf(devs), ...listOf(list)
+  .filter(d => SLOTS[d.name]?.board && d.up && !listOf(devs).some(x => x.slot === d.name)).map(d => ({ slot: d.name, address: null }))];
 export const isUnused = (d) => !!d?.leased && (d.gone || d.idleAt != null);
 // The second line of a device: what it is taken for, after why it may not be in use. `run`: "up" | "stopped" |
 // "unreachable" from `ad devices`, for a free emulator on another machine.

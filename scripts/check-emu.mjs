@@ -70,7 +70,7 @@ eq("leases.js copies are byte-identical",
 const leaseText = (rows, now = 1000) => `now=${now}\n` + rows.map(([slot, f]) =>
   `@lease ${slot}\nowner=abc\npurpose=${f.purpose ?? "test"}\nexpires=${f.expires}\nstarted_emu=0\nsince=${f.since}\n${f.terminal ? `terminal=${f.terminal}\n` : ""}token=x\n`).join("");
 const p = parseLeases(leaseText([["office", { expires: 2000, since: 900, terminal: "t142" }], ["emu", { expires: 999, since: 10, terminal: "t7" }],
-  ["tablet", { expires: 2000, since: 5, terminal: "t9" }], ["emu2", { expires: 2000, since: 5 }]]));
+  ["surface", { expires: 2000, since: 5, terminal: "t9" }], ["emu2", { expires: 2000, since: 5 }]]));
 const coreText = (core) => `now=1000\n@lease emu\nexpires=2000\nsince=1\nterminal=t7\n${core === undefined ? "" : `terminal_core=${core}\n`}`;
 eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, serial: null, terminal: "t142", core: null }]);
 eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["office"]);
@@ -87,6 +87,18 @@ eq("slotFor: the office emulator over ssh from other machines, its adb directly 
 eq("slotFor: desk's two emulators over ssh from other machines, directly from the app on desk",
   ["desk", "desk2"].map(k => [slotFor(k, "laptop-host").ssh, slotFor(k, "desk-host").ssh, SLOTS[k].serial]),
   [["desk-ssh", null, "127.0.0.1:5561"], ["desk-ssh", null, "127.0.0.1:5563"]]);
+eq("slotFor: the handset straight from desk's own adb, over the lease machine from anywhere else; tablet always over it",
+  [["handset", "desk-host"], ["handset", "laptop-host"], ["handset", null], ["tablet", "desk-host"]].map(([k, h]) => { const s = slotFor(k, h); return [s.ssh, s.on, s.adb, !!s.connect]; }),
+  [[null, null, "adb", true], ...Array(3).fill(["build", "server", "~/Android/Sdk/platform-tools/adb", false])]);
+{ // a device adb lost (or never had) is connected first, once; one it has is not
+  const t = mkdtempSync(`${tmpdir()}/ng-connect-`), handset = slotFor("handset", "desk-host");
+  writeFileSync(`${t}/adb`, `#!/bin/sh\necho "$*" >> ${t}/log\ncase "$*" in *get-state) [ -e ${t}/on ];; connect*) : > ${t}/on; echo connected;; *) echo out;; esac\n`); chmodSync(`${t}/adb`, 0o755);
+  const go = () => spawnSync("sh", ["-c", adbLine({ ...handset, adb: `${t}/adb` }, handset.serial, "shell id")]).stdout.toString();
+  const s = `-s ${handset.serial}`;
+  eq("adbLine: connects the device when adb does not have it, and only then; prints the command's output alone",
+    [go(), go(), readFileSync(`${t}/log`, "utf8").trim().split("\n")],
+    ["out\n", "out\n", [`${s} get-state`, `connect ${handset.serial}`, `${s} shell id`, `${s} get-state`, `${s} shell id`]]);
+}
 // adbLine over ssh: the remote login shell may be fish (laptop's is), which reads \' and \\ inside single quotes
 // as escapes. A fake ssh hands the remote command to fish (when installed) and to sh; adb (a stand-in printing its
 // arguments) must get the same words from both, quotes and backslashes intact.
@@ -688,8 +700,8 @@ function sandbox(ffmpeg) {
   mkdirSync(`${root}/frames`);
   return { root, bin, frames: `${root}/frames`, dir: `${root}/frames/s-1` };
 }
-const runStream = (sb, ms, env = { NG_SOURCE: "screenrecord" }) => new Promise((res) => {
-  const ch = spawn(setsidBin, ["-w", "/bin/sh", `${here}mods/nightglass-emu/stream.sh`, sb.dir, "emulator-1", "-", `${sb.bin}/adb`, "10x10"],
+const runStream = (sb, ms, env = { NG_SOURCE: "screenrecord" }, more = []) => new Promise((res) => {
+  const ch = spawn(setsidBin, ["-w", "/bin/sh", `${here}mods/nightglass-emu/stream.sh`, sb.dir, "emulator-1", "-", `${sb.bin}/adb`, "10x10", ...more],
     { env: { PATH: sb.bin, ...env }, stdio: "ignore" });
   const timer = setTimeout(() => { try { process.kill(ch.pid, "SIGTERM"); } catch { /* gone */ } }, ms);
   ch.on("close", (code) => { clearTimeout(timer); res(code); });
@@ -760,6 +772,11 @@ for (const [ver, want] of [["3.3.4", [true, false]], ["5.0.1", [false, true]]]) 
   await runStream(sb, 3000, sb.env);
   eq(ver === "3.3.4" ? "legacy scrcpy version selects screenrecord" : "scrcpy 5.0.1 selects the scrcpy path",
     [sb.log().includes("exec-out screenrecord"), sb.log().includes(" push ")], want);
+});
+for (const [more, want] of [[["30"], "max_fps=30 "], [[], "max_fps=0 "]]) job(async () => { // the caller's frame limit reaches the device
+  const sb = scrcpySandbox();
+  await runStream(sb, 3000, sb.env, more);
+  eq(`stream.sh: ${more.length ? "the most frames a second goes to scrcpy" : "no limit asked: none set"}`, sb.log().includes(want), true);
 });
 job(async () => { // no python3 on the lease machine (scrcpy there): screenrecord, no jar pushed
   const sb = scrcpySandbox({ python: null });

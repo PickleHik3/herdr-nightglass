@@ -1,6 +1,8 @@
 #!/bin/sh
 # nightglass-emu: one device's live screen as numbered JPEGs, for the dock (main.js) to show.
-#   stream.sh <dir> <serial> <ssh host, or - for this machine> <adb> <WxH>
+#   stream.sh <dir> <serial> <ssh host, or - for this machine> <adb> <WxH> [<max fps>]
+# <max fps>: what the caller can show. Without it a 90 Hz phone sends frames that are decoded here and never seen (30 a
+# second: about half the CPU here, hardly less traffic). screenrecord has no such limit.
 # Started detached (setsid) by the dock, which stops it by killing its process group. It also stops by itself when
 # <dir>/alive has not been touched for 15 s (the dock went without stopping it).
 # The source: scrcpy's server on the device (scrcpy.sh, with annexb.py), which sends each frame as one packet with its
@@ -19,8 +21,9 @@
 # or adb's for screenrecord (the device's screenrecord ends with it).
 # Linux only (setsid in the dock, GNU stat here).
 # The dock's folder is hidden (.frames): the app reloads a mod when a file in it is saved, but not a hidden one.
-dir=$1 serial=$2 via=$3 adb=$4 size=$5
+dir=$1 serial=$2 via=$3 adb=$4 size=$5 fps=${6:-0}
 [ -n "$size" ] || exit 2
+case $fps in *[!0-9]*) exit 2;; esac
 exec </dev/null >/dev/null 2>&1 # the dock's exec returns at once, never waiting on our pipes
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir" && cd "$dir" || exit 1
@@ -70,10 +73,10 @@ max=${size%x*}
 rec() {
   if [ "$src" = scrcpy ]; then
     if [ "$via" = - ]; then
-      sh -c "$(echo "$sb64" | base64 -d)" ng "$tag" "$adb" "$serial" "$max" "$hb64" </dev/null
+      sh -c "$(echo "$sb64" | base64 -d)" ng "$tag" "$adb" "$serial" "$max" "$hb64" "$fps" </dev/null
     else
       ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$via" \
-        "sh -c 'sh -c \"\$(echo $sb64 | base64 -d)\" ng $tag $adb $serial $max $hb64'" </dev/null
+        "sh -c 'sh -c \"\$(echo $sb64 | base64 -d)\" ng $tag $adb $serial $max $hb64 $fps'" </dev/null
     fi
     r=$?
     [ "$r" = 42 ] && { src=screenrecord; return 0; } # no scrcpy or python3 where adb runs

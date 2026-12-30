@@ -1,11 +1,12 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
-//  - no two lines touch, on many random boards (1-5 emulators, any columns, two emulators on one agent)
-import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+//  - the phones' grid: at most 4 in a row on the wide board, 5 on the narrow one, then two rows
+//  - no two lines touch, on many random boards (1-8 devices, any columns, two emulators on one agent)
+import { emuPlan, pinFirst, linkSegments, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, WIDE_ROW, NARROW_ROW, CELL_GAP, GUT, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
+const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed >>> 12) % n; }; // not the low bits: they repeat
 const eq = (name, got, want) => {
   const g = JSON.stringify(got), w = JSON.stringify(want);
   if (g === w) console.log("ok  ", name);
@@ -46,7 +47,12 @@ eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, 
   const fits = [1, 2, 3].every(n => { const p = phoneSize(row, tall, n, a); return n * p.w + (n - 1) * TILE_GAP <= row; });
   eq("phones: n phones and their gaps fit the row", fits, true);
 }
-eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), [1, 3, 7].includes(slotHue("tablet"))], [2, 8, 6, true]);
+eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), slotHue("handset"), slotHue("tablet"), slotHue("surface")], [2, 8, 6, 1, 0, 1]);
+{ // a device no agent holds (tablet, connected): a phone of its own, no line, no card pinned
+  const devs = [{ slot: "tablet", address: null }, { slot: "emu", address: "s/t1" }], k = cols(["s/t1"], ["s/t2"]);
+  for (const p of [emuPlan(devs, k), matrixPlan(devs, k, 900, 1400)])
+    eq(`no agent: shown without a line (${p.matrix ? "narrow" : "wide"})`, [p.tiles.map(d => d.slot).sort(), p.links.map(l => l.slot), Object.values(p.colorOf)], [["emu", "tablet"], ["emu"], ["emu"]]);
+}
 eq("slots in a fixed order", sortDevs([{ slot: "office" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "office", "zz"]);
 
 // ---- no two lines touch ----
@@ -55,13 +61,26 @@ const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line wid
   const [a0, a1, a2, a3] = box(a), [b0, b1, b2, b3] = box(b);
   return a0 <= b2 && b0 <= a2 && a1 <= b3 && b1 <= a3;
 };
+const SLOTS = ["emu", "emu2", "office", "desk", "desk2", "handset", "tablet", "zz"];
+eq("grid: 4 in a row on the wide board, 5 on the narrow one, then two rows as even as they go", [[4, WIDE_ROW], [5, WIDE_ROW], [7, WIDE_ROW], [5, NARROW_ROW], [6, NARROW_ROW], [7, NARROW_ROW]].map(([n, m]) => (({ rows, cols }) => [rows, cols])(gridOf(n, m))),
+  [[1, 4], [2, 3], [2, 4], [1, 5], [2, 3], [2, 4]]);
+eq("grid: seven phones, each in its own place, the lower row's from the left", gridOf(7, 4).keys.map(k => [rowOf(k), colOf(k)]), [[1, 0], [0, 0], [1, 1], [0, 1], [1, 2], [0, 2], [0, 3]]);
+eq("grid: one row while the panel is too low for two", [emuPlan(SLOTS.map(slot => ({ slot, address: "s/a" })), cols(["s/a"]), 560).grid.rows, emuPlan(SLOTS.map(slot => ({ slot, address: "s/a" })), cols(["s/a"]), 900).grid.rows], [1, 2]);
+{ // no agents: the devices in their order, the upper row first
+  const p = emuPlan(SLOTS.slice(0, 7).map(slot => ({ slot, address: null })), cols()), at = (r) => p.tiles.filter((_d, t) => rowOf(p.grid.keys[t]) === r).map(d => d.slot);
+  eq("grid: phones without a line fill the upper row first", [at(0), at(1)], [["emu", "emu2", "office", "desk"], ["desk2", "handset", "tablet"]]);
+}
+{ // phones in two rows: both rows and what is round each phone fit the panel
+  const a = 2.2, h = 1000, two = phoneSize(560, h, 4, a, 2), seven = phoneSize(560, h, 7, a);
+  eq("phones: two rows of four fit the panel, and are larger than seven in a row", [2 * (two.h + 104) + 26 <= h, two.w > 1.7 * seven.w], [true, true]);
+}
 let boards = 0, crossed = 0, example = null;
 for (let i = 0; i < 4000; i++) {
   const c = [[], [], [], []];
   const agents = 1 + rnd(10);
   for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
-  const nd = 1 + rnd(5), devs = [];
-  for (let d = 0; d < nd; d++) devs.push({ slot: ["emu", "emu2", "office", "desk", "desk2"][d], address: `s/t${rnd(agents)}` });
+  const nd = 1 + rnd(8), devs = [];
+  for (let d = 0; d < nd; d++) devs.push({ slot: SLOTS[d], address: rnd(8) ? `s/t${rnd(agents)}` : null }); // null: no agent has it
   const p = emuPlan(devs, cols(...c));
   const colW = 300 + rnd(200), tileW = 150 + rnd(100); // one board: one width for every line
   const segs = p.links.map(l => linkSegments(l, colW, tileW, p.band));
@@ -130,13 +149,13 @@ eq("lanes: pinned outside with the overflow under them, the others inside; none 
 }
 eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"]), 900, 808)), [0, 0, 0, 400, 0]);
 {
-  let bad = 0, first = null, dropped = 0, short = 0, beside = 0;
+  let bad = 0, first = null, dropped = 0, short = 0, beside = 0, double = 0;
   const cellFits = (p, h) => p.links.length === 0 && p.top >= 104 && h - CELL_GAP - p.top >= 104;
   const N = 6000;
   for (let i = 0; i < N; i++) {
     const c = [[], [], [], []], agents = 1 + rnd(12);
     for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
-    const devs = ["emu", "emu2", "office", "desk", "desk2"].slice(0, 1 + rnd(5)).map(slot => ({ slot, address: `s/t${rnd(agents)}` }));
+    const devs = SLOTS.slice(0, 1 + rnd(8)).map(slot => ({ slot, address: rnd(8) ? `s/t${rnd(agents)}` : null }));
     const w = 600 + rnd(600), h = 500 + rnd(900), k = cols(...c), p = matrixPlan(devs, k, w, h);
     if (!p.tiles.length) { short++; if (cellFits(p, h)) continue; bad++; first ??= { why: "no room", w, h }; continue; }
     const segs = p.links.map(l => matrixSegments(p, l, w, h));
@@ -144,6 +163,9 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
     for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
       if (segs[x].some(s => segs[y].some(t => touch(s, t)))) why = "touch";
     if (p.links.some(l => l.lane > p.band - 6)) why = "lane outside the band";
+    if (p.grid.rows === 2) double++;
+    if (p.grid.cols > NARROW_ROW && h > 1000) why = "more than five in a row";
+    if (p.links.some(l => l.out < 4 || l.out > p.gut - 4)) why = "a line outside its side";
     COLS.forEach((name, x) => { // an unpinned card can always be reached: a card's room beside or under the pinned ones
       const pins = p.pinned[x].length, ch = x < 2 ? p.top : h - p.band - p.panelH - CELL_GAP - p.top;
       if (p.cells[x].lanes === 1 && pins && pins < k[name].length && CARD_TOP + 9 + (pins + 1) * 73 + pins * CARD_GAP > ch) why = "no room to scroll";
@@ -159,7 +181,7 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
   }
   eq(`narrow: lines apart, inside, from cards that fit, every phone there, on ${N} random boards`, bad, 0);
   if (first) console.log("  first:", JSON.stringify(first));
-  console.log(`      (${dropped} of them too short for every line, ${short} for the panel; ${beside} cells with pinned cards beside the others)`);
+  console.log(`      (${dropped} of them too short for every line, ${short} for the panel; ${beside} cells with pinned cards beside the others; ${double} with two rows)`);
 }
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); }

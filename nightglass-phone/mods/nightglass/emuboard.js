@@ -14,12 +14,13 @@ import { slotFor, q, adbLine, DEVICES_KEY } from "./leases.js";
 import { deviceNamed } from "./devices.js";
 import { leasePill } from "./deviceui.js";
 import { showTerminals } from "./seam.js";
-import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, LEFT_H, slotHue, phoneSize } from "./emuroute.js";
+import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, LEFT_H, ROW_GAP, GAP_L, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
 const FRAME_MS = 100, INFO_MS = 5000, ALIVE_MS = 3000, DEAD_MS = 10000, ERR_RETRY_MS = 60000, STACK = 6;
 const STREAM_W = 320; // the stream's width: the phones are about 200 px wide
+const FPS = Math.round(1000 / FRAME_MS); // the most frames a second pollFrames can show: the device sends no more
 const BOOT_S = 60;
 let GEN = 0; // stream folders, unique per app run: an image path once shown is never redrawn, so none is reused
 const live = new Set(); // the panels, for stopBoardStreams
@@ -35,7 +36,7 @@ export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
 // The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
 let current = { plan: null, sig: "" };
 export function setPlan(plan) {
-  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile)]) : "";
+  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile), plan.grid.rows]) : "";
   if (sig !== current.sig) current = { plan, sig };
 }
 
@@ -140,7 +141,7 @@ export class EmuMatrix extends View {
     Object.assign(d, { streaming: true, startedAt: Date.now(), progressAt: 0, hb: null, err: null, frame: null, ticks: [] });
     d.stack.length = 0;
     const sh = `${H.appHome()}/${EMU_DIR}/stream.sh`;
-    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", sh, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size], { timeout: 10000 })
+    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", sh, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size, String(FPS)], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
       .catch(() => { d.streaming = false; d.err = "No stream: is the nightglass-emu mod installed?"; d.errAt = Date.now(); });
   }
@@ -189,44 +190,55 @@ export class EmuMatrix extends View {
 
   async close() { live.delete(this); await Promise.all([...this.devs.values()].map(d => this.stopStream(d))); }
 
-  // ---- drawing: tiles in the same places as the band's phone cells (PANEL_PAD, TILE_GAP, MID) ----
+  // ---- drawing: tiles in the same places as the band's phone cells (PANEL_PAD, TILE_GAP, MID), in one or two rows ----
   render() {
     const plan = current.plan;
-    const tiles = plan?.tiles ?? [];
-    const linked = new Map((plan?.links ?? []).map(l => [l.tile, l]));
-    const cells = (f) => tiles.flatMap((d, t) => t ? [div().w(TILE_GAP).flex_none(), f(d, t)] : [f(d, t)]);
+    const { rows, cols, keys } = plan?.grid ?? { rows: 1, cols: 0, keys: [] };
+    const at = new Map(keys.map((k, t) => [k, plan.tiles[t]])), linked = new Map((plan?.links ?? []).map(l => [l.key, l]));
+    const keyAt = (r, c) => 2 * c + (r ? 0 : 1);
+    const cells = (f) => Array.from({ length: cols }, (_x, c) => c ? [div().w(TILE_GAP).flex_none(), f(c)] : [f(c)]).flat();
+    const row = (r) => div().w_full().flex_none().relative().flex().flex_col().when(r < rows - 1, el => el.pb(ROW_GAP))
+      // Stations: each linked phone's line comes down from the panel's top edge to here, or for the lower row out of the gap.
+      .child(div().w_full().h(STATIONS_H).flex_none().flex().flex_row().children(cells((c) => {
+        const l = linked.get(keyAt(r, c)), col = l ? slotColor(l.slot) : null, mid = STATIONS_H / 2;
+        return div().flex_1().min_w(0).flex().flex_row()
+          .child(div().flex_1().relative().when(!!l && r > 0, el => el.child(div().absolute().left(-GAP_L).right(0).top(-1).h(mid + 2)
+            .border_l(T).border_b(T).rounded_bl(R).border_color(col))))
+          .child(div().w(MID).flex_none().h_full().relative()
+            .when(!!l && !r, el => el.child(div().absolute().left((MID - T) / 2).top(-1).w(T).h(9).bg(col)))
+            .when(!!l, el => el.child(div().absolute().left(0).top(mid - 8).size(16).rounded(8).border(T).border_color(col).bg(C.glass))))
+          .child(div().flex_1());
+      })))
+      .child(div().id(`tn-emu-tiles${r || ""}`).w_full().flex().flex_row()
+        .when(!r, el => el.on_size_change((s, cx) => {
+          const w = s.width / zoom();
+          if (!(Math.abs(w - (this.rowW ?? 0)) < 1)) { this.rowW = w; cx.notify(); }
+        }))
+        .children(cells((c) => at.has(keyAt(r, c)) ? this.tile(at.get(keyAt(r, c)), cols, rows) : div().flex_1().min_w(0))))
+      // The lower row's lines pass this one in the gaps.
+      .when(r < rows - 1, el => el.child(div().absolute().top(0).left(0).size_full().flex().flex_row().children(cells((c) => {
+        const l = linked.get(keyAt(r + 1, c));
+        return div().flex_1().min_w(0).h_full().relative()
+          .when(!!l, el => el.child(div().absolute().left(-GAP_L).top(-1).bottom(0).w(T).bg(slotColor(l.slot))));
+      }))));
     return div().id("tn-emu-panel").size_full().flex().flex_col().px(PANEL_PAD - 1).pb(12).rounded(16).bg(C.glass)
       .border(1).border_color(C.rim).shadow_sm()
       .on_size_change((s, cx) => { const h = s.height / zoom(); if (!(Math.abs(h - (this.panelH ?? 0)) < 1)) { this.panelH = h; cx.notify(); } })
-      // Stations: each linked phone's line comes down from the panel's top edge to here.
-      .child(div().w_full().h(STATIONS_H).flex_none().flex().flex_row().children(cells((d, t) => {
-        const l = linked.get(t), col = l ? slotColor(l.slot) : null;
-        return div().flex_1().min_w(0).flex().flex_row()
-          .child(div().flex_1())
-          .child(div().w(MID).flex_none().h_full().relative()
-            .when(!!l, el => el.child(div().absolute().left((MID - T) / 2).top(-1).w(T).h(9).bg(col))
-              .child(div().absolute().left(0).top(6).size(16).rounded(8).border(T).border_color(col).bg(C.glass))))
-          .child(div().flex_1());
-      })))
-      .child(div().id("tn-emu-tiles").w_full().flex().flex_row()
-        .on_size_change((s, cx) => {
-          const w = s.width / zoom();
-          if (!(Math.abs(w - (this.rowW ?? 0)) < 1)) { this.rowW = w; cx.notify(); }
-        })
-        .children(cells((d) => this.tile(d, tiles.length))));
+      .children(Array.from({ length: rows }, (_x, r) => row(r)));
   }
 
-  tile(w, n) {
+  // `n` phones share a row, in one of `rows`.
+  tile(w, n, rows) {
     const d = this.devs.get(w.slot);
     const col = slotColor(w.slot);
     const name = d?.model ?? w.slot;
-    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2);
+    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2, rows);
     const live = d?.state === "live";
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
-    return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8).cursor_pointer()
-      .tooltip(`Open the agent using ${w.slot}`)
-      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); })
+    return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8)
+      .tooltip(w.address ? `Open the agent using ${w.slot}` : `${w.slot} is connected; no agent is using it`)
+      .when(!!w.address, el => el.cursor_pointer().on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); }))
       .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
@@ -241,7 +253,7 @@ export class EmuMatrix extends View {
     const frame = div().w(w).h(h).flex_none().p(b).rounded(Math.round(w * 0.12)).bg("#000000").border(1).border_color("#ffffff26");
     if (!d || d.state !== "live" || !d.frame) {
       const pct = d?.state === "booting" ? Math.min(0.95, (Date.now() - d.seenAt) / 1000 / BOOT_S) : 0.1;
-      return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10).px(10)
+      return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10).px(w < 90 ? 2 : 10)
         .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (d?.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(3).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * pct))).bg(C.fg))));
@@ -256,9 +268,9 @@ export class EmuMatrix extends View {
 const run = (lane, col) => div().absolute().left(0).right(0).top(lane - T / 2).h(T).bg(col);
 
 // The band above the columns: for each link, its climb's top corner in its gutter, runs across what follows, and the
-// corner down at its phone's centre column.
+// corner down at its phone's centre column, or for the lower row in the gap before it (gridOf's keys, left to right).
 export function bandRow(plan) {
-  const links = plan.links, n = plan.tiles.length;
+  const links = plan.links, { cols } = plan.grid;
   const cell = (el, pieces) => el.relative().h_full().children(pieces.filter(Boolean));
   const kids = [];
   for (let c = 0; c < COLS.length; c++) {
@@ -267,17 +279,17 @@ export function bandRow(plan) {
       : div().absolute().left(l.gx - T / 2).top(l.lane - T / 2).right(0).bottom(0)
         .border_l(T).border_t(T).rounded_tl(R).border_color(slotColor(l.slot)))));
   }
-  // The panel's cells: its padding, then each phone (half, centre column, half) with the gaps between.
-  const pcells = [cell(div().w(PANEL_PAD).flex_none(), links.map(l => run(l.lane, slotColor(l.slot))))];
-  for (let t = 0; t < n; t++) {
-    if (t) pcells.push(cell(div().w(TILE_GAP).flex_none(), links.filter(l => l.tile >= t).map(l => run(l.lane, slotColor(l.slot)))));
-    const before = links.filter(l => l.tile > t), mine = links.filter(l => l.tile === t);
+  // The panel's cells: its padding, then each column of phones (half, centre column, half) with the gaps between.
+  const pcells = [];
+  const past = (key) => links.filter(l => l.key > key).map(l => run(l.lane, slotColor(l.slot)));
+  const corner = (key, right) => links.filter(l => l.key === key).map(l => div().absolute().left(-R).right(right).top(l.lane - T / 2).bottom(0)
+    .border_t(T).border_r(T).rounded_tr(R).border_color(slotColor(l.slot)));
+  for (let c = 0; c < cols; c++) {
+    pcells.push(cell(div().w(c ? TILE_GAP : PANEL_PAD).flex_none(), [...past(2 * c), ...corner(2 * c, GAP_L - T)]));
     pcells.push(div().flex_1().min_w(0).h_full().flex().flex_row()
-      .child(cell(div().flex_1(), [...before, ...mine].map(l => run(l.lane, slotColor(l.slot)))))
-      .child(cell(div().w(MID).flex_none(), [...before.map(l => run(l.lane, slotColor(l.slot))),
-        ...mine.map(l => div().absolute().left(-R).right((MID - T) / 2).top(l.lane - T / 2).bottom(0)
-          .border_t(T).border_r(T).rounded_tr(R).border_color(slotColor(l.slot)))]))
-      .child(cell(div().flex_1(), before.map(l => run(l.lane, slotColor(l.slot))))));
+      .child(cell(div().flex_1(), past(2 * c)))
+      .child(cell(div().w(MID).flex_none(), [...past(2 * c + 1), ...corner(2 * c + 1, (MID - T) / 2)]))
+      .child(cell(div().flex_1(), past(2 * c + 1))));
   }
   pcells.push(cell(div().w(PANEL_PAD).flex_none(), []));
   kids.push(div().w("30%").flex_none().h_full().flex().flex_row().children(pcells));
@@ -315,35 +327,41 @@ export function sideLines(plan, side, row) {
 }
 
 // The band between the columns and the panel: each line turns in from its side, runs along its lane and turns down at
-// its phone's centre column. The phones' cells are the panel's own.
+// its phone's centre column, or for the lower row in the gap before it. The phones' cells are the panel's own.
 export function bandUnder(plan) {
-  const { links, tiles, gut } = plan;
+  const { links, gut, grid: { cols } } = plan;
   const reach = gut + 8; // where the turn at the side ends and the run over the phones' cells starts
   const col = (l) => slotColor(l.slot);
   const at = (l) => l.lane - Math.ceil(T / 2); // whole px: the turns and the runs are drawn apart and must meet
   const across = (l) => div().absolute().left(0).right(0).top(at(l)).h(T).bg(col(l));
-  const cells = [div().w(PANEL_PAD).flex_none()];
-  tiles.forEach((_d, t) => {
-    const over = links.filter(l => l.side ? l.tile < t : l.tile > t), mine = links.filter(l => l.tile === t);
+  const straight = (l) => !l.side && l.key === 0; // the first gap is under the left side: no turn
+  // The lines that pass `key` on the way to their phones, and the turn of the one that comes down there, `x` from the cell's sides.
+  const past = (key) => links.filter(l => l.side ? l.key < key : l.key > key);
+  const turn = (key, left, right) => links.filter(l => l.key === key && !straight(l)).map(l => {
+    const down = div().absolute().top(at(l)).bottom(0).border_t(T).border_color(col(l));
+    return l.side ? down.left(left).right(-R).border_l(T).rounded_tl(R) : down.left(-R).right(right).border_r(T).rounded_tr(R);
+  });
+  const cells = [];
+  for (let c = 0; c < cols; c++) {
     // The outermost phones' cells hold the end of the side's turn: their runs start after it.
-    const half = (side) => div().flex_1().relative().h_full().children([...over, ...mine.filter(l => l.side === side)].map(l => {
-      const edge = l.side === side && t === (side ? tiles.length - 1 : 0) ? reach - PANEL_PAD : 0;
+    const half = (side) => div().flex_1().relative().h_full().children(links.filter(l => side
+      ? (l.side ? l.key <= 2 * c + 1 : l.key > 2 * c + 1) : (l.side ? l.key < 2 * c + 1 : l.key >= 2 * c + 1)).map(l => {
+      const edge = l.side === side && c === (side ? cols - 1 : 0) ? reach - PANEL_PAD : 0;
       return div().absolute().left(side ? 0 : edge).right(side ? edge : 0).top(at(l)).h(T).bg(col(l));
     }));
-    if (t) cells.push(div().w(TILE_GAP).flex_none().relative().h_full()
-      .children(links.filter(l => l.side ? l.tile < t : l.tile >= t).map(l => across(l))));
+    const gap = c ? TILE_GAP : PANEL_PAD;
+    cells.push(div().w(gap).flex_none().relative().h_full()
+      .children([...(c ? past(2 * c).map(across) : []), ...turn(2 * c, gap - GAP_L, GAP_L - T)]));
     cells.push(div().flex_1().min_w(0).h_full().flex().flex_row()
       .child(half(0))
-      .child(div().w(MID).flex_none().relative().h_full().children([...over.map(l => across(l)), ...mine.map(l => {
-        const down = div().absolute().top(at(l)).bottom(0).border_t(T).border_color(col(l));
-        return l.side ? down.left((MID - T) / 2).right(-R).border_l(T).rounded_tl(R) : down.left(-R).right((MID - T) / 2).border_r(T).rounded_tr(R);
-      })]))
+      .child(div().w(MID).flex_none().relative().h_full().children([...past(2 * c + 1).map(across), ...turn(2 * c + 1, (MID - T) / 2, (MID - T) / 2)]))
       .child(half(1)));
-  });
+  }
   cells.push(div().w(PANEL_PAD).flex_none());
   return div().w_full().h(plan.band).flex_none().relative()
     .child(div().absolute().top(0).left(0).size_full().flex().flex_row().children(cells))
     .children(links.flatMap(l => {
+      if (straight(l)) return [div().absolute().top(0).bottom(0).left(PANEL_PAD - GAP_L).w(T).bg(col(l))];
       // The bend alone, then a run placed like the others: at a fractional scale a bend's lower edge can round a pixel off.
       // Pieces overlap by 1 px, so rounding leaves no gap either.
       const near = (el, px) => l.side ? el.right(px) : el.left(px), x = l.out - T / 2;

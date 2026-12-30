@@ -1,7 +1,7 @@
 #!/bin/sh
 # nightglass-emu: one session of a device's screen as H.264 on stdout, with a delimiter after each frame (annexb.py),
 # from scrcpy's server. Run by stream.sh on the machine where adb is (the lease machine, inline over ssh, or this one).
-#   sh -c "<this script>" ng <tag> <adb> <serial> <max size> <annexb.py, base64>
+#   sh -c "<this script>" ng <tag> <adb> <serial> <max size> <annexb.py, base64> [<max fps>, 0 for no limit]
 # It uses this machine's scrcpy: its server jar (SCRCPY_SERVER_PATH, else /usr/share/scrcpy/scrcpy-server or
 # /usr/local/share/scrcpy/scrcpy-server) and `scrcpy --version` (the server runs only with its exact version).
 # The jar is pushed to the device for this session only, the server started with app_process, its socket forwarded
@@ -15,7 +15,7 @@
 # (stream.sh's stop can't reach this machine then) still ends, and its server and forward go with it.
 # Every adb call is bounded by `timeout` (setup 10 s, cleanup 3 s, run side by side), so neither a hung adb in setup
 # nor in cleanup holds the attempt open.
-tag=$1 adb=$2 serial=$3 max=$4 hb64=$5
+tag=$1 adb=$2 serial=$3 max=$4 hb64=$5 fps=${6:-0}
 command -v python3 >/dev/null 2>&1 || exit 42
 jar=
 for j in "${SCRCPY_SERVER_PATH:-}" /usr/share/scrcpy/scrcpy-server /usr/local/share/scrcpy/scrcpy-server; do
@@ -56,7 +56,7 @@ port=$(A 10 "$adb" -s "$serial" forward tcp:0 "localabstract:scrcpy_$scid") || e
 port=$(echo "$port" | tr -dc 0-9)
 [ -n "$port" ] || exit 1
 # The shell's first line is its pid: `exec` makes it the server's. (This call lasts the session: no timeout.)
-"$adb" -s "$serial" shell "echo \$\$; export CLASSPATH=$dev; exec app_process / com.genymobile.scrcpy.Server $ver scid=$scid log_level=warn tunnel_forward=true audio=false control=false cleanup=false send_frame_meta=true max_size=$max video_bit_rate=3000000" </dev/null >"$of" &
+"$adb" -s "$serial" shell "echo \$\$; export CLASSPATH=$dev; exec app_process / com.genymobile.scrcpy.Server $ver scid=$scid log_level=warn tunnel_forward=true audio=false control=false cleanup=false send_frame_meta=true max_size=$max max_fps=$fps video_bit_rate=3000000" </dev/null >"$of" &
 sp=$!
 python3 -u -c "$(echo "$hb64" | base64 -d)" "$port" &
 pp=$!

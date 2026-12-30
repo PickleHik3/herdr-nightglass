@@ -38,12 +38,21 @@ export const SLOTS = {
   // desk-ssh's two emulators, reached like the office one; the app on desk itself uses its adb directly.
   desk: { serial: "127.0.0.1:5561", on: null, ssh: "desk-ssh", adb: "adb", local: "desk-host" },
   desk2: { serial: "127.0.0.1:5563", on: null, ssh: "desk-ssh", adb: "adb", local: "desk-host" },
+  // Real devices (`phone`: listed only while connected or leased), on the lease machine's adb over Tailscale. `direct`:
+  // the app's machines (`uname -n`) that reach the device themselves, and how. desk has a direct link to the handset, the
+  // others only Tailscale's relay; the handset takes adb from those two machines' keys only. `connect`: nothing else there
+  // keeps the device connected to adb, so adbLine does.
+  handset: { serial: "192.0.2.21:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true,
+    direct: { desk-host: { on: null, ssh: null, adb: "adb", connect: true } } },
+  // `board`: on the Board whenever it is connected, leased or not (devices.js boardDevs).
+  tablet: { serial: "192.0.2.20:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true, board: true },
 };
 
 // A slot's settings as seen from the app's machine (`host`: its `uname -n`): a slot whose emulator is on that very
-// machine runs its adb there directly, not over ssh to itself.
+// machine runs its adb there directly, not over ssh to itself. A device with a `direct` way from that machine takes it.
 export function slotFor(slot, host) {
   const s = SLOTS[slot];
+  if (host && s?.direct?.[host]) return { ...s, ...s.direct[host] };
   return s && s.local && host && s.local === host ? { ...s, ssh: null } : s;
 }
 
@@ -58,7 +67,9 @@ const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(a
 // One adb command for a slot, as a shell line to run with exec's `on: cfg.on`. A slot with `ssh` but no Herdr machine
 // (`on` null, the office laptop) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
 export const adbLine = (cfg, serial, args) => {
-  const cmd = `${adbSh(cfg.adb)} -s ${q(serial)} ${args}`;
+  const adb = adbSh(cfg.adb), at = `${adb} -s ${q(serial)}`;
+  const up = cfg.connect ? `${at} get-state >/dev/null 2>&1 || timeout 5 ${adb} connect ${q(serial)} >/dev/null 2>&1; ` : "";
+  const cmd = `${up}${at} ${args}`;
   return cfg.on == null && cfg.ssh ? `ssh -o BatchMode=yes -o ConnectTimeout=5 ${q(cfg.ssh)} ${q(`sh -c ${qLogin(cmd)}`)}` : cmd;
 };
 

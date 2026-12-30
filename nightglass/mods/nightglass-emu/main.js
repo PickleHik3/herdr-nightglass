@@ -16,6 +16,7 @@ import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeD
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
 const LEASE_MS = 5000, INFO_MS = 5000, FRAME_MS = 33, ALIVE_MS = 3000, NAME_MS = 15000;
+const FPS = Math.floor(1000 / FRAME_MS); // the most frames a second pollFrames can show: the device sends no more
 const BOOT_S = 60; // a typical cold boot, for the booting bar
 
 const fn = (name) => typeof H[name] === "function" ? H[name] : null;
@@ -250,7 +251,7 @@ export default class EmuDock extends View {
     d.frame = null;
     d.stack.length = 0;
     d.ticks = [];
-    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`], { timeout: 10000 })
+    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`, String(FPS)], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
       .catch(() => { d.streaming = false; d.err = "Could not start the stream (needs Linux: setsid, GNU stat)"; d.errAt = Date.now(); });
   }
