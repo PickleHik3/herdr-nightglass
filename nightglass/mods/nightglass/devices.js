@@ -7,6 +7,7 @@
 //          since then. One that still runs (a long logcat) is not in the log yet, so the running ones are asked too.
 //   gone   the lease's owner is a Claude session; the running ones are in ~/.claude*/sessions/<pid>.json. A session that
 //          ended or was cleared can't release its lease any more: it runs out by itself.
+// An emulator can be banned from the list (deviceui.js): `ad` then keeps every agent off it, until it is allowed again.
 // No imports from Herdr: its calls come in as `h`, so node can test this file (scripts/check-devices.mjs).
 import { SLOTS, LEASE_SSH, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, leaseMachine, useLeaseMachine, DEVICES_KEY, spanText } from "./leases.js";
 
@@ -20,10 +21,11 @@ const STALE_MS = 30000;             // no good read for this long: nothing is sh
 // After LEASE_SCRIPT's output and a "@@devices" line: `slot|phone <name> <serial>` for ad's named targets (a slot is one ad
 // can start and stop) and `addr <name> <ip:port>` for a phone given by host name, as `ad` connects it by address; `up <serial>` for what the machine's running adb server has connected (never starts one),
 // `session <id>` for each running Claude session (the first sessionId in its file: former ones follow), `busy <device>` for
-// an `ad` command running now, `used <device> <ms>` for the end of the last command on each device. The log is read backwards and only until every leased device has been seen.
+// an `ad` command running now, `ban <slot>` for an emulator the user banned, `used <device> <ms>` for the end of the last command on each device. The log is read backwards and only until every leased device has been seen.
 export const DEVICE_SCRIPT = `${LEASE_SCRIPT}; echo "@@devices"
 now=$(date +%s); S="$HOME/.local/state/ad"; T="$HOME/.config/ad/targets"; want=
 for f in "$S/leases"/*; do [ -f "$f" ] || continue; e=$(sed -n 's/^expires=//p' "$f"); [ "\${e:-0}" -gt "$now" ] && want="$want \${f##*/}"; done
+for f in "$S/leases"/.ban.*; do case "$f" in *.tmp) ;; *) [ -f "$f" ] && echo "ban \${f##*/.ban.}";; esac; done
 [ -f "$T" ] && awk '!/^#/ && NF { s = v = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^#/) break; if (index($i, "start=") == 1) s = 1; if (index($i, "via=") == 1) v = 1 } print (s && v ? "slot" : "phone"), $1, ($2 ~ /:/ ? $2 : $2 ":5555") }' "$T" | while read -r k n s; do
   echo "$k $n $s"; [ "$k" = phone ] || continue
   case "\${s%:*}" in *[!0-9.]*) a=$(timeout 2 getent ahostsv4 "\${s%:*}" | awk 'NR == 1 { print $1 }'); [ -n "$a" ] && echo "addr $n $a:\${s##*:}";; esac
@@ -34,14 +36,14 @@ set --; for f in "$HOME"/.claude*/sessions/[0-9]*.json; do p=\${f##*/}; kill -0 
 ps -eo args= | awk '$1 ~ /bash$/ && $2 ~ /android-control\\/ad$/ && $3 == "-s" && $5 != "lease" { print "busy", $4 }'
 [ -n "$want" ] && for f in $(ls -r "$S/log" 2>/dev/null | grep '\\.jsonl$' | head -2); do tac "$S/log/$f"; done | awk -v want="$want" '
   BEGIN { n = split(want, w, " "); for (i in w) need[w[i]] = 1 }
-  /"cmd":"(lease|devices)"/ || /"err":"[^"]*lease/ { next }
+  /"cmd":"(lease|devices|ban|allow)"/ || /"err":"[^"]*lease/ { next }
   { i = index($0, "\\"target\\":\\""); if (!i) next; t = substr($0, i + 10); t = substr(t, 1, index(t, "\\"") - 1); if (t == "" || t in seen) next
     seen[t] = 1; split($0, a, /[:,]/); printf "used %s %.0f\\n", t, a[2] + a[4]; if (t in need && --n == 0) exit }'
 exit 0`;
 
 export function parseDevices(text) {
   const [head, tail = ""] = String(text ?? "").split("@@devices");
-  const out = { ...parseLeases(head), targets: [], up: new Set(), sessions: new Set(), busy: new Set(), used: new Map() };
+  const out = { ...parseLeases(head), targets: [], up: new Set(), sessions: new Set(), busy: new Set(), banned: new Set(), used: new Map() };
   for (const line of tail.split("\n")) {
     const [k, a, b] = line.trim().split(/\s+/);
     if (!a) continue;
@@ -49,6 +51,7 @@ export function parseDevices(text) {
     else if (k === "addr") { const t = out.targets.find(t => t.name === a); if (t) t.addr = b; }
     else if (k === "up") out.up.add(a);
     else if (k === "busy") out.busy.add(a);
+    else if (k === "ban") out.banned.add(a);
     else if (k === "session") out.sessions.add(a);
     else if (k === "used" && Number(b) > 0) out.used.set(a, Number(b));
   }
@@ -57,7 +60,7 @@ export function parseDevices(text) {
 
 const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; // else a person at a shell ("manual") or $AD_OWNER
 
-// The list to show, slots first: [{ name, phone, leased, up, endsAt, purpose, address, idleAt, gone }].
+// The list to show, slots first: [{ name, phone, banned, leased, up, endsAt, purpose, address, idleAt, gone }].
 //   up       true | false | null (not known: an emulator on another machine)
 //   endsAt   this computer's ms; idleAt: last used then, null while in use; address: the holder's terminal, or null
 // `state` ({ off, missing, was }) is kept between reads: the clocks' difference, so the times don't jitter, the owners that
@@ -76,12 +79,13 @@ export function deviceList(parsed, nowMs, state = {}) {
   for (const { name, phone, serial, addr } of all.values()) {
     const l = live.get(name), ids = [name, serial, addr, l?.serial].filter(Boolean);
     const up = serial ? ids.some(k => parsed.up.has(k)) : null;
-    if (!l) { list.push({ name, phone, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
+    const banned = !phone && parsed.banned.has(name);
+    if (!l) { list.push({ name, phone, banned, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
     const ended = Math.max(l.since * 1000, ...ids.map(k => parsed.used.get(k) ?? 0));
     const used = ids.some(k => parsed.busy.has(k)) ? clock : ended, rest = clock - used;
     const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && clock - ended >= GONE_MS; // a running command may be one it left behind
     if (lost) missing.add(l.owner);
-    list.push({ name, phone, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
+    list.push({ name, phone, banned, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
       address: l.terminal && ownCore(l) ? leaseAddress(l) : null,
       idleAt: rest >= IDLE_MS ? here(used) : null, gone: lost && !!(state.missing ? state.missing.has(l.owner) : state.was?.has(name)) });
   }
@@ -105,6 +109,16 @@ export function deviceNote(d, now, run) {
   const s = d.up != null ? (d.up ? "up" : "stopped") : run;
   return s === "up" ? "running" : s ?? "";
 }
+
+// Banning an emulator, or allowing it again: `sh -c BAN_SCRIPT sh <slot> ban|allow` on the lease machine. An `ad` from
+// before it had the two answers with something else, so what it says is read, not only its exit code.
+export const BAN_SCRIPT = 'exec "$HOME/.claude/skills/android-control/ad" -s "$1" "$2" "in the Herdr device list"';
+export const banDone = (r, ban) => r?.code === 0 && (ban ? /: banned,/ : /: agents may use it/).test(String(r.stdout ?? ""));
+// What was just clicked, { <slot>: { banned, at } }, holds until a read that began after it is in: one under way still
+// has the old state.
+export const BANS_KEY = "nightglass.devices.bans";
+export const BAN_MS = READ_MS + 5000;
+export const isBanned = (d, clicked, now) => { const c = clicked?.[d.name]; return c && now - c.at < BAN_MS ? c.banned : !!d.banned; };
 
 // { name: "up" | "stopped" | "unreachable" } from `ad devices`, which asks each emulator's host (some seconds).
 export const RUN_SCRIPT = 'PATH="$HOME/Android/Sdk/platform-tools:$HOME/.local/bin:$PATH" "$HOME/.claude/skills/android-control/ad" devices';
