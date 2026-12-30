@@ -1,6 +1,6 @@
 // nightglass: the seamless look. In a tab with only an agent and its emulator dock the two read as one pane: the main stack holds a second
-// terminals block, "joined", whose panes have no gap, corners or border of their own; the block draws one card round
-// them all. Herdr frames every pane of a block alike, so the look goes by tab: the sidebar picks the block (syncSeam).
+// terminals block, "joined", whose panes have no corners and no visible border of their own; the block draws one card
+// round them all. Its gap and lines are as wide as those of "main", so a pane has the same size in both (RECIPE.md). Herdr frames every pane of a block alike, so the look goes by tab: the sidebar picks the block (syncSeam).
 import { run, focused } from "herdr";
 import { layout, panes } from "./live.js";
 import { findNode } from "./lib.js";

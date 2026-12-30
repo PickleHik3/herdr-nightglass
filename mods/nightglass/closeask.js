@@ -21,6 +21,19 @@ export const isAgent = (p) => !!p?.terminal && p.status != null && p.program?.sh
 // user's call, 2026-12-30).
 export const isBusy = (p) => isAgent(p) && (p.status === "working" || p.status === "blocked");
 const busyFirst = (list) => [...list.filter(isBusy), ...list.filter(p => !isBusy(p))];
+const asPane = (t) => ({ terminal: t.address, status: t.status ?? null, program: t.program, title: t.title, name: null });
+// The terminals started from these (`hc run`), and from those in turn: core ends them with their parent, and nothing but
+// this shows the ones without a pane. One started with --outlive-parent stays; terminals() doesn't say which, so it counts too.
+function helpers(ids, terms) {
+  const seen = new Set(ids), out = [];
+  for (const id of seen) for (const t of terms) { // the set grows as it goes: helpers of helpers
+    if (t.parent !== id || t.state === "finished" || seen.has(t.address)) continue;
+    seen.add(t.address);
+    out.push(asPane(t));
+  }
+  return out;
+}
+const ends = (list, terms) => busyFirst([...list, ...helpers(list.map(p => p.terminal).filter(Boolean), terms)].filter(isAgent));
 
 // What closing `target` ({ pane }, { tab } or { terminal }, a terminal without a pane) takes: the command, and the agents
 // it ends (the busy ones first), and whether to `ask`. null: nothing there to close. Herdr asks by itself before the last
@@ -30,21 +43,21 @@ export function closing(target, all, sps, terms, asked = false) {
   if (target.tab) {
     const own = all.filter(p => p.tab === target.tab), sp = sps.find(s => (s.tabs ?? []).some(t => t.id === target.tab));
     if (!sp && !own.length) return null;
-    const agents = busyFirst(own.filter(isAgent)), last = sp?.tabs.length === 1, ask = asked || agents.some(isBusy);
+    const agents = ends(own, terms), last = sp?.tabs.length === 1, ask = asked || agents.some(isBusy);
     return { what: "tab", agents, ask, space: last ? sp.name : null, command: ["tab.close", ask ? { id: target.tab, confirmed: true } : { id: target.tab }] };
   }
   if (target.pane) {
     const p = all.find(x => x.pane === target.pane);
     if (!p) return null;
     const sp = sps.find(s => (s.tabs ?? []).some(t => t.id === p.tab));
-    const ask = asked || isBusy(p), last = ask && sp?.tabs.length === 1 && all.filter(x => x.tab === p.tab).length === 1;
-    return { what: "pane", agents: isAgent(p) ? [p] : [], ask, space: last ? sp.name : null,
+    const agents = ends([p], terms), ask = asked || agents.some(isBusy), last = ask && sp?.tabs.length === 1 && all.filter(x => x.tab === p.tab).length === 1;
+    return { what: "pane", agents, ask, space: last ? sp.name : null,
       command: last ? ["tab.close", { id: p.tab, confirmed: true }] : ["pane.close", { pane: p.pane }] };
   }
   const t = target.terminal && terms.find(x => x.address === target.terminal);
   if (!t) return null;
-  const as = { terminal: t.address, status: t.status ?? null, program: t.program, title: t.title, name: null };
-  return { what: "terminal", agents: isAgent(as) ? [as] : [], ask: asked || isBusy(as), space: null, command: ["terminal.kill", { terminal: t.address }] };
+  const agents = ends([asPane(t)], terms);
+  return { what: "terminal", agents, ask: asked || agents.some(isBusy), space: null, command: ["terminal.kill", { terminal: t.address }] };
 }
 
 export function requestClose(target) {

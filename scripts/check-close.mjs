@@ -1,6 +1,7 @@
 // Tests for the question before an agent's pane closes (mods/nightglass/closeask.js), no Herdr needed: node scripts/check-close.mjs
 //  - what closing a pane, a tab or a terminal without a pane takes, and which agents it ends
-//  - a pane without an agent, or with an idle or finished one, closes at once; a busy one opens the dialog and closes nothing
+//  - a pane without an agent, or with an idle or finished one, closes at once; a busy one opens the dialog and closes nothing;
+//    so does a busy helper without a pane, which ends with the terminal that started it
 //  - the pane menu has Herdr's items; nothing in the desktop mod closes a pane or tab past the question
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +49,7 @@ const { closing, requestClose, sentences, menuItems, ASK_KEY } = m;
 const c = (t) => { const r = closing(t, PANES, SPACES, TERMS); return r && [r.what, r.agents.map(a => a.terminal), r.space, r.command]; };
 const cAsked = (t) => { const r = closing(t, PANES, SPACES, TERMS, true); return [r.what, r.agents.map(a => a.terminal), r.space, r.command]; };
 eq("a shell", c({ pane: "p1" }), ["pane", [], null, ["pane.close", { pane: "p1" }]]);
-eq("an agent", c({ pane: "p2" }), ["pane", ["server/t2"], null, ["pane.close", { pane: "p2" }]]);
+eq("an agent, and its helper without a pane", c({ pane: "p2" }), ["pane", ["server/t2", "server/t9"], null, ["pane.close", { pane: "p2" }]]);
 eq("the last pane of a space, finished: closes, Herdr asks about the space", c({ pane: "p5" }), ["pane", ["server/t5"], null, ["pane.close", { pane: "p5" }]]);
 eq("the same once asked: one question, for both", cAsked({ pane: "p5" }), ["pane", ["server/t5"], "two", ["tab.close", { id: "tb3", confirmed: true }]]);
 eq("a mod pane", c({ pane: "p6" }), ["pane", [], null, ["pane.close", { pane: "p6" }]]);
@@ -58,13 +59,24 @@ eq("a tab: every agent in it, the busy one first", c({ tab: "tb2" }), ["tab", ["
 eq("a tab without agents: Herdr's own question stays", c({ tab: "tb4" }), ["tab", [], null, ["tab.close", { id: "tb4" }]]);
 eq("the last tab names its space", cAsked({ tab: "tb3" }), ["tab", ["server/t5"], "two", ["tab.close", { id: "tb3", confirmed: true }]]);
 eq("a helper without a pane", c({ terminal: "server/t9" }), ["terminal", ["server/t9"], null, ["terminal.kill", { terminal: "server/t9" }]]);
+{
+  // A lead that is idle or finished, or a plain shell, with a helper of its own still at work (core ends it too).
+  const help = (n, parent, o) => ({ address: `server/t${n}`, parent, state: "live", status: "working", program: claude, title: "", ...o });
+  const by = (t, terms) => { const r = closing(t, PANES, SPACES, terms); return [r.ask, r.agents.map(a => a.terminal)]; };
+  eq("helpers: a busy one asks, for a pane, a tab and a shell", [by({ pane: "p3" }, [help(20, "server/t3")]), by({ tab: "tb3" }, [help(20, "server/t5")]), by({ pane: "p1" }, [help(20, "server/t1")])],
+    [[true, ["server/t20", "server/t3"]], [true, ["server/t20", "server/t5"]], [true, ["server/t20"]]]);
+  eq("helpers: a helper's own helper, whatever the order", by({ pane: "p3" }, [help(21, "server/t20"), help(20, "server/t3", { status: "idle" })]), [true, ["server/t21", "server/t3", "server/t20"]]);
+  eq("helpers: idle, finished, another pane's, another machine's, a plain program: closes at once",
+    [help(20, "server/t3", { status: "idle" }), help(20, "server/t3", { state: "finished" }), help(20, "server/t4"), help(20, "t3"), help(20, "server/t3", { status: null })].map(h => by({ pane: "p3" }, [h])[0]), [false, false, false, false, false]);
+  eq("helpers: one with a pane in the closing tab is listed once", by({ tab: "tb2" }, [help(4, "server/t3")])[1], ["server/t4", "server/t3"]);
+}
 eq("gone already", [c({ pane: "x" }), c({ tab: "x" }), c({ terminal: "x" })], [null, null, null]);
 
 requestClose({ pane: "p1" });
 eq("no agent: closes at once", did.splice(0), [["run", "pane.close", { pane: "p1" }]]);
 requestClose({ pane: "p3" }); requestClose({ pane: "p5" }); requestClose({ tab: "tb3" });
 eq("idle and finished agents: close at once", did.splice(0), [["run", "pane.close", { pane: "p3" }], ["run", "pane.close", { pane: "p5" }], ["run", "tab.close", { id: "tb3" }]]);
-eq("asks for", ["working", "blocked", "done", "idle"].filter(status => closing({ pane: "p2" }, [pane(2, "tb1", { status, program: claude })], SPACES, TERMS).ask), ["working", "blocked"]);
+eq("asks for", ["working", "blocked", "done", "idle"].filter(status => closing({ pane: "p2" }, [pane(2, "tb1", { status, program: claude })], SPACES, []).ask), ["working", "blocked"]);
 requestClose({ pane: "p2" });
 eq("an agent: asks, closes nothing", did.splice(0), [["open", "nightglass", "dialog", { role: "closeask", target: { pane: "p2" } }]]);
 requestClose({ pane: "p2" });
@@ -74,7 +86,7 @@ eq("nothing there: nothing", did.splice(0), []);
 
 const say = (t) => sentences(closing(t, PANES, SPACES, TERMS, true));
 eq("sentences", [say({ pane: "p2" }), say({ tab: "tb2" }), say({ tab: "tb3" })], [
-  ["Claude Code is still working in this pane.", "Closing it ends the agent."],
+  ["2 agents are open in this pane.", "Closing it ends them all."],
   ["2 agents are open in this tab.", "Closing it ends them all."],
   ["Claude Code has finished in this tab.", "Closing it ends the agent and closes the space “two”."]]);
 

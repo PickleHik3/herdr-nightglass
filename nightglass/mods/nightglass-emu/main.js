@@ -96,9 +96,9 @@ export default class EmuDock extends View {
   }
 
   // Nothing to draw (no frames or device facts are read) while nobody sees the screens: the window hidden, the phone
-  // layout, the dock folded to its rail (it only draws dots), or its tab not shown. Without `focused` (an older app)
-  // the tab counts as shown.
-  off() { return idle() || this.hidden; }
+  // layout, the dock folded to its rail (it only draws dots), the Board (it streams the devices itself: one stream per
+  // device), or its tab not shown. Without `focused` (an older app) the tab counts as shown.
+  off() { return idle() || this.hidden || boardOn(); }
   onScreen() { return fn("focused") === null || this.tabShown(); }
   idle() { return this.off() || !this.onScreen(); }
   // Whether the streams run (they cost ssh and ffmpeg decoding): also for a while after the tab left (fit.js WARM_MS).
@@ -127,17 +127,23 @@ export default class EmuDock extends View {
     this.fit(cx);
   }
 
-  // stream.sh's heartbeat (its `hb` file changes every second while it runs): progress even on a still screen.
+  // stream.sh's heartbeat (its `hb` file changes every second while it runs): progress even on a still screen. And the
+  // reason it left if it ended: off screen no frames are read, and without it a dead stream started again every 10 s.
   readHb(d, cx) {
     if (d.hbBusy) return;
     d.hbBusy = true;
-    cx.spawn(async () => {
-      let v = null;
-      try { v = (await readFile(`${this.dir(d)}/hb`, "utf8")).trim(); } catch { v = null; }
+    const dir = this.dir(d);
+    cx.spawn(async (cx) => {
+      const read = async (f) => { try { return (await readFile(`${dir}/${f}`, "utf8")).trim() || null; } catch { return null; } };
+      const v = await read("hb"), err = await read("error");
       d.hbBusy = false;
-      if (v && v !== d.hb) { d.hb = v; d.progressAt = Date.now(); }
+      if (!d.streaming || dir !== this.dir(d)) return; // stopped, or started again, meanwhile
+      if (err) this.failed(d, err, cx);
+      else if (v && v !== d.hb) { d.hb = v; d.progressAt = Date.now(); }
     });
   }
+  // The stream ended with this reason: it shows in place of the picture, and the next try is in a minute (streamDue).
+  failed(d, err, cx) { d.err = err; d.errAt = Date.now(); d.frame = null; d.stack.length = 0; d.streaming = false; cx.notify(); }
 
   // ---- per props: localStorage is shared by copies with the same mod and props ----
   load(k) { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } }
@@ -314,7 +320,7 @@ export default class EmuDock extends View {
           try { err = (await readFile(`${this.dir(d)}/error`, "utf8")).trim() || null; } catch { err = null; }
         }
         d.reading = false;
-        if (err && d.streaming) { d.err = err; d.errAt = Date.now(); d.frame = null; d.stack.length = 0; d.streaming = false; cx.notify(); return; }
+        if (err && d.streaming) { this.failed(d, err, cx); return; }
         if (n && n !== d.frame) {
           d.frame = n;
           pushFrame(d.stack, `${M}/.frames/${d.key}/f-${n}.jpg`);
@@ -554,7 +560,8 @@ export default class EmuDock extends View {
     // The last few frames stacked, newest on top: each keeps showing until the one above it has loaded (fit.js pushFrame).
     let scr = div().id(`emu-scr-${d.slot}`).relative().size_full().rounded(r).overflow_hidden().bg("#101318")
       .children(d.stack.map(p => div().absolute().top(0).left(0).size_full().child(image(p).size_full().rounded(r))));
-    if (input && this.mode === "control") {
+    // Not on a picture kept from an earlier stream: a tap there would land on whatever the device shows by now.
+    if (input && this.mode === "control" && d.streaming && d.frame) {
       scr = scr.cursor_pointer()
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(d, e); })
         .on_mouse_up("left", (e, cx) => { cx.stop_propagation(); this.release(d, e); })
