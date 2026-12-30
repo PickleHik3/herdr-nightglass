@@ -10,7 +10,7 @@ import { View, div, image } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
-import { slotFor, q, adbLine, DEVICES_KEY } from "./leases.js";
+import { slotFor, q, adbLine, DEVICES_KEY, nameOf } from "./leases.js";
 import { deviceNamed } from "./devices.js";
 import { leasePill } from "./deviceui.js";
 import { showTerminals } from "./seam.js";
@@ -112,7 +112,7 @@ export class EmuMatrix extends View {
         const kv = {};
         for (const line of String(r?.stdout ?? "").split("\n")) { const i = line.indexOf("="); if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
         if (r?.code === 0 && kv.sdk) {
-          d.model = kv.avd || kv.model || d.slot;
+          d.model = kv.avd || kv.model || null;
           d.sdk = kv.sdk;
           const m = /(\d+)x(\d+)/.exec(kv.size ?? "");
           if (m) { d.w = Number(m[1]); d.h = Number(m[2]); }
@@ -219,18 +219,18 @@ export class EmuMatrix extends View {
   tile(w, n) {
     const d = this.devs.get(w.slot);
     const col = slotColor(w.slot);
-    const name = d?.model ?? w.slot;
+    const name = nameOf(w.slot);
     const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2);
     const live = d?.state === "live";
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8).cursor_pointer()
-      .tooltip(`Open the agent using ${w.slot}`)
+      .tooltip(`Open the agent using ${name}`)
       .on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); })
       .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
-        .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(w.slot)))
+        .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(d?.model ?? "")))
       .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
       .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta))
       .child(leasePill(deviceNamed(call("shared", DEVICES_KEY), w.slot), LEFT_H));

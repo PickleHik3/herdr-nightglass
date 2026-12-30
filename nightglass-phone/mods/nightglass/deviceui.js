@@ -5,7 +5,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, exec, machines, openOverlay, closeOverlay, props, shared, setShared } from "herdr";
 import { C, MONO, CLEAR, ico, stop, machineColor, setPressed, getPressed } from "./lib.js";
 import { snapshot, short, LOCAL } from "./data.js";
-import { DEVICES_KEY, leaseMachine, useLeaseMachine, spanText } from "./leases.js";
+import { DEVICES_KEY, leaseMachine, useLeaseMachine, spanText, nameOf } from "./leases.js";
 import { deviceNote, isUnused, parseRun, RUN_SCRIPT } from "./devices.js";
 import { showTerminals } from "./seam.js";
 
@@ -66,7 +66,7 @@ export function renderDevicesPopup(view) {
         .when(!d.leased, el => el.border(1.5).border_color(C.idle))))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().w_full().h(18).gap(8).items_center()
-          .child(div().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(C.fg).child(d.name))
+          .child(div().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(C.fg).child(nameOf(d.name)))
           .when(!!d.address, el => el.child(div().flex_none().px(5).rounded(4).bg(machineColor(r?.machine ?? LOCAL)).font_family(MONO).text_size(10).font_medium().text_color(C.ink).child(short(d.address))))
           .child(div().flex_1().min_w(0).h(1))
           .child(div().flex_none().font_family(MONO).text_size(11).text_color(d.leased ? C.fg : C.muted).child(d.leased ? `${spanText(d.endsAt - now)} left` : "free")))

@@ -109,6 +109,11 @@ export function liveLeases(parsed, nowS) {
 // The app address of the terminal that holds a lease: "server/t142".
 export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${machine}/${l.terminal}`;
 
+// What people call the devices. A slot is a device's id: the lease files, `ad`'s log, its targets file and everything
+// here go by it, and only what is drawn takes the name. `ad` prints the same names (its `name=`, as local-1).
+const NAMES = { emu: "Local 1", emu2: "Local 2", office: "Laptop", desk: "Desk 1", desk2: "Desk 2", handset: "Handset", tablet: "Tablet" };
+export const nameOf = (slot) => NAMES[slot] ?? slot;
+
 // Shared value: every Android device and its lease, kept by the sidebar (mods/nightglass/devices.js deviceList).
 export const DEVICES_KEY = "nightglass.devices";
 // A length of time in minutes: "<1m", "27m", "1h 05m".

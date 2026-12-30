@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor } from "../mods/nightglass-emu/leases.js";
+import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor, nameOf } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
@@ -80,6 +80,8 @@ eq("core: default, or absent (a lease from before it was written), is ours; anot
 eq("core: parsed", parseLeases(coreText("sandbox")).leases[0].core, "sandbox");
 eq("address", [leaseAddress({ terminal: "t142" }), leaseAddress({ terminal: "box/t1" })], ["server/t142", "box/t1"]);
 eq("empty output", parseLeases(""), { now: null, leases: [] });
+eq("every slot has a name, a device without one shows its id",
+  [Object.keys(SLOTS).filter(k => nameOf(k) === k), nameOf("emu"), nameOf("desk2"), nameOf("handset"), nameOf("surface")], [[], "Local 1", "Desk 2", "Handset", "surface"]);
 eq("slotFor: the office emulator over ssh from other machines, its adb directly on its own machine (laptop-host)",
   [slotFor("office", "desk-host").ssh, slotFor("office", null).ssh, slotFor("office", "laptop-host").ssh, slotFor("office", "laptop-host").on,
     slotFor("emu", "laptop-host") === SLOTS.emu, slotFor("nope", "x")],
