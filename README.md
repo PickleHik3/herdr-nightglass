@@ -43,7 +43,7 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 - the optional parts, and which ones to ask a person about
 - the Claude Code / Codex usage rings, with a one-login script in `tools/usage/`
 - the Claude account tag in the pane header, for several logins
-- the layout-cycle key
+- the layout-cycle key, and close keys that ask before they end a busy agent
 - browser panes (terminal-browser) and the emulator dock
 - how to change Nightglass and keep the gallery copies in step
 

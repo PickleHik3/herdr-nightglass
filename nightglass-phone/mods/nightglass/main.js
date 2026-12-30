@@ -10,9 +10,12 @@
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
 //   pane     the pane header
 //   newmenu, agentmenu, spaces, devices popups opened by the roles above
+//   close    a 1 px popup the close keys open: closes its `target`, or asks (closeask.js requestClose)
+//   closeask the dialog before a pane or tab with an agent closes; no role, with `tab: "pane"`: the pane menu
+//            (closeask.js; the layout's `terminal_menu` opens it with Herdr's own props)
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
+import { props, closeOverlay, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
 import { oneRead } from "./live.js";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
@@ -27,6 +30,7 @@ import { startDevices } from "./devices.js";
 import { renderDevicesPopup, loadRun } from "./deviceui.js";
 import { syncSeam } from "./seam.js";
 import { overlayTick } from "./outline.js";
+import { ASK_KEY, requestClose, renderCloseAsk, renderPaneMenu } from "./closeask.js";
 import { nodePx, findNode, adoptThemes, pulsing, enter, startEnter, windowHidden, layoutOption } from "./lib.js";
 
 // Popups: they ease in, dropping 4 px into place (lib.js enter).
@@ -66,11 +70,14 @@ export default class Nightglass extends View {
   init(_p, cx) {
     const role = props()?.role;
     this.role = role; // for close(), as nightglass-phone does
+    this.overlayId = props()?.overlay; // for close(): props() is gone by then
     this.stats = {};   // machine key -> { tried, at, data, fail }
     this.statsBusy = {};
     this.hover = null;
     this.changes = 0;
     if (POPUPS.includes(role)) startEnter(this, cx);
+    if (role === "close") { const { target } = props(); closeOverlay(this.overlayId); requestClose(target); return; }
+    if (role === "closeask" || (!role && props()?.tab === "pane")) { this.handle = cx.focus_handle(); this.handle.focus(); }
     if (role === "sidebar") {
       adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();
@@ -235,7 +242,10 @@ export default class Nightglass extends View {
   }
 
   // The board's emulator streams end with it (a mod reload, the window closing), not 15 s later (emuboard.js).
-  async close() { if (this.role === "board") await stopBoardStreams(); }
+  async close() {
+    if (this.role === "closeask" && shared(ASK_KEY) === this.overlayId) setShared(ASK_KEY, null);
+    if (this.role === "board") await stopBoardStreams();
+  }
 
   // Every role gets the design's 13 px body size as its base, so text without its own size
   // never falls back to Herdr's larger UI default.
@@ -261,7 +271,8 @@ export default class Nightglass extends View {
       case "spaces": return renderSpacesPopup(this);
       case "colors": return renderColorsPopup();
       case "devices": return renderDevicesPopup(this);
-      default: return div();
+      case "closeask": return renderCloseAsk(this);
+      default: return props()?.tab === "pane" ? renderPaneMenu(this) : div();
     }
   }
 }

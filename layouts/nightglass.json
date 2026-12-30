@@ -65,6 +65,7 @@
     }
   },
   "toast": "nightglass-toast",
+  "terminal_menu": "nightglass",
   "type": "row",
   "titlebar": "none",
   "traffic_lights": [

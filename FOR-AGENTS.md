@@ -42,6 +42,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 | Board: every agent on one screen | runs several agents at once | On. For someone who doesn't want it: `"board": false` under `layouts` > `nightglass` in the Herdr home's `settings.json`, or Settings > Look |
 | [Claude account tag](#claude-account-tag): the account's name on each Claude pane | has several Claude Code logins | Off |
 | [Layout cycle](#layout-cycle): a key that switches layouts | uses more than one layout | Not installed |
+| [Close keys](#close-keys): the close keys ask before they end a busy agent | closes panes with the keyboard | Not installed; the sidebar's x and the pane menu ask as shipped |
 | [Browser panes](#browser-panes): a web page beside an agent | uses terminal-browser | Off |
 | [Emulator dock](#emulator-dock): Android emulator screens beside an agent | builds Android apps with android-control | Hidden: it is wired to the author's machines, so it needs changes first |
 
@@ -56,6 +57,7 @@ For an agent setting up Nightglass for its person: what to install, the steps, a
 | `nightglass-toast` | Notification toasts (replaces Herdr's `toast`) | Both |
 | `nightglass-emu` | Emulator dock pane | Both |
 | `layout-cycle` | `ctrl-shift-l` switches between the Nightglass layouts and `main` | No: copy it from `mods/` |
+| `close-pane`, `close-tab` | `ctrl-shift-x` and `ctrl-shift-w` ask before they close a busy agent | No: copy them from `mods/` |
 
 Themes: `nightglass.json` and `nightglass-light.json`. The layout uses whichever matches Settings > Look.
 
@@ -66,8 +68,8 @@ A copy installed from the gallery or this repo never updates itself: Herdr copie
 1. **Check the version** as in [Install](#install) step 1. Done when you know which features the person's app has.
 2. **Disclose what changed.** Compare the *Tell the person before installing* lines of the new `nightglass/RECIPE.md` (and `nightglass-phone/RECIPE.md`) with what the installed copy did, and tell the person about anything new the mods run, read or store. Ask about each [optional part](#optional-parts) their copy didn't have yet; one they don't pick stays off. Done when the person agrees and has answered.
 3. **Note the person's own settings.** Read the installed `layouts/nightglass.json` and `layouts/nightglass-phone.json` and write down the props the person set on a block, which the new copy does not carry: `usage` and `pane_tint` on the `sidebar` block, `usage` on the `inbox` block, and any other edit the person tells you about. Settings made by clicking (sizes, shown panels, theme, machine colours) live in `layouts/.state/` and `shared.json` and are kept. Done when you have the list.
-4. **Back up** the installed `layouts/nightglass*.json`, `layouts/nightglass*.svg`, `mods/nightglass*/`, `mods/layout-cycle/` and `themes/nightglass*.json`, for example into one archive beside the Herdr home. Done when the backup holds them.
-5. **Copy over** the same files from the new gallery folder (`nightglass/`, and `nightglass-phone/` when the phone layout is installed), and `mods/layout-cycle/` from this repo's `mods/` when it was installed. Overwrite in place; don't rename anything. Done when every file is copied.
+4. **Back up** the installed `layouts/nightglass*.json`, `layouts/nightglass*.svg`, `mods/nightglass*/`, `mods/layout-cycle/`, `mods/close-pane/`, `mods/close-tab/` and `themes/nightglass*.json`, for example into one archive beside the Herdr home. Done when the backup holds them.
+5. **Copy over** the same files from the new gallery folder (`nightglass/`, and `nightglass-phone/` when the phone layout is installed), and `mods/layout-cycle/`, `mods/close-pane/` and `mods/close-tab/` from this repo's `mods/` when they were installed. Overwrite in place; don't rename anything. Done when every file is copied.
 6. **Put back** the props from step 3 into the new layout files. Done when each one is back.
 7. **Check.** The app reloads within a second. Done when `herdr-app status` lists no errors, the Herdr home has no `layout.error` file, and the layout looks as before with the new changes.
 
@@ -129,6 +131,15 @@ Use the status line and not a `SessionStart` hook: a `claude -p` helper started 
 2. In `~/.config/herdr-app/keys.json`, bind `"ctrl-shift-l": "mod.open:layout-cycle"`.
 
 Done when `ctrl-shift-l` steps through the installed ones of `nightglass`, `nightglass-phone` and `main`. The mod also adds *Cycle layout* to the palette.
+
+## Close keys
+
+Herdr's `pane.close` and `tab.close` end an agent at once. With these two mods the keys ask first, as the sidebar's x and the pane menu do, when an agent there is working or waiting for the person; everything else closes at once.
+
+1. Copy `mods/close-pane/` and `mods/close-tab/` into `~/.config/herdr-app/mods/`. They need `mods/nightglass` there, whatever layout shows.
+2. In `~/.config/herdr-app/keys.json`, set `"ctrl-shift-x": "mod.open:close-pane"` and `"ctrl-shift-w": "mod.open:close-tab"`, or whichever keys the person closes with (`cmd-w` and `cmd-shift-w` on macOS).
+
+Done when the key on a pane with a working agent opens "Close this pane?", and on a plain shell closes it. Tests: `node scripts/check-close.mjs`.
 
 ## Browser panes
 

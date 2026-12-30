@@ -16,6 +16,7 @@ import { EMU_LIVE_KEY, emuLive } from "./emu.js";
 import { DEVICES_KEY } from "./leases.js";
 import { heldBy, isUnused } from "./devices.js";
 import { devicesBtn } from "./deviceui.js";
+import { requestClose, openPaneMenu } from "./closeask.js";
 
 const MOD = "nightglass";
 
@@ -162,7 +163,7 @@ function rowEl(view, r, compact, onPick) {
     // pane, and its Rename sets the pane's name, the one both places show (a tab's name shows in neither).
     .on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
-      openOverlay({ mod: "menu", kind: "popup", width: 220, props: { tab: "pane", target: { pane: r.pane, terminal: r.address } } });
+      openPaneMenu({ pane: r.pane, terminal: r.address });
     })
     .child(v_flex().flex_1().min_w(0).pl(8).pr(5).py(3).gap(1).justify_center()
     .child(h_flex().w_full().h(20).gap(8).items_center()
@@ -182,7 +183,7 @@ function rowEl(view, r, compact, onPick) {
     .when(showNow, el => el.child(div().pl(18).w_full().min_w(0).h(16).overflow_hidden()
       .child(div().w_full().truncate().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : waiting ? C.red : C.dim).child(r.now)))))
     .when(closable, el => el.child(closeSlot(`tn-row-x-${r.address}`, hover, 6, "Close terminal",
-      () => r.pane ? run("pane.close", { pane: r.pane }) : run("terminal.kill", { terminal: r.address }), view)));
+      () => requestClose(r.pane ? { pane: r.pane } : { terminal: r.address }), view)));
 }
 
 const STAT_TEXT_W = 92; // design: 92; fits "15.4 / 63 GB", "881 GB free", "58% · 12c" in 10.5 px mono
@@ -282,8 +283,8 @@ function modTabRow(view, sp, t, onPick) {
     })
     .on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
-      openOverlay({ mod: "menu", kind: "popup", width: pane ? 220 : 200, props: pane ? { tab: "pane", target: { pane: pane.pane, terminal: null } }
-        : { tab: "tab", target: { id: t.id, space: sp.id } } });
+      if (pane) openPaneMenu({ pane: pane.pane, terminal: null });
+      else openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.id, space: sp.id } } });
     })
     .child(ico("panel", 12, on ? C.fg : C.muted))
     .child(div().flex_1().min_w(0).truncate().when(on, el => el.font_medium()).child(pane ? paneTitle(pane) : String(t.name ?? "Tab")));
