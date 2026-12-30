@@ -33,6 +33,10 @@ for o in ../*/; do
   a=$(stat -c %Y "$o/alive" 2>/dev/null || stat -c %Y "$o" 2>/dev/null || echo "$now")
   [ $((now - a)) -gt 60 ] && rm -rf "$o"
 done
+# Last pictures (main.js stopStream) of docks that went without removing them: older than a day.
+for o in ../last-*.jpg; do
+  a=$(stat -c %Y "$o" 2>/dev/null) && [ $((now - a)) -gt 86400 ] && rm -f "$o"
+done
 # ffmpeg runs on this machine (only adb runs on the lease machine). Without it: say so in `error` (the dock shows it)
 # and stop; the folder stays for the dock to read.
 if ! command -v ffmpeg >/dev/null 2>&1; then

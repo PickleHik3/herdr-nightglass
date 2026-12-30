@@ -8,7 +8,7 @@ import { seamless, blockFor } from "./leases.js";
 
 const stack = () => findNode(layout(), "main-stack");
 const hasJoined = () => !!findNode(layout(), "joined");
-export const termChild = () => blockFor(hasJoined(), panes(), focused()?.tab);
+export const termChild = () => blockFor(hasJoined(), panes(), focused()?.tab, stack()?.active);
 export const showTerminals = () => run("layout.select", { stack: "main-stack", child: termChild() });
 // Whether pane headers draw the seamless look: as soon as the tab wants it, not only after the switch. Not in a tab with
 // one pane, which keeps its header as a card has it.

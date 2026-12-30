@@ -174,6 +174,11 @@ export function dockResize(step, dock, agent) {
 // but 10 s without progress (it died, the machine slept): kill what is left; the next tick starts a new one.
 // "start": not streaming, booted, and not within 60 s of an error stream.sh reported (no ffmpeg).
 export const STREAM_DEAD_MS = 10000, ERR_RETRY_MS = 60000;
+// A cold start takes 2 to 5 s, so the streams go on for a while after the dock's tab left the screen: coming back shows
+// the live screen at once. Longer away: they stop, and the last picture stays up until the new stream's first one.
+// `off`: the window hidden, the phone layout, the dock folded. `leftAt`: when the tab left the screen, 0: never shown.
+export const WARM_MS = 600000;
+export const streamsOn = ({ off, shown, leftAt }, now) => !off && (shown || (leftAt > 0 && now - leftAt < WARM_MS));
 export function streamDue(d, now) {
   if (d.streaming) return now - Math.max(d.startedAt, d.progressAt) > STREAM_DEAD_MS ? "stop" : null;
   if (d.stopping || !d.booted) return null;
