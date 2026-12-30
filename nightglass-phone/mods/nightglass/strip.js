@@ -2,7 +2,7 @@
 // with no spaces) and the attention list the sidebar's chip reads.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, openOverlay, props, exec, shared, setShared, focused } from "herdr";
+import { run, props, exec, shared, setShared, focused } from "herdr";
 import { panes, terminals, layout, settings } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
@@ -11,6 +11,7 @@ import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 import { outline } from "./outline.js";
 import { windowButtons } from "./winbuttons.js";
+import { openPaneMenu } from "./closeask.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 
@@ -107,8 +108,7 @@ export function renderPane(view) {
     .child(h_flex().id(`tn-opts-${id}`).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
       .hover(s => s.bg(C.raised)).tooltip("Pane options")
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); setPressed(anchorBelowRight(e, 220)); })
-      .on_click(() => openOverlay({ mod: "menu", kind: "popup", width: 220, height: 300, at: getPressed(),
-        props: { tab: "pane", target: { pane: p.pane, terminal: p.terminal } } }))
+      .on_click(() => openPaneMenu({ pane: p.pane, terminal: p.terminal }, getPressed()))
       .child(ico("dots", 14, C.muted)));
 }
 

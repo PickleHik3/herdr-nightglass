@@ -14,7 +14,7 @@ import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, S
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, streamsOn, WARM_MS, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -685,6 +685,9 @@ else job(async () => {
   eq("stream: just started, no progress yet: not before 10 s", [streamDue(d(), 10999), streamDue(d(), 11001)], [null, "stop"]);
   eq("stream: not streaming and booted: start; not booted or stopping: wait",
     [streamDue(d({ streaming: false }), 5), streamDue(d({ streaming: false, booted: false }), 5), streamDue(d({ streaming: false, stopping: {} }), 5)], ["start", null, null]);
+  const on = (o, now) => streamsOn({ off: false, shown: false, leftAt: 0, ...o }, now);
+  eq("stream: runs while the dock shows, and for WARM_MS after its tab left the screen", [on({ shown: true }, 5), on({ leftAt: 1000 }, 1000 + WARM_MS - 1), on({ leftAt: 1000 }, 1000 + WARM_MS)], [true, true, false]);
+  eq("stream: none for a dock never shown, nor with the window hidden, on the phone layout or folded", [on({}, 5), on({ off: true, shown: true }, 5), on({ off: true, leftAt: 1000 }, 1001)], [false, false, false]);
   eq("stream: no restart within 60 s of an error", [streamDue(d({ streaming: false, err: "x", errAt: 1000 }), 60999), streamDue(d({ streaming: false, err: "x", errAt: 1000 }), 61001)], [null, "start"]);
 }
 
@@ -899,6 +902,15 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
     [sm(t("a"), d("d1")), sm(t("a"), d("d1", "Emulators · a")), sm(t("a"), d("d1"), t("b")), sm(t("a"), d("d1"), t("b"), d("d2")), sm(t("b"), t("c"), t("a"), d("d1", "Emulators · a"), t("e"))], [true, true, false, false, false]);
   eq("block: an agent with its dock and a one-pane tab joined; those two beside another pane, a plain split, no tab, or a layout without the block: main",
     [blockFor(true, [t("a"), d("d1")], t("a").tab), blockFor(true, [t("a")], t("a").tab), blockFor(true, [t("a"), d("d1"), t("b")], t("a").tab), blockFor(true, [t("a"), t("b")], t("a").tab), blockFor(true, undefined, undefined), blockFor(false, [t("a")], t("a").tab)], ["joined", "joined", "main", "main", "main", "main"]);
+  eq("block: a one-pane tab keeps the block that shows; the others go by what they hold, whatever shows",
+    [...["main", "joined", "board"].map(s => blockFor(true, [t("a")], t("a").tab, s)), blockFor(true, [t("a"), d("d1")], t("a").tab, "main"), blockFor(true, [t("a"), t("b")], t("a").tab, "joined")], ["main", "joined", "joined", "joined", "main"]);
+  {
+    // Herdr sizes hidden tabs by the block that shows: with other sizes every terminal is resized at each switch.
+    const find = (n, id) => n.id === id ? n : (n.children ?? []).map(c => find(c, id)).find(Boolean);
+    const L = JSON.parse(readFileSync(new URL("../layouts/nightglass.json", import.meta.url), "utf8"));
+    const size = (id) => { const b = find(L, id), p = b.content.pane; return { line: b.border?.width ?? 0, padding: b.padding ?? 0, gap: p.gap ?? 0, paneLine: p.border?.width ?? 0, lone: p.lone, header: p.header.height, at: p.header.position }; };
+    eq("block: main and joined give a pane the same size", size("joined"), size("main"));
+  }
   eq("seamless: not with a stray dock, no dock, a zoomed pane, no tab",
     [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }

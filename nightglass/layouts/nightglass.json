@@ -65,6 +65,7 @@
     }
   },
   "toast": "nightglass-toast",
+  "terminal_menu": "nightglass",
   "type": "row",
   "titlebar": "none",
   "traffic_lights": [
@@ -143,6 +144,10 @@
                     {
                       "id": "main",
                       "type": "block",
+                      "border": {
+                        "width": 1,
+                        "color": "#00000000"
+                      },
                       "content": {
                         "tab": "active",
                         "pane": {
@@ -187,7 +192,11 @@
                       "content": {
                         "tab": "active",
                         "pane": {
-                          "gap": 0,
+                          "gap": 12,
+                          "border": {
+                            "width": 1,
+                            "color": "#00000000"
+                          },
                           "radius": 1,
                           "lone": true,
                           "header": {
