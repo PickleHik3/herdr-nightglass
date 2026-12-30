@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSyn
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, boardDevs, startDevices, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
+import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, boardDevs, startDevices, BAN_SCRIPT, BAN_MS, banDone, isBanned, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
 import { spanText } from "../mods/nightglass/leases.js";
 
 let failed = 0;
@@ -63,6 +63,13 @@ eq("a terminal of another core: leased, no agent", (({ leased, address }) => [le
   const n = {};
   eq("no sessions readable: never gone", [1, 2].map(() => gone(list([lease("emu")], [used("emu", 5)], n))), [false, false]);
 }
+{ // banned emulators
+  const l = list([lease("emu")], [...TARGETS, "up np2:5555", "ban emu", "ban desk2", "ban tablet"]);
+  eq("banned: leased or not, never a phone", l.filter(d => d.banned).map(d => [d.name, d.leased]), [["emu", true], ["desk2", false]]);
+  const emu = deviceNamed(l, "emu"), desk = deviceNamed(l, "desk"), at = (ago, banned) => ({ emu: { banned, at: MS - ago } });
+  eq("a click holds over a read that was under way, then the reads count", [isBanned(emu, at(1000, false), MS), isBanned(emu, at(BAN_MS, false), MS), isBanned(emu, undefined, MS), isBanned(desk, at(0, true), MS)], [false, true, true, false]);
+  eq("ad's answer is read: an older one prints its help and exits 0", [banDone({ code: 0, stdout: "local-1: banned, no agent may use it\n" }, true), banDone({ code: 0, stdout: "local-1: agents may use it\n" }, false), banDone({ code: 0, stdout: "help" }, true), banDone({ code: 1, stdout: "" }, true), banDone(null, false)], [true, true, false, false, false]);
+}
 { // the lease machine's clock is 100 s ahead, and jitters
   const st = {}, a = list([lease("emu")], [], st, MS - 100_000), b = list([lease("emu")], [], st, MS - 101_500);
   eq("times on this computer's clock, steady", [deviceNamed(a, "emu").endsAt, deviceNamed(b, "emu").endsAt], [MS - 100_000 + 30 * MIN * 1000, MS - 100_000 + 30 * MIN * 1000]);
@@ -83,17 +90,19 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   const row = (minAgo, target, cmd, args = "", exit = 0, err = "", mins = 0) => `{"t":${(now - (minAgo + mins) * 60) * 1000},"ms":${mins * 60000 + 5},"run":"","target":"${target}","cmd":"${cmd}","args":"${args}","exit":${exit}${err ? `,"err":"${err}"` : ""}}`;
   writeFileSync(join(S, "log/2026-01-01.jsonl"), row(90, "emu", "tap") + "\n" + row(80, "emu", "logcat", "", 0, "", 47) + "\n");
   writeFileSync(join(S, "log/2026-01-02.jsonl"), [row(50, "office", "tap"), row(18, "office", "top", 'say \\"target\\":\\"emu\\"'), row(9, "office", "tap", "", 1, "office is leased by x"),
-    row(3, "office", "lease", "acquire"), row(1, "", "devices")].join("\n") + "\n");
+    row(3, "office", "lease", "acquire"), row(2, "office", "ban"), row(2, "office", "tap", "", 1, "Laptop is banned: the user switched it off"), row(1, "", "devices")].join("\n") + "\n");
+  writeFileSync(join(S, "leases/.ban.desk2"), "said=x\n"); writeFileSync(join(S, "leases/.ban.emu.tmp"), "said=x\n");
   mkdirSync(join(home, "android-control"));
   writeFileSync(join(home, "android-control/ad"), "#!/usr/bin/env bash\nread -r _\n");
-  const run = ["ng-dev", "ng-other"].map((d, i) => spawn("bash", [join(home, "android-control/ad"), "-s", d, ...(i ? ["lease", "acquire", "--wait"] : ["logcat"])], { stdio: ["pipe", "ignore", "ignore"] }));
+  const run = [["ng-dev", "logcat"], ["ng-other", "lease", "acquire", "--wait"], ["ng-ban", "ban", "x"]].map(a => spawn("bash", [join(home, "android-control/ad"), "-s", ...a], { stdio: ["pipe", "ignore", "ignore"] }));
   await new Promise(r => setTimeout(r, 150));
   try {
     const p = parseDevices(execFileSync("sh", ["-c", DEVICE_SCRIPT], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" }));
     eq("script: targets", p.targets, [{ name: "tablet", serial: "localhost:5555", phone: true, addr: "127.0.0.1:5555" }, { name: "office", serial: "127.0.0.1:5555", phone: false }, { name: "tablet-laptop", serial: "1.2.3.4:5555", phone: true }]);
+    eq("script: banned emulators", [...p.banned], ["desk2"]);
     eq("script: only sessions that run", [...p.sessions], [S1]);
     eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 80]]);
-    eq("script: a running command, not one waiting for a lease", [p.busy.has("ng-dev"), p.busy.has("ng-other")], [true, false]);
+    eq("script: a running command, not one waiting for a lease, nor a ban", ["ng-dev", "ng-other", "ng-ban"].map(n => p.busy.has(n)), [true, false, false]);
     p.busy.clear(); // the real devices of this computer: `ps` sees them from the made-up home too
     const l = deviceList(p, Date.now());
     eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["office", true, "p q"]]);
