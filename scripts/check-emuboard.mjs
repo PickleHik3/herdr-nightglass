@@ -48,10 +48,10 @@ eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, 
   eq("phones: n phones and their gaps fit the row", fits, true);
 }
 eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), slotHue("handset"), slotHue("tablet"), slotHue("surface")], [2, 8, 6, 1, 0, 1]);
-{ // a device no agent holds (tablet, connected): a phone of its own, no line, no card pinned
-  const devs = [{ slot: "tablet", address: null }, { slot: "emu", address: "s/t1" }], k = cols(["s/t1"], ["s/t2"]);
+{ // a device whose agent has no card on the Board (filtered out): a phone of its own, no line, no card pinned
+  const devs = [{ slot: "tablet", address: "s/t9" }, { slot: "emu", address: "s/t1" }], k = cols(["s/t1"], ["s/t2"]);
   for (const p of [emuPlan(devs, k), matrixPlan(devs, k, 900, 1400)])
-    eq(`no agent: shown without a line (${p.matrix ? "narrow" : "wide"})`, [p.tiles.map(d => d.slot).sort(), p.links.map(l => l.slot), Object.values(p.colorOf)], [["emu", "tablet"], ["emu"], ["emu"]]);
+    eq(`no card: shown without a line (${p.matrix ? "narrow" : "wide"})`, [p.tiles.map(d => d.slot).sort(), p.links.map(l => l.slot), Object.values(p.colorOf)], [["emu", "tablet"], ["emu"], ["emu"]]);
 }
 eq("slots in a fixed order", sortDevs([{ slot: "office" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "office", "zz"]);
 
@@ -80,7 +80,7 @@ for (let i = 0; i < 4000; i++) {
   const agents = 1 + rnd(10);
   for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
   const nd = 1 + rnd(8), devs = [];
-  for (let d = 0; d < nd; d++) devs.push({ slot: SLOTS[d], address: rnd(8) ? `s/t${rnd(agents)}` : null }); // null: no agent has it
+  for (let d = 0; d < nd; d++) devs.push({ slot: SLOTS[d], address: rnd(8) ? `s/t${rnd(agents)}` : null }); // null: its agent has no card
   const p = emuPlan(devs, cols(...c));
   const colW = 300 + rnd(200), tileW = 150 + rnd(100); // one board: one width for every line
   const segs = p.links.map(l => linkSegments(l, colW, tileW, p.band));

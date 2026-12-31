@@ -44,8 +44,7 @@ export const SLOTS = {
   // keeps the device connected to adb, so adbLine does.
   handset: { serial: "192.0.2.21:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true,
     direct: { desk-host: { on: null, ssh: null, adb: "adb", connect: true } } },
-  // `board`: on the Board whenever it is connected, leased or not (devices.js boardDevs).
-  tablet: { serial: "192.0.2.20:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true, board: true },
+  tablet: { serial: "192.0.2.20:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true },
 };
 
 // A slot's settings as seen from the app's machine (`host`: its `uname -n`): a slot whose emulator is on that very
