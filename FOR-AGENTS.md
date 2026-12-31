@@ -156,7 +156,7 @@ The dock streams Android emulators held by android-control (`ad`) leases into a 
 
 - The leases are read on a machine named `server` or `build` (`LEASE_MACHINES` in `mods/nightglass/leases.js`).
 - The screens are streamed with `ssh build`, or over ssh from the machine that runs the emulator (`SLOTS` in the same file).
-- Two real devices stream too, over Tailscale: `handset` (an Handset 5G Handset) while an agent has leased it, and `tablet` (a phone), which is also on the Board whenever it is connected to the lease machine's adb. An app on `desk-host` reaches the handset with its own adb (`direct` in `SLOTS`).
+- Two real devices stream too, over Tailscale: `handset` (an Handset 5G Handset) and `tablet` (a phone), each only while an agent has leased it. An app on `desk-host` reaches the handset with its own adb (`direct` in `SLOTS`).
 - The stream needs `adb`, `scrcpy` 4.0 or newer and `python3` on the lease machine.
 - `ffmpeg` must be installed on the machine the app runs on, and that machine must run Linux.
 

@@ -237,8 +237,8 @@ export class EmuMatrix extends View {
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8)
-      .tooltip(w.address ? `Open the agent using ${name}` : `${name} is connected; no agent is using it`)
-      .when(!!w.address, el => el.cursor_pointer().on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); }))
+      .tooltip(`Open the agent using ${name}`).cursor_pointer()
+      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); })
       .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))

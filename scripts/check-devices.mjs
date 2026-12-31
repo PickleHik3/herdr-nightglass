@@ -6,8 +6,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSyn
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, boardDevs, startDevices, BAN_SCRIPT, BAN_MS, banDone, isBanned, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
-import { spanText } from "../mods/nightglass/leases.js";
+import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, startDevices, BAN_SCRIPT, BAN_MS, banDone, isBanned, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
+import { spanText, liveLeases } from "../mods/nightglass/leases.js";
 
 let failed = 0;
 const eq = (name, got, want) => {
@@ -32,12 +32,12 @@ const used = (n, minAgo) => `used ${n} ${MS - minAgo * MIN * 1000}`;
   eq("notes", [deviceNote(deviceNamed(l, "office"), MS), deviceNote(deviceNamed(l, "emu"), MS), deviceNote(deviceNamed(l, "emu2"), MS), deviceNote(deviceNamed(l, "desk"), MS, "up"), deviceNote(deviceNamed(l, "desk2"), MS), deviceNote(deviceNamed(l, "tablet"), MS)],
     ["idle 18m · work", "work", "stopped", "running", "", "connected"]);
 }
-{ // the Board: leased devices, and tablet whenever it is connected
-  const up = [...TARGETS, "phone handset handset:5555", "up np2:5555", "up handset:5555"], emu = { slot: "emu", address: "server/t1" }, tablet = { slot: "tablet", address: "server/t2" };
-  eq("board: tablet without a lease, once; the handset only with one", [boardDevs([emu], list([], up)), boardDevs([tablet], list([lease("tablet", { term: "t2" })], up))],
-    [[emu, { slot: "tablet", address: null }], [tablet]]);
-  eq("board: tablet away, or nothing known", [boardDevs([emu], list([], TARGETS)), boardDevs(undefined, null)], [[emu], []]);
-  eq("a connected handset is listed as a phone, once", list([], up).filter(d => d.name === "handset").map(d => [d.phone, d.up]), [[true, true]]);
+{ // what the Board streams (emu.js shares liveLeases): a device only while it is leased, connected or not
+  const up = [...TARGETS, "phone handset handset:5555", "up np2:5555", "up handset:5555"];
+  const streams = (leases) => liveLeases(parseDevices(text(leases, up)), NOW).map(l => l.slot);
+  eq("board: tablet and the handset connected, not leased: neither", streams([lease("emu")]), ["emu"]);
+  eq("board: tablet leased, then its lease run out", [streams([lease("tablet", { term: "t2" })]), streams([lease("tablet", { term: "t2", left: -1 })])], [["tablet"], []]);
+  eq("a connected phone is still listed, once", list([], up).filter(d => d.phone).map(d => [d.name, d.leased, d.up]), [["tablet", false, true], ["handset", false, true]]);
 }
 eq("an expired lease is free", deviceNamed(list([lease("emu", { left: -1 })], []), "emu").leased, false);
 eq("never used: idle since it was taken", deviceNamed(list([lease("emu", { age: 25 })], [`session ${S1}`]), "emu").idleAt, MS - 25 * MIN * 1000);

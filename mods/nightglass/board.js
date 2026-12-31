@@ -10,8 +10,6 @@ import { layout } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
-import { DEVICES_KEY } from "./leases.js";
-import { boardDevs } from "./devices.js";
 import { showTerminals } from "./seam.js";
 import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
 import { setPlan, bandRow, gutter, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
@@ -198,7 +196,7 @@ export function renderBoard(view) {
   const cols = boardColumns(snap, view.boardFilter ?? ALL, isDismissed);
   // Emulators running: the board moves over for their panel, with a line from each agent's card to its phone
   // (emuroute.js, emuboard.js). The panel needs the board's child view (main.js makes it).
-  const shownDevs = view.emuMatrix ? boardDevs(shared(EMU_DEVS_KEY), shared(DEVICES_KEY)) : [];
+  const shownDevs = (view.emuMatrix && shared(EMU_DEVS_KEY)) || []; // leased devices only, each with its agent
   // The board's size, logical px: it picks the arrangement; the first draw, not yet measured, is the wide one.
   const size = view.boardSize;
   const root = () => v_flex().id("tn-board").size_full().gap(GAP)

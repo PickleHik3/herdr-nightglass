@@ -96,10 +96,6 @@ export function deviceList(parsed, nowMs, state = {}) {
 const listOf = (v) => Array.isArray(v) ? v : [];
 export const deviceNamed = (list, name) => listOf(list).find(d => d.name === name) ?? null;
 export const heldBy = (list, address) => listOf(list).filter(d => d.leased && d.address === address);
-// What the Board streams: the leased devices ([{ slot, address }], emu.js), then the connected ones it shows without a
-// lease too (leases.js `board`), with no agent: address null.
-export const boardDevs = (devs, list) => [...listOf(devs), ...listOf(list)
-  .filter(d => SLOTS[d.name]?.board && d.up && !listOf(devs).some(x => x.slot === d.name)).map(d => ({ slot: d.name, address: null }))];
 export const isUnused = (d) => !!d?.leased && (d.gone || d.idleAt != null);
 // The second line of a device: what it is taken for, after why it may not be in use. `run`: "up" | "stopped" |
 // "unreachable" from `ad devices`, for a free emulator on another machine.
