@@ -1,7 +1,9 @@
-// nightglass: the board. One screen of every agent on every machine in four columns (Needs you, Working, Done, Idle),
-// shown in the main stack in place of the terminals: the sidebar's Board button opens it, a tab (or opening an agent) goes
-// back. A waiting card quotes what the agent asks (data.js pollQuestions); a finished one can be dismissed into Idle.
-// On a narrow board (emuroute.js NARROW) the columns stand two by two with shorter cards.
+// nightglass: the board. Every agent on every machine in four columns (Needs you, Working, Done, Idle), shown in the main
+// stack in place of the terminals: the sidebar's Board button opens it, a tab goes back. A click on a card shows that
+// agent's terminal beside the columns (boardterm.js); its "Open tab" leaves the board for the agent's tab. The agents'
+// emulators stand in a row of their own under the columns. A waiting card quotes what the agent asks (data.js
+// pollQuestions); a finished one can be dismissed into Idle.
+// On a narrow board (emuroute.js NARROW) the columns stand two by two. Cards are shorter there, and beside the emulators.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
@@ -11,15 +13,17 @@ import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColo
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { showTerminals } from "./seam.js";
-import { emuPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
-import { setPlan, bandRow, gutter, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
+import { rowPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
+import { setPlan, rowLines, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
+import { showInBoard, openTab, closeSide, sideAgent } from "./boardterm.js";
 
 // ---- shown or not: the main stack's active child ----
 export const boardShown = () => findNode(layout(), "main-stack")?.active === "board";
 export const hasBoard = () => !!findNode(layout(), "board");
 // The layout option "board" (Settings > Look) turns the Board button off; an app without options leaves it on.
 export const boardEnabled = () => hasBoard() && layoutOption("board") !== false;
-export const showBoard = () => run("layout.select", { stack: "main-stack", child: "board" });
+// The Board opens with its columns alone.
+export const showBoard = () => { closeSide(); run("layout.select", { stack: "main-stack", child: "board" }); };
 export { showTerminals };
 
 // ---- finished agents the person dismissed (as the phone's inbox does): { address: time dismissed } ----
@@ -33,12 +37,6 @@ function dismiss(rows) {
   const keys = Object.keys(next);
   if (keys.length > 200) for (const k of keys.sort((a, b) => next[a] - next[b]).slice(0, keys.length - 200)) delete next[k];
   setShared(DIS_KEY, next);
-}
-
-// Opening an agent leaves the board for its terminal.
-function open(r) {
-  run("agent.focus", { terminal: r.address });
-  showTerminals();
 }
 
 const COL = {
@@ -56,11 +54,15 @@ const button = (id, label, primary, tint, onPress) => h_flex().id(id).h(26).flex
   .on_click((_e, cx) => { cx.stop_propagation(); onPress(); cx.notify(); })
   .child(label);
 
+// The agent whose terminal shows beside the columns, or null: read once per draw, for every card.
+let beside = null;
+
 // `pin`: the card has a fixed height `h` (emuroute.js), as every card has in a column with pinned ones; with `color`, it
 // is pinned for its emulator's line and outlined in the emulator's colour.
-// `compact`: the narrow board's card, wider and shorter: the buttons share the title's row, the place the machine's.
-function card(r, k, pin = null, compact = false) {
-  const tint = COL[k].color();
+// `compact`: a shorter card: the buttons share the title's row, the place the machine's. `tight`: a narrow compact card: the
+// title has its row to itself, the terminal's number goes up to the machine's row.
+function card(r, k, pin = null, compact = false, tight = false) {
+  const tint = COL[k].color(), on = beside === r.address; // `on`: its terminal shows beside the columns
   const offline = r.kind === "offline";
   const q = k === "waiting" ? questionOf(r.address) : null;
   const sub = k === "waiting" ? null : r.report;
@@ -69,27 +71,28 @@ function card(r, k, pin = null, compact = false) {
   const fix = (el, px, lh = true) => pin ? (lh ? el.line_height(`${px}px`) : el).h(px).flex_none() : el;
   const title = () => div().min_w(0).truncate().text_size(13).font_semibold().text_color(C.fg);
   const actions = (el) => el
-    .child(button(`tn-bo-${r.address}`, k === "waiting" ? "Answer" : "Open", k === "waiting", tint, () => open(r)))
+    .when(!tight && k === "waiting" && !on, el => el.child(button(`tn-ba-${r.address}`, "Answer", true, tint, () => showInBoard(r.address))))
+    .when(!tight && k !== "waiting" && !beside, el => el.child(button(`tn-bo-${r.address}`, "Open tab", false, tint, () => openTab(r.address))))
     .when(k === "done", el => el.child(button(`tn-bd-${r.address}`, compact ? ico("check", 12, C.fg) : "Dismiss", false, tint, () => dismiss([r])).tooltip("Dismiss into Idle")));
-  const chip = (el) => el.child(prog(r.program, 14, C.muted))
-    .child(div().flex_none().px(5).rounded(5).bg(machineColor(r.machine)).font_family(MONO).text_size(10.5).font_medium()
-      .text_color(C.ink).child(r.short));
-  // The whole card opens the agent; the buttons stop the press.
+  const number = () => div().flex_none().px(5).rounded(5).bg(machineColor(r.machine)).font_family(MONO).text_size(10.5).font_medium()
+      .text_color(C.ink).child(r.short);
+  const chip = (el) => tight ? el : el.child(prog(r.program, 14, C.muted)).child(number());
+  // The whole card shows the agent's terminal; the buttons stop the press.
   return h_flex().id(`tn-bc-${r.address}`).w_full().flex_none().items_stretch().rounded(10).overflow_hidden()
     .when(!!pin, el => el.h(pin?.h ?? 0))
-    .bg(k === "waiting" ? alpha(tint, 0.10) : C.raised).border(pin?.color ? 2 : 1).border_color(pin?.color ? pin.color : k === "waiting" ? alpha(tint, 0.35) : CLEAR)
+    .bg(on ? alpha(C.accent, 0.2) : k === "waiting" ? alpha(tint, 0.10) : C.raised).border(pin?.color ? 2 : 1).border_color(pin?.color && pin.color !== C.rim ? pin.color : on ? alpha(C.accent, 0.8) : pin?.color ?? (k === "waiting" ? alpha(tint, 0.35) : CLEAR))
     .opacity(offline ? 0.6 : 1).cursor_pointer()
-    .hover(s => s.bg(k === "waiting" ? alpha(tint, 0.16) : C.raisedHi))
-    .tooltip(offline ? `${r.machineName} is unreachable: last known state` : `Open ${r.short}`)
-    .on_click(() => open(r))
+    .hover(s => s.bg(on ? alpha(C.accent, 0.26) : k === "waiting" ? alpha(tint, 0.16) : C.raisedHi))
+    .tooltip(offline ? `${r.machineName} is unreachable: last known state` : `Show ${r.short} here`)
+    .on_click(() => showInBoard(r.address))
     .child(div().w(3).flex_none().bg(tint))
     .child(v_flex().flex_1().min_w(0).pl(10).pr(10).py(9).gap(5)
       // Which machine: its glyph (the sidebar tile's), then where in it; the column already says the status.
       .child(fix(h_flex().w_full().gap(6).items_center().text_size(11).text_color(C.muted), ROW.machine)
         .child(machineGlyph(r.machine, 18))
-        .child(div().flex_none().max_w(110).truncate().font_medium().text_color(C.fg).child(r.machineName))
+        .child(tight ? number() : div().flex_none().max_w(110).truncate().font_medium().text_color(C.fg).child(r.machineName))
         .child(div().flex_1().min_w(0).truncate().child(compact ? [r.spaceName, where].filter(Boolean).join(" · ") : r.spaceName ?? ""))
-        .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(k === "waiting" ? tint : C.muted).child(when(r, k))))
+        .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(k === "waiting" ? tint : C.muted).child(tight ? dur(r.ms) : when(r, k))))
       .child(compact ? actions(chip(h_flex().w_full().h(ROW.buttons).flex_none().gap(6).items_center().child(title().flex_1().child(r.title))))
         : fix(title().w_full(), ROW.title).child(r.title))
       .when(k === "waiting", el => el.child(fix(v_flex().w_full().px(8).py(6).gap(2).rounded(7).bg(alpha(tint, 0.10)), ROW.ask)
@@ -122,7 +125,7 @@ function wheelList(s, rows, k, compact, e) {
 // scrolling list, so they never move.
 function column(view, k, all, plan = null) {
   const tint = COL[k].color();
-  const c = COLS.indexOf(k), compact = !!plan?.matrix, cell = plan?.cells?.[c];
+  const c = COLS.indexOf(k), cell = plan?.cells?.[c], compact = !!cell, tight = !!cell?.tight;
   const scroll = view.boardScrolls?.[k];
   const { pins, rest: rows } = pinFirst(all, plan?.pinned[c]);
   const pinOf = (r) => ({ h: pinHeight(r, k, compact), color: pinColor(plan, r.address) ?? C.rim });
@@ -131,7 +134,7 @@ function column(view, k, all, plan = null) {
   // The pinned cards, and in two lanes those below them: the wheel there moves the list of the others (`rows`).
   const still = (el, rows) => scroll ? el.id(`tn-bpin-${k}`).on_scroll_wheel((e, cx) => { wheelList(scroll, rows, k, compact, e); cx.notify(); }) : el;
   // Beside pinned cards the others have their known heights too: the plan counts on them, and so does the wheel (nextCard).
-  const plain = (r) => card(r, k, pins.length ? { h: pinHeight(r, k, compact) - 2 } : null, compact), pinned = pins.map(r => card(r, k, pinOf(r), compact));
+  const plain = (r) => card(r, k, pins.length ? { h: pinHeight(r, k, compact) - 2 } : null, compact, tight), pinned = pins.map(r => card(r, k, pinOf(r), compact, tight));
   const lane = () => v_flex().flex_1().min_w(0).gap(8);
   // Two cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
   // leave, and the others scroll beside them.
@@ -189,13 +192,24 @@ function matrix(view, cols, plan) {
     .when(lined, el => el.child(bandUnder(plan)).child(div().w_full().h(plan.panelH).flex_none().child(view.emuMatrix)));
 }
 
+// The wide board: the columns side by side; with emulators, the lines down the gutters and the panel underneath.
+// Plain flex rows: h_flex centres its children, which would shrink each column to its header.
+function across(view, cols, plan) {
+  const row = (plan) => div().flex().flex_row().w_full().children(COLS.map(k => column(view, k, cols[k], plan)));
+  if (!plan?.tiles.length) return row(null).flex_1().min_h(0).gap(8);
+  return div().flex().flex_col().w_full().flex_1().min_h(0)
+    .child(div().relative().w_full().h(plan.top + plan.band).flex_none().child(row(plan).h(plan.top).gap(plan.gut)).children(rowLines(plan)))
+    .child(div().w_full().h(plan.panelH).flex_none().child(view.emuMatrix));
+}
+
 const CHIPS_H = 30, GAP = 8;
 export function renderBoard(view) {
   const snap = snapshot();
+  beside = sideAgent();
   if (view.boardFilter && view.boardFilter !== ALL && !snap.mBy.has(view.boardFilter)) view.boardFilter = ALL;
   const cols = boardColumns(snap, view.boardFilter ?? ALL, isDismissed);
-  // Emulators running: the board moves over for their panel, with a line from each agent's card to its phone
-  // (emuroute.js, emuboard.js). The panel needs the board's child view (main.js makes it).
+  // Emulators running: their panel under the columns, with a line from each agent's card to its phone (emuroute.js,
+  // emuboard.js). The panel needs the board's child view (main.js makes it).
   const shownDevs = (view.emuMatrix && shared(EMU_DEVS_KEY)) || []; // leased devices only, each with its agent
   // The board's size, logical px: it picks the arrangement; the first draw, not yet measured, is the wide one.
   const size = view.boardSize;
@@ -206,23 +220,8 @@ export function renderBoard(view) {
       view.boardSize = { w, h };
       cx.notify();
     });
-  if (isNarrow(size?.w)) {
-    const plan = matrixPlan(shownDevs, cols, size.w, size.h - CHIPS_H - GAP);
-    setPlan(plan.tiles.length ? plan : null);
-    return root().child(chips(view, snap)).child(matrix(view, cols, plan));
-  }
-  const plan = emuPlan(shownDevs, cols, size ? size.h - CHIPS_H - GAP : undefined);
-  setPlan(plan);
-  // A plain flex row: h_flex centres its children, which would shrink each column to its header.
-  if (!plan) return root()
-    .child(chips(view, snap))
-    .child(div().flex().flex_row().w_full().flex_1().min_h(0).gap(8)
-      .children(COLS.map(k => column(view, k, cols[k]))));
-  return root()
-    .child(chips(view, snap))
-    .child(div().flex().flex_col().w_full().flex_1().min_h(0)
-      .child(bandRow(plan))
-      .child(div().flex().flex_row().w_full().flex_1().min_h(0)
-        .children(COLS.flatMap((k, c) => [column(view, k, cols[k], plan), gutter(plan, c)]))
-        .child(div().w("30%").flex_none().h_full().child(view.emuMatrix))));
+  const h = size ? size.h - CHIPS_H - GAP : 0;
+  const plan = !size ? null : isNarrow(size.w) ? matrixPlan(shownDevs, cols, size.w, h) : rowPlan(shownDevs, cols, size.w, h);
+  setPlan(plan?.tiles.length ? plan : null);
+  return root().child(chips(view, snap)).child(plan?.matrix ? matrix(view, cols, plan) : across(view, cols, plan));
 }

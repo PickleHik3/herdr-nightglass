@@ -1,24 +1,21 @@
 // nightglass: where the board's emulator lines go (board.js draws them, emuboard.js the phones). No imports, so node can
 // test it (scripts/check-emuboard.mjs).
 //
-// While an agent's emulator runs, the board moves over: the four columns narrow and the Emulators panel takes the
-// right. A line in the emulator's colour runs from the agent's card to its phone like a metro line: out of the card's
-// right edge, up the gutter beside that column, along the band above the columns, and down to the phone's station.
-// Nothing is measured there (on_size_change px disagree with layout px under zoom): the band and the gutters are flex cells
-// in the same order and widths as the columns, each drawing its own piece, and a card with an emulator sits pinned at
-// the top of its column at a fixed height, so its centre is known.
+// The Emulators panel stands under the columns, the full width. A line in the emulator's colour runs from the agent's card to
+// its phone like a metro line. On a wide board the four columns stand side by side (rowPlan): out of the card's right edge,
+// down the gutter beside that column, along the band over the panel, and down to the phone's station. On a narrow one they
+// stand two by two (matrixPlan) and the lines run down both sides. A card with an emulator sits pinned at the top of its
+// column at a fixed height, so its centre is known.
 //
-// No two lines cross. Links are taken in board order (columns left to right, cards top to bottom); the first takes
-// the top lane and the rightmost phone, the next the lane below and the phone left of it, and so on. Within a gutter
-// the upper card's line runs nearer its column. So a line's horizontal run is always above every later line's climb,
-// and its drop always right of every later line's end.
+// No two lines cross. In a gutter the upper card's line runs further from its column, so it passes the lower card's. The
+// phones stand in the lines' order, left to right. In the band, of the lines going right the leftmost takes the lowest
+// lane, and of those going left the rightmost does.
 //
-// More phones than fit one row (WIDE_ROW, NARROW_ROW) stand in two (gridOf). A line to the lower row goes down the gap left
+// More phones than fit a row on the narrow board (NARROW_ROW) stand in two (gridOf). A line to the lower row goes down the gap left
 // of its phone's column, past the upper phone, and enters its station from the side. Phones are numbered by where their
 // lines come down, left to right, so what is said above holds for two rows as well.
 
-export const GUT = 24;           // a gutter between columns (and before the panel) while the panel shows
-export const BAND = 48;          // the band above the columns: three lanes; it grows for more (plan.band)
+export const GUT = 24;           // the least width of a gutter for lines
 export const LANE0 = 12, LANE = 12;
 export const T = 3, R = 8;       // line width, corner radius
 export const PAD_IN = 9;         // a column's border and padding: from a card's right edge to the gutter
@@ -51,8 +48,11 @@ const PHONE_MIN = 132;           // the narrowest phone, 60 px, at 2.2 times its
 const panelRows = (rows) => 2 + 12 + rows * TILE_ROWS + (rows - 1) * ROW_GAP; // the panel without its phones
 const panelMin = (rows) => panelRows(rows) + rows * PHONE_MIN;
 
-// The most phones in a row: on the wide board, whose panel is 30% of it, and on the narrow one, whose panel has its full width.
-export const WIDE_ROW = 4, NARROW_ROW = 5;
+// The most phones in a row on the narrow board, fewer where each would get under PHONE_W px; the wide one has room for all of
+// them in one.
+export const NARROW_ROW = 5;
+const PHONE_W = 130;
+export const narrowRow = (w) => Math.max(1, Math.min(NARROW_ROW, Math.floor((w - 2 * PANEL_PAD + TILE_GAP) / (PHONE_W + TILE_GAP))));
 // `n` phones, at most `most` in a row: { rows, cols, keys }. Two rows at most, as even as they go, the upper one full.
 // keys[t]: where phone t's line comes down, left to right: 2c + 1 the middle of column c (its upper phone), 2c the gap
 // left of column c (its lower phone).
@@ -96,53 +96,73 @@ export const sortDevs = (devs) => [...(devs ?? [])].sort((a, b) => slotRank(a.sl
 const CELL_END = 9;               // a column's bottom padding and border
 const tallest = (rows, k, compact = false) => Math.max(...rows.map(r => pinHeight(r, k, compact)));
 
+// A cell narrower than this has no room beside a card's title (board.js card `tight`).
+const TIGHT_W = 300;
+
+// ---- the wide board: four across ----
 // The plan for `devs` ([{ slot, address }]: the live emulators and their agents) over the board's columns (`cols`:
-// { waiting, working, done, idle } of rows with `address`, as board.js shows them). Returns null without devs, else:
+// { waiting, working, done, idle } of rows with `address`, as board.js shows them), in `w` x `h` px (under the chips):
 //   pinned  [c] -> addresses pinned at the top of column c, in order (cards with an emulator)
-//   tiles   [t] -> the dev shown in phone t (left to right by its line: gridOf)
+//   tiles   [t] -> the dev shown in phone t, left to right
 //   grid    gridOf's rows, cols and keys
-//   links   [{ slot, address, col, y, gx, lane, tile }]: y the line's height at the card (column px from its top),
-//           gx its x in the gutter right of column `col`, lane its height in the band, tile its phone
+//   links   [{ slot, address, col, y, x0, sx, tx, lane, tile, key }]: y the line's height at the card, x0 the card's right edge,
+//           sx where it goes down its gutter, tx its phone's centre, fromLeft whether it comes to it from the left, lane its height in the band
 //   colorOf { address -> slot }: the slot whose colour outlines that card (its first emulator)
-// `h`: the board's height under the chips, if known. A pinned card that would leave its column's other cards no room to
-// scroll in is not pinned: its phone shows without a line.
-export function emuPlan(devs, cols, h = Infinity) {
-  const list = sortDevs(devs);
-  if (!list.length) return null;
-  const by = new Map();
-  for (const d of list) { if (!by.has(d.address)) by.set(d.address, []); by.get(d.address).push(d); }
-  const pinned = [], links = [], colorOf = {};
-  const colH = h - Math.max(BAND, LANE0 + list.length * LANE) - CELL_END;
-  COLS.forEach((k, c) => {
+//   gut, top, band, panelH, cells ([c] -> { w, lanes, tight })
+// Without devs, or on a board too short for the panel and a card: `tiles` is empty, the columns get it all.
+// A pinned card that would leave its column's other cards no room to scroll in is not pinned: its phone shows without a line.
+export function rowPlan(devs, cols, w, h) {
+  const list = sortDevs(devs), n = list.length, band = LANE0 + n * LANE, grid = gridOf(n, n);
+  const rowsOf = (k) => cols?.[k] ?? [], tall = (k, rows) => CARD_TOP + CELL_END + rows.reduce((a, r) => a + pinHeight(r, k, true) + CARD_GAP, -CARD_GAP);
+  const least = Math.max(...COLS.map(k => rowsOf(k).length ? CARD_TOP + CELL_END + tallest(rowsOf(k), k, true) : 0), tall("working", [{}]));
+  if (!n || h - band - panelMin(1) < least) return { pinned: [[], [], [], []], tiles: [], grid: gridOf(0, 1), links: [], colorOf: {} };
+  const tileW = (w - 2 * PANEL_PAD - TILE_GAP * (n - 1)) / n;
+  // The panel: as high as its phones need, up to 45% of the board; more when the cards leave room (60%), less (30%) when the
+  // cards with an emulator need it, each column's with room for one of the others.
+  const want = Math.max(...COLS.map(k => tall(k, rowsOf(k)))), room = h - band;
+  const still = Math.max(...COLS.map(k => {
+    const mine = rowsOf(k).filter(r => list.some(d => d.address === r.address)), others = rowsOf(k).filter(r => !mine.includes(r));
+    return tall(k, mine) + (mine.length && others.length ? CARD_GAP + tallest(others, k, true) : 0);
+  }));
+  const part = Math.max(Math.min(h * 0.45, Math.max(h * 0.3, room - still)), Math.min(h * 0.6, room - want));
+  const panelH = Math.round(Math.min(panelRows(1) + Math.ceil(tileW * 2.2), room - least, Math.max(panelMin(1), part)));
+  const top = room - panelH;
+  const links = [], colorOf = {};
+  const pinned = COLS.map((k, c) => {
+    const pins = [], rows = rowsOf(k);
     let y = CARD_TOP;
-    const pins = [], rows = cols?.[k] ?? [];
     for (const r of rows) {
-      const mine = by.get(r.address);
-      if (!mine || pins.includes(r.address)) continue;
+      const mine = list.filter(d => d.address === r.address), ph = pinHeight(r, k, true);
+      if (!mine.length || pins.includes(r.address)) continue;
       const others = rows.filter(o => o.address !== r.address && !pins.includes(o.address));
-      if (y + pinHeight(r, k) + (others.length ? CARD_GAP + tallest(others, k) : 0) > colH) break;
+      if (y + ph + (others.length ? CARD_GAP + tallest(others, k, true) : 0) > top - CELL_END) break;
       pins.push(r.address);
-      const h = pinHeight(r, k), mid = y + h / 2;
-      mine.forEach((d, s) => links.push({ slot: d.slot, address: d.address, col: c, y: mid + (s - (mine.length - 1) / 2) * STUB }));
+      mine.forEach((d, s) => links.push({ slot: d.slot, address: d.address, col: c, y: y + ph / 2 + (s - (mine.length - 1) / 2) * STUB }));
       colorOf[r.address] = mine[0].slot;
-      y += h + CARD_GAP;
+      y += ph + CARD_GAP;
     }
-    pinned.push(pins);
+    return pins;
   });
-  links.sort((a, b) => a.col - b.col || a.y - b.y);
-  const n = list.length;
-  const band = Math.max(BAND, LANE0 + n * LANE);
-  const grid = gridOf(n, h - band < panelMin(2) ? n : WIDE_ROW); // too low for two rows: one
-  links.forEach((l, i) => { l.lane = LANE0 + i * LANE; l.tile = n - 1 - i; l.key = grid.keys[l.tile]; });
-  for (let c = 0; c < COLS.length; c++) {
-    const g = links.filter(l => l.col === c), m = g.length;
-    g.forEach((l, k) => { l.gx = GUT / 2 + (k - (m - 1) / 2) * 6; });
-  }
-  const tiles = new Array(n).fill(null);
-  for (const l of links) tiles[l.tile] = list.find(d => d.slot === l.slot);
-  const free = list.filter(d => !links.some(l => l.slot === d.slot));
-  for (const t of freeTiles(tiles, grid)) tiles[t] = free.shift();
-  return { pinned, tiles, grid, links, colorOf, band };
+  links.sort((a, b) => a.col - b.col || b.y - a.y); // as they stand in the gutters, left to right
+  const inCol = (c) => links.filter(l => l.col === c), gut = Math.max(GUT, 12 + 6 * Math.max(...COLS.map((_k, c) => inCol(c).length)));
+  const colW = Math.floor((w - (inCol(3).length ? 4 : 3) * gut) / 4); // no gutter at the edge without a line there
+  links.forEach((l, i) => {
+    const mine = inCol(l.col), edge = (l.col + 1) * colW + l.col * gut;
+    l.x0 = edge - PAD_IN;
+    l.sx = edge + gut / 2 + (mine.indexOf(l) - (mine.length - 1) / 2) * 6;
+    l.tile = i; l.key = grid.keys[i];
+    l.tx = PANEL_PAD + i * (tileW + TILE_GAP) + tileW / 2;
+    l.fromLeft = l.tx > l.sx;
+  });
+  [...links.filter(l => l.tx >= l.sx).reverse(), ...links.filter(l => l.tx < l.sx)].forEach((l, i) => { l.lane = LANE0 + i * LANE; });
+  const tiles = [...links.map(l => list.find(d => d.slot === l.slot)), ...list.filter(d => !links.some(l => l.slot === d.slot))];
+  return { pinned, tiles, grid, links, colorOf, gut, top, band, panelH, cells: COLS.map(() => ({ w: colW, lanes: 1, tight: colW < TIGHT_W })) };
+}
+
+// Each link of a rowPlan as straight segments, for tests: px from the columns' top left.
+export function rowSegments(p, l) {
+  const lane = p.top + l.lane;
+  return [[l.x0, l.y, l.sx, l.y], [l.sx, l.y, l.sx, lane], [l.sx, lane, l.tx, lane], [l.tx, lane, l.tx, p.top + p.band + 24]];
 }
 
 // The board's order with the pinned cards first in their columns, the rest as they were.
@@ -151,15 +171,6 @@ export function pinFirst(rows, pins) {
   return { pins: (pins ?? []).map(a => rows.find(r => r.address === a)).filter(Boolean), rest: rows.filter(r => !set.has(r.address)) };
 }
 
-// Each link as straight segments in one frame, for tests: x in board px with columns `colW` wide, gutters GUT, the
-// panel at the right with phones `tileW` wide in rows `rowH` high; y in board px from the band's top (the columns start at BAND).
-export function linkSegments(l, colW, tileW, band = BAND, rowH = 400) {
-  const gutL = (c) => (c + 1) * colW + c * GUT;   // a gutter's left edge
-  const x0 = gutL(l.col) - PAD_IN, gx = gutL(l.col) + l.gx, y = band + l.y;
-  const panelL = 4 * colW + 4 * GUT;
-  const [tx, down] = drop(l.key, panelL + PANEL_PAD, tileW, l.lane, band, rowH);
-  return [[x0, y, gx, y], [gx, y, gx, l.lane], [gx, l.lane, tx, l.lane], ...down];
-}
 // The end of a line, from its lane down to its phone's station: [x, segments]. `x0`: the first tile's left edge.
 function drop(key, x0, tileW, lane, top, rowH) {
   const left = x0 + colOf(key) * (tileW + TILE_GAP), mid = left + tileW / 2, x = left - GAP_L + T / 2;
@@ -224,14 +235,14 @@ export function nextCard(heights, dir, offset, view) {
   return above;
 }
 
-// The narrow board's plan in `w` x `h` px (under the chips). As emuPlan's, but links carry { side: 0 left | 1 right,
-// row, y (in its own cell), out (px from the board's edge), lane, tile, key }, and with the sizes: `gut` (a side's width),
+// The narrow board's plan in `w` x `h` px (under the chips). As rowPlan's, but links carry { side: 0 left | 1 right,
+// row, y (in its own cell), out (px from the board's edge), lane, tile, key, reach, fromLeft }, and with the sizes: `gut` (a side's width),
 // `top` (the upper row's height), `band`, `panelH`, `cells` ([c] -> { w: the left column's width, lanes: 1 | 2, under:
 // how many others go below the pinned cards in the outer lane }). Without devs, or on a board too short for the
 // panel and a card in every cell: no gutters, band or panel (`tiles` is empty).
 // A card whose place at the top of its cell would not fit, or would leave the cell's other cards no room to scroll in,
 // is not pinned: its phone shows without a line.
-export function matrixPlan(devs, cols, w, h, most = NARROW_ROW) {
+export function matrixPlan(devs, cols, w, h, most = narrowRow(w)) {
   const list = sortDevs(devs), n = list.length;
   const mine = (a) => list.filter(d => d.address === a);
   const rowsOf = (c) => cols?.[COLS[c]] ?? [];
@@ -257,7 +268,7 @@ export function matrixPlan(devs, cols, w, h, most = NARROW_ROW) {
   // Too low for two rows: one, if its outer phones still leave room for the turns at the sides; else no panel.
   if (n && h - band - least1 - CELL_GAP < 2 * least) {
     const one = (w - 2 * PANEL_PAD - TILE_GAP * (n - 1)) / n;
-    return phones.rows === 2 && PANEL_PAD + (one - MID) / 2 >= gut + 8 ? matrixPlan(devs, cols, w, h, n) : matrixPlan([], cols, w, h);
+    return phones.rows === 2 && PANEL_PAD + (one - MID) / 2 >= gut ? matrixPlan(devs, cols, w, h, n) : matrixPlan([], cols, w, h);
   }
   const natural = panelRows(phones.rows) + phones.rows * Math.ceil(tileW * 2.2);
   let panelH = n ? Math.round(Math.min(natural, Math.max(least1, h * (phones.rows === 2 ? 0.6 : 0.42)))) : 0;
@@ -281,7 +292,8 @@ export function matrixPlan(devs, cols, w, h, most = NARROW_ROW) {
     let under = 0;
     const most = lanes(c) === 2 && pins[c].length ? laneRows(rowsOf(c), pins[c])[1].length - pins[c].length : 0;
     while (under < most && tall(c, laneRows(rowsOf(c), pins[c], under + 1)[1]) <= cellH) under++;
-    return { w: c % 2 ? null : split[c >> 1].left, lanes: lanes(c), under };
+    const { left } = split[c >> 1], cw = c % 2 ? w - 2 * gut - CELL_GAP - left : left;
+    return { w: c % 2 ? null : left, lanes: lanes(c), under, tight: cw / lanes(c) < TIGHT_W };
   });
   const links = [], colorOf = {};
   for (const side of [0, 1]) {
@@ -301,6 +313,7 @@ export function matrixPlan(devs, cols, w, h, most = NARROW_ROW) {
       l.lane = LANE0 + (part.length - 1 - i) * LANE;
       l.tile = side ? n - 1 - i : i;
       l.key = phones.keys[l.tile];
+      l.fromLeft = !side;
     });
     // The first gap is under the left side itself: its line goes straight down there, the others beside it.
     if (!side && part[0]?.key === 0) part.forEach((l, i) => { l.out = PANEL_PAD - GAP_L + T / 2 + 6 * i; });
@@ -310,6 +323,8 @@ export function matrixPlan(devs, cols, w, h, most = NARROW_ROW) {
   for (const l of links) tiles[l.tile] = list.find(d => d.slot === l.slot);
   const free = list.filter(d => !links.some(l => l.slot === d.slot));
   for (const t of freeTiles(tiles, phones)) tiles[t] = free.shift();
+  // Where the turn at the side ends and the run over the phones starts: short of the outer phone's centre for its own line.
+  for (const l of links) l.reach = Math.min(gut + 8, l.key === (l.side ? 2 * phones.cols - 1 : 1) ? PANEL_PAD + (tileW - MID) / 2 : Infinity);
   return { matrix: true, pinned: pins.map(p => p.map(r => r.address)), tiles, grid: phones, links, colorOf, gut, top, band, panelH, cells };
 }
 

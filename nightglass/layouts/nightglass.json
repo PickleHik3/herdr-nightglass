@@ -225,13 +225,57 @@
                     },
                     {
                       "id": "board",
-                      "type": "block",
-                      "content": {
-                        "mod": "nightglass",
-                        "props": {
-                          "role": "board"
+                      "type": "row",
+                      "gap": 12,
+                      "children": [
+                        {
+                          "id": "board-grid",
+                          "type": "block",
+                          "min": 400,
+                          "content": {
+                            "mod": "nightglass",
+                            "props": {
+                              "role": "board"
+                            }
+                          }
+                        },
+                        {
+                          "id": "board-side",
+                          "type": "column",
+                          "min": 360,
+                          "hidden": true,
+                          "resizable": false,
+                          "radius": 16,
+                          "background": "surface",
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "shadow": "sm",
+                          "children": [
+                            {
+                              "id": "board-head",
+                              "type": "block",
+                              "size": {
+                                "px": 36
+                              },
+                              "content": {
+                                "mod": "nightglass",
+                                "props": {
+                                  "role": "boardterm"
+                                }
+                              }
+                            },
+                            {
+                              "id": "board-term",
+                              "type": "block",
+                              "content": {
+                                "agent": "focused"
+                              }
+                            }
+                          ]
                         }
-                      }
+                      ]
                     }
                   ]
                 },
