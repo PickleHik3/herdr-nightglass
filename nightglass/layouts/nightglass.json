@@ -54,7 +54,7 @@
     "terminal_font_size": {
       "kind": "choice",
       "label": "Terminal font size",
-      "description": "The text in the terminals only. The zoom keys resize everything together.",
+      "description": "The text in terminals, open files and changes. The zoom keys resize everything together.",
       "default": "13",
       "choices": [
         {
