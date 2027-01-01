@@ -1,8 +1,9 @@
 // Tests for the board's emulator lines (mods/nightglass/emuroute.js), no Herdr needed: node scripts/check-emuboard.mjs
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - the phones' grid: one row on the wide board; at most 5 in a row on the narrow one, then two rows
+//  - a column without cards: an upright capsule beside one with cards, a flat one in a row without any
 //  - no two lines touch, on many random boards (1-8 devices, any columns, two emulators on one agent)
-import { rowPlan, rowSegments, pinFirst, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, PANEL_PAD, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, CELL_GAP, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+import { rowPlan, rowSegments, pinFirst, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, PANEL_PAD, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, CELL_GAP, CAP_W, CAP_H, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 let seed = 7;
@@ -15,7 +16,22 @@ const eq = (name, got, want) => {
 const row = (address) => ({ address });
 const cols = (w = [], k = [], d = [], i = []) => ({ waiting: w.map(row), working: k.map(row), done: d.map(row), idle: i.map(row) });
 
-eq("wide, no emulators: the columns get it all", (({ tiles, cells }) => [tiles, cells])(rowPlan([], cols(["a"]), 1600, 1200)), [[], undefined]);
+{ // the wide board without emulators: the cards of the columns that have some in lanes of 350 px or more, full-size cards
+  const lanes = (k, w) => { const p = rowPlan([], k, w, 1200); return [p.tiles.length, p.cells.map(c => c.lanes), p.cells.some(c => c.compact || c.w != null)]; };
+  const abc = [..."abcdefgh"];
+  eq("wide, no emulators: lanes by the room the capsules leave, never more than the cards", [lanes(cols(abc, abc, abc, abc), 2250), lanes(cols([], abc, ["x"], abc), 2250), lanes(cols([], abc, [], abc), 2250), lanes(cols([], ["a"], [], abc), 2250), lanes(cols([], abc), 2250), lanes(cols(), 2250)],
+    [[0, [1, 1, 1, 1], false], [0, [1, 2, 1, 2], false], [0, [1, 3, 1, 3], false], [0, [1, 1, 1, 3], false], [0, [1, 4, 1, 1], false], [0, [1, 1, 1, 1], false]]);
+}
+{ // capsules with emulators running
+  const devs = [{ slot: "emu", address: "s/a" }], w = (k, width) => { const p = rowPlan(devs, k, width, 1200); return [p.cells.map(c => c.w), p.gut, p.links.length, p.top + p.band + p.panelH]; };
+  eq("wide: empty columns are capsules, the others share the rest", [w(cols([], ["s/a"], [], ["s/b"]), 2250), w(cols([], [], [], ["s/a"]), 2250)], [[[CAP_W, 1051, CAP_W, 1051], GUT, 1, 1200], [[CAP_W, CAP_W, CAP_W, 2250 - 3 * CAP_W - 4 * GUT], GUT, 1, 1200]]);
+  const none = rowPlan(devs, cols(), 1600, 1200), flat = matrixPlan(devs, cols(), 965, 1200);
+  eq("no agents at all: four equal flat capsules, the phone without a line", [new Set(none.cells.map(c => c.w)).size, none.tiles.length, none.links.length, flat.top, flat.tiles.length], [1, 1, 0, CAP_H, 1]);
+  const m = (k) => { const p = matrixPlan([], k, 965, 1200); return [p.top, p.cells[0].w, p.cells[2].w]; };
+  eq("narrow: a row without cards is as high as its flat capsules, the other gets the rest; beside cards a capsule is upright",
+    [m(cols([], ["a"])), m(cols([], [], ["a"])), m(cols([], ["a"], [], ["b"])), m(cols(["a"], [], ["b"], []))],
+    [[1200 - CELL_GAP - CAP_H, CAP_W, 479], [CAP_H, 479, 957 - CAP_W], [596, CAP_W, CAP_W], [596, 957 - CAP_W, 957 - CAP_W]]);
+}
 
 { // the board in the mockup: t18t waiting with emu, t18r and t18p working with office and emu2
   const devs = [{ slot: "office", address: "s/t18r" }, { slot: "emu", address: "s/t18t" }, { slot: "emu2", address: "s/t18p" }];
@@ -34,7 +50,7 @@ eq("wide, no emulators: the columns get it all", (({ tiles, cells }) => [tiles, 
   const p = rowPlan([{ slot: "emu", address: "x/t1" }, { slot: "office", address: "s/t2" }], cols([], ["s/t2"]), 1600, 1200);
   eq("agent not shown: its phone comes after the linked ones, no line", [p.links.length, p.tiles.map(d => d.slot)], [1, ["office", "emu"]]);
 }
-eq("wide: many cards get more than half the height, few leave it to the phones", [rowPlan([{ slot: "emu", address: "a" }], cols([], [..."abcdefghijkl"]), 1600, 1200), rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 1200)].map(p => p.panelH), [540, 720]);
+eq("wide: many cards get more than half the height, few leave it to the phones", [rowPlan([{ slot: "emu", address: "a" }], cols([], [..."abcdefghijkl"]), 1600, 1200), rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 1200)].map(p => p.panelH), [646, 720]);
 eq("wide: too short for the panel and a card: no panel", [rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 380).tiles.length, rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 460).tiles.length], [0, 1]);
 eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, padding 18)",
   [pinHeight({}, "working"), pinHeight({ report: "x", branch: "main" }, "done"), pinHeight({ cwd: "/x" }, "waiting"), pinHeight({ report: "x" }, "waiting")],
@@ -102,13 +118,18 @@ eq("grid: seven phones, each in its own place, the lower row's from the left", g
     for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
       if (segs[x].some(s => segs[y].some(t => touch(s, t)))) why = "touch";
     if (p.links.some(l => l.lane > p.band - 6)) why = "lane outside the band";
-    const edge = (c) => (c + 1) * p.cells[0].w + c * p.gut;
+    const ws = p.cells.map(c => c.w), edge = (c) => ws.slice(0, c + 1).reduce((a, b) => a + b, c * p.gut), filled = COLS.map(name => k[name].length > 0);
+    if (filled.includes(true) && ws.some((x, i) => x !== (filled[i] ? ws[filled.indexOf(true)] : CAP_W))) why = "a column's width";
+    if (p.cells.some((c, i) => c.lanes > 4 || c.lanes > Math.max(1, k[COLS[i]].length) || (c.lanes > 1 && c.w / c.lanes < 350))) why = "lanes";
     if (p.links.some(l => l.sx - edge(l.col) < 4 || l.sx - edge(l.col) > p.gut - 4)) why = "a line outside its gutter";
     if (edge(3) + (p.links.some(l => l.col === 3) ? p.gut : 0) > w || edge(3) + p.gut < w - 4) why = "not as wide as the board";
     if (p.links.some(l => l.y + 8 > p.top)) why = "a line from a card that does not fit";
     COLS.forEach((name, x) => {
       const pins = p.pinned[x].length;
-      if (pins && pins < k[name].length && CARD_TOP + 9 + (pins + 1) * 73 + pins * CARD_GAP > p.top) why = "no room to scroll";
+      if (p.cells[x].lanes === 1 && pins && pins < k[name].length && CARD_TOP + 9 + (pins + 1) * 73 + pins * CARD_GAP > p.top) why = "no room to scroll";
+      if (pins && p.cells[x].lanes > 2) why = "three lanes beside pinned cards";
+      if (p.cells[x].lanes === 2 && pins && CARD_TOP + 9 + (pins + p.cells[x].under) * 73 > p.top) why = "a card under the pinned ones cut off";
+      if (k[name].length && p.top < 125) why = "no room for a card";
     });
     if (p.tiles.some(t => !t) || new Set(p.tiles).size !== devs.length) why = "a phone missing";
     if (p.links.length < devs.length) dropped++;
@@ -126,7 +147,7 @@ eq("rows: halves when both fit; else needs you and working first, done and idle 
   [400, 500, 200, 675, 300]);
 eq("columns: halves; an empty one slim; a far emptier one a third when the other then holds two side by side",
   [splitCells(908, [3, 4]), splitCells(908, [0, 9]), splitCells(908, [2, 0]), splitCells(908, [0, 0]), splitCells(908, [1, 9]), splitCells(608, [1, 9])],
-  [{ left: 450, lanes: [1, 1] }, { left: 150, lanes: [1, 2] }, { left: 750, lanes: [2, 1] }, { left: 450, lanes: [1, 1] }, { left: 300, lanes: [1, 2] }, { left: 300, lanes: [1, 1] }]);
+  [{ left: 450, lanes: [1, 1] }, { left: CAP_W, lanes: [1, 2] }, { left: 900 - CAP_W, lanes: [2, 1] }, { left: 450, lanes: [1, 1] }, { left: 300, lanes: [1, 2] }, { left: 300, lanes: [1, 1] }]);
 eq("lanes: pinned outside with the overflow under them, the others inside; none pinned: by turns",
   [laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")]), laneRows(["a", "b", "c", "d", "e"].map(row), [row("c")], 0), laneRows(["a", "b", "c"].map(row), [])].map(l => l.map(x => x.map(r => r.address).join(""))),
   [["abd", "ce"], ["abde", "c"], ["ac", "b"]]);
@@ -154,7 +175,7 @@ eq("lanes: pinned outside with the overflow under them, the others inside; none 
 }
 { // the wide board, short: four pinned cards would hide the others
   const devs = ["emu", "emu2", "office", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` })), k = cols([], [..."012345"].map(x => "s/w" + x));
-  eq("wide: the phones' row gives way to the pinned cards; on a shorter board the last ones are not pinned", [760, 660, 560].map(h => rowPlan(devs, k, 1600, h).pinned[1].length), [4, 2, 1]);
+  eq("wide: the phones' row gives way to the pinned cards; on a shorter board the last ones are not pinned", [760, 660, 560].map(h => rowPlan(devs, k, 1600, h).pinned[1].length), [4, 3, 2]);
 }
 { // the user's screen: nothing waiting or done, nine working (four with an emulator), two idle
   const devs = ["emu", "emu2", "office", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` }));
@@ -174,17 +195,18 @@ eq("lanes: pinned outside with the overflow under them, the others inside; none 
   const s = matrixPlan(devs, k, 660, 430), t = matrixPlan(devs, k, 660, 600);
   eq("too short: no panel, the columns get it all; tall enough: panel and line", [s.tiles.length, s.panelH, s.gut, s.top >= 125, t.tiles.length, t.links.length], [0, 0, 0, true, 1, 1]);
 }
-eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"]), 900, 808)), [0, 0, 0, 400, 0]);
+eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut, band, panelH, top, links.length])(matrixPlan([], cols(["a"], ["b"], [], ["c"]), 900, 808)), [0, 0, 0, 400, 0]);
 {
   let bad = 0, first = null, dropped = 0, short = 0, beside = 0, double = 0;
-  const cellFits = (p, h) => p.links.length === 0 && p.top >= 104 && h - CELL_GAP - p.top >= 104;
+  const rowFits = (k, r, x) => k[COLS[2 * r]].length + k[COLS[2 * r + 1]].length ? x >= 125 : r ? x >= CAP_H : x === CAP_H; // the lower row's own is the rest
+  const cellFits = (p, h, k) => p.links.length === 0 && [p.top, h - CELL_GAP - p.top].every((x, r) => rowFits(k, r, x));
   const N = 6000;
   for (let i = 0; i < N; i++) {
     const c = [[], [], [], []], agents = 1 + rnd(12);
     for (let a = 0; a < agents; a++) c[rnd(4)].push(`s/t${a}`);
     const devs = SLOTS.slice(0, 1 + rnd(8)).map(slot => ({ slot, address: rnd(8) ? `s/t${rnd(agents)}` : null }));
     const w = 400 + rnd(800), h = 500 + rnd(900), k = cols(...c), p = matrixPlan(devs, k, w, h);
-    if (!p.tiles.length) { short++; if (cellFits(p, h)) continue; bad++; first ??= { why: "no room", w, h }; continue; }
+    if (!p.tiles.length) { short++; if (cellFits(p, h, k)) continue; bad++; first ??= { why: "no room", w, h }; continue; }
     const segs = p.links.map(l => matrixSegments(p, l, w, h));
     let why = null;
     for (let x = 0; x < segs.length; x++) for (let y = x + 1; y < segs.length; y++)
@@ -201,7 +223,8 @@ eq("no emulators: the grid alone", (({ gut, band, panelH, top, links }) => [gut,
       if (p.cells[x].lanes === 2 && pins && CARD_TOP + 9 + (pins + p.cells[x].under) * 73 > ch) why = "a card under the pinned ones cut off";
     });
     const cellH = [p.top, h - p.band - p.panelH - CELL_GAP - p.top];
-    if (cellH.some((x, r) => x < (k[COLS[2 * r]].length + k[COLS[2 * r + 1]].length ? 125 : 104))) why = "no room for a card";
+    if (cellH.some((x, r) => !rowFits(k, r, x))) why = "no room for a card";
+    if (!k.done.length && !k.idle.length && p.top !== CAP_H && cellH[1] !== CAP_H) why = "an empty lower row higher than its capsules";
     if (p.links.some(l => l.y + 8 > cellH[l.row])) why = "a line from a card that does not fit";
     if (p.tiles.some(t => !t) || new Set(p.tiles).size !== devs.length) why = "a phone missing";
     if (p.links.length < devs.length) dropped++;
