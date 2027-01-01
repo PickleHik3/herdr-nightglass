@@ -15,6 +15,7 @@ import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
 import { DEVICES_KEY, androidOnly, viewsWord } from "./leases.js";
 import { showTerminals } from "./seam.js";
+import { openPaneMenu } from "./closeask.js";
 import { rowPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP, CAP_W, CAP_H } from "./emuroute.js";
 import { setPlan, rowLines, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
 import { showInBoard, openTab, closeSide, sideAgent } from "./boardterm.js";
@@ -87,6 +88,7 @@ function card(r, k, pin = null, compact = false, tight = false) {
     .hover(s => s.bg(on ? alpha(C.accent, 0.26) : k === "waiting" ? alpha(tint, 0.16) : C.raisedHi))
     .tooltip(offline ? `${r.machineName} is unreachable: last known state` : `Show ${r.short} here`)
     .on_click(() => showInBoard(r.address))
+    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openPaneMenu({ pane: r.pane, terminal: r.address }, "pointer", true); }) // Rename, Close
     .child(div().w(3).flex_none().bg(tint))
     .child(v_flex().flex_1().min_w(0).pl(10).pr(10).py(9).gap(5)
       // Which machine: its glyph (the sidebar tile's), then where in it; the column already says the status.

@@ -12,6 +12,7 @@ import { showTerminals, isJoined } from "./seam.js";
 import { outline } from "./outline.js";
 import { windowButtons } from "./winbuttons.js";
 import { openPaneMenu } from "./closeask.js";
+import { titleStats } from "./titlestats.js";
 
 export const EMPTY_KEY = "nightglass.empty"; // machine key shown in the empty view, or null
 
@@ -114,8 +115,9 @@ export function renderPane(view) {
 
 // ---- the title row: the focused pane's title at the left, the window buttons at the right ----
 // A slim row over the work column (layout block "titlebar", window_drag): a press nothing takes drags the window, the
-// buttons stop it. It says "Board" while the board shows and nothing in the empty view.
-export function renderTitlebar() {
+// buttons stop it. It says "Board" while the board shows and nothing in the empty view. With the Board and no full sidebar
+// it has the stats and the usage rings too (titlestats.js).
+export function renderTitlebar(view) {
   // What the main stack shows decides: the terminals (main), the Board, or the empty view.
   const shown = findNode(layout(), "main-stack")?.active ?? "main";
   let title = "", icon = null, color = C.muted;
@@ -130,11 +132,14 @@ export function renderTitlebar() {
       color = machineColor(mk);
     }
   }
+  const buttons = windowButtons(26), stats = titleStats(view, view.titleW, buttons.length);
   return h_flex().id("tn-titlebar").size_full().pl(6).pr(0).gap(8).items_center()
+    .on_size_change((s, cx) => { const w = s.width / (Number(settings()?.zoom) || 1); if (Math.abs(w - (view.titleW ?? 0)) >= 1) { view.titleW = w; cx.notify(); } })
     .when(!!icon, el => el.child(ico(icon, 12, color)))
     .child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(C.muted).child(title))
     .child(div().flex_1().min_w(0).h(1))
-    .children(windowButtons(26));
+    .when(stats.length > 0, el => el.child(h_flex().flex_none().gap(6).pr(buttons.length ? 4 : 0).items_center().children(stats)))
+    .children(buttons);
 }
 
 // ---- empty view: a machine with no spaces, shown in the main stack instead of the terminals ----

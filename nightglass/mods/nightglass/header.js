@@ -50,8 +50,9 @@ export function pollChanges(view, cx) {
   });
 }
 // Opt-in: the sidebar block's prop "usage" is a machine name, or true for this computer (USAGE_MACHINE); no prop, no polling and no usage UI.
+// The title row (titlestats.js) goes by the same prop, read from the layout.
 export function usageMachine() {
-  const u = props()?.usage;
+  const u = (props()?.role === "titlebar" ? findNode(layout(), "sidebar")?.content?.props : props())?.usage;
   if (u === true) return USAGE_MACHINE;
   return typeof u === "string" && u ? u : null;
 }
@@ -145,21 +146,38 @@ export function syncPanels(view) {
   if (panel && body) syncPanel(view, spaces().find(s => s.active), panel, body, ["files", "changes"]);
 }
 
-const toolIcon = (tool, size) => image(`icons/${tool === "codex" ? "codex" : "claude"}.svg`).size(size).flex_none();
+export const toolIcon = (tool, size) => image(`icons/${tool === "codex" ? "codex" : "claude"}.svg`).size(size).flex_none();
 const UROW = 62; // one account row in the expanded usage list
-const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
-const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
+export const resetIn = (at) => at ? dur(at * 1000 - Date.now()) : null;
+export const ringColors = (u) => [level(u.week ?? 0, C.accent), level(u.five ?? 0, C.teal)];
+
+// The last answer `u`, and its accounts by tool in `groups`; null with nothing to show.
+export function usageData(um) {
+  const u = um ? shared(USAGE_KEY) : null, rows = u?.rows ?? [];
+  if (!rows.length || !machines().some(m => mkey(m.name) === um)) return null;
+  const groups = [];
+  for (const r of rows) {
+    const tool = r.tool === "codex" ? "codex" : "claude";
+    const g = groups.find(x => x.tool === tool) ?? (groups.push({ tool, rows: [] }), groups[groups.length - 1]);
+    g.rows.push(r);
+  }
+  return { u, rows, groups };
+}
+// The month's API spend (only when the usage tool reports one), drawn as a bar.
+export function usageSpend(u) {
+  const s = u.spend;
+  return s ? { label: s.label, pct: s.pct, text: spendText(s), stale: u.stale,
+    tip: [`${s.label} spend this month`, s.scope, s.resetAt ? `resets in ${resetIn(s.resetAt)}` : "", s.note].filter(Boolean).join(" · ") } : null;
+}
 
 // ---- Claude usage (sidebar dock) ----
 // Returns { head, panel } or null. head is the collapsed row: one pill per tool (icon + rings),
 // stretched edge to edge. panel is the expanded content (legend, an account per row, collapse),
 // null while collapsed; the dock draws it above the head.
 export function usageParts(view) {
-  const um = usageMachine();
-  if (!um) return null;
-  const u = shared(USAGE_KEY);
-  const rows = u?.rows ?? [];
-  if (!rows.length || !machines().some(m => mkey(m.name) === um)) return null;
+  const um = usageMachine(), data = usageData(um);
+  if (!data) return null;
+  const { u, rows, groups } = data;
   const openState = view.usageOpen ?? (view.usageOpen = (() => { try { return localStorage.getItem("usageOpen") === "1"; } catch { return false; } })());
   const toggle = (_e, cx) => {
     view.usageOpen = !openState;
@@ -167,12 +185,6 @@ export function usageParts(view) {
     cx.notify();
   };
   const age = u.at ? (Date.now() - u.at < 60000 ? `${Math.max(1, Math.round((Date.now() - u.at) / 1000))}s ago` : `${dur(Date.now() - u.at)} ago`) : "";
-  const groups = [];
-  for (const r of rows) {
-    const tool = r.tool === "codex" ? "codex" : "claude";
-    const g = groups.find(x => x.tool === tool) ?? (groups.push({ tool, rows: [] }), groups[groups.length - 1]);
-    g.rows.push(r);
-  }
   // One well per tool, 34 high: its icon at the left, its rings at the right (22 px, 6 apart), as the design's widgets.
   // Laid out by flex alone (a measured width can disagree with the laid-out one under zoom, which clipped the last
   // well): a tool with one account gets a well just wide enough for its icon and ring; tools with several share
@@ -190,10 +202,7 @@ export function usageParts(view) {
       .child(toolIcon(g.tool, RING))
       .when(!fit.includes(g), el => el.child(div().flex_1().min_w(0).h(1)))
       .child(h_flex().flex_none().gap(GAP).items_center().children(g.rows.map(ringOf)))));
-  // The month's API spend (only when the usage tool reports one): sidebar.js draws it as a bar under the wells.
-  const s = u.spend;
-  const spend = s ? { label: s.label, pct: s.pct, text: spendText(s), stale: u.stale,
-    tip: [`${s.label} spend this month`, s.scope, s.resetAt ? `resets in ${resetIn(s.resetAt)}` : "", s.note].filter(Boolean).join(" · ") } : null;
+  const spend = usageSpend(u); // sidebar.js draws it as a bar under the wells
   if (!openState) return { head, spend, panel: null };
   const bar = (label, pct, reset) => h_flex().w_full().gap(6).items_center().font_family(MONO).text_size(10.5)
     .child(div().w(18).flex_none().text_color(C.muted).child(label))

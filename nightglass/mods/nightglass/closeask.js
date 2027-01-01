@@ -126,10 +126,12 @@ export function renderCloseAsk(view) {
 
 // ---- the pane menu ----
 // The items of Herdr's own pane menu (mods/menu), in its look. Opened by a right-click on a terminal (the layout's
-// `terminal_menu`), on a sidebar row, and by the pane header's "⋯".
-export const openPaneMenu = (target, at = "pointer") => openOverlay({ mod: "nightglass", kind: "popup", width: 220, height: 260, at, props: { tab: "pane", target } });
+// `terminal_menu`), on a sidebar row, and by the pane header's "⋯". On a card of the Board (`card`) it has Rename and Close
+// alone: a split or a zoom there would change a tab that is not on the screen.
+export const openPaneMenu = (target, at = "pointer", card = false) => openOverlay({ mod: "nightglass", kind: "popup", width: card ? 180 : 220, height: card ? 82 : 260, at, props: { tab: "pane", target, card } });
 
-export function menuItems(target, all, terms) {
+export function menuItems(target, all, terms, card = false) {
+  if (card) return all.some(p => p.pane === target.pane) ? [["Rename", "square-pen", "pane.rename", { pane: target.pane }], ["Close", "x", "pane.close", { pane: target.pane }]] : [];
   const term = terms.find(t => t.address === target.terminal), parent = term?.parent && terms.find(t => t.address === term.parent);
   const pane = target.pane, inTab = all.some(p => p.pane === pane); // a terminal shown outside a tab has no pane to act on
   return [
@@ -151,7 +153,7 @@ const hint = (command, args) => command === "pane.close" ? bindingOf("mod.open:c
   : bindingOf(command) || bindingOf(`${command}:${args.direction ?? args.to ?? ""}`);
 
 export function renderPaneMenu(view) {
-  const p = props(), t = theme(), list = menuItems(p.target ?? {}, panes(), terminals());
+  const p = props(), t = theme(), list = menuItems(p.target ?? {}, panes(), terminals(), !!p.card);
   const choose = (i) => {
     const [, , command, args] = list[i] ?? [];
     if (!command) return;
@@ -174,5 +176,6 @@ export function renderPaneMenu(view) {
         .when(i === view.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).on_click(() => choose(i))
         .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(label))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(hint(command, args))))));
+        // A card's: no key, which would act on the focused pane.
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(p.card ? "" : hint(command, args))))));
 }
