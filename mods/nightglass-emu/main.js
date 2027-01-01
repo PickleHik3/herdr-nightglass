@@ -12,7 +12,7 @@ import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
 import { SLOTS, VIEWS_FILE, loadViews, viewsKnown, viewsWord, androidOnly, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, dockName, dockTag, dockUnnamed, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, streamsOn, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
+import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, closeCommand, streamDue, startDue, streamsOn, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -224,7 +224,7 @@ export default class EmuDock extends View {
   closeSelf() {
     for (const d of this.devs.values()) { this.stopStream(d, false); this.dropHeld(d.held); }
     const me = this.myPane();
-    if (me) call("run", "pane.close", { pane: me.pane });
+    if (me) call("run", ...closeCommand(me, call("panes")));
   }
 
   // ---- device facts: API level, booted, screen size and rotation ----

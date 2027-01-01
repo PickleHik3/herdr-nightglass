@@ -16,7 +16,7 @@ import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuL
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
 import * as MAIN from "../mods/nightglass/leases.js";
 import { text as viewsText, SITE } from "./fixture-views.mjs";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, streamsOn, WARM_MS, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, closeCommand, streamDue, startDue, streamsOn, WARM_MS, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -943,6 +943,11 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
     [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }
 eq("self-close: never inside the first 10 s, never on one read",[closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
+{
+  const dock = { pane: "p9", tab: "tb1" }, other = { pane: "p7", tab: "tb2" };
+  eq("self-close: beside another pane it closes only itself", closeCommand(dock, [other, { pane: "p1", tab: "tb1" }, dock]), ["pane.close", { pane: "p9" }]);
+  eq("alone in its tab: the tab goes, and Herdr does not ask about a space with nothing in it", closeCommand(dock, [other, dock]), ["tab.close", { id: "tb1", confirmed: true }]);
+}
 eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);
 eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep(300, 416), resizeStep(415, 416)],
   [{ direction: "right", px: 130 }, { direction: "left", px: 116 }, null]);

@@ -89,6 +89,12 @@ export function ownPane(panes, tab, terminal) {
   return { pane: p, tab: p.tab, terminal: typeof terminal === "string" && terminal ? machine + bareId(terminal) : null };
 }
 
+// How the dock closes itself. Alone in its tab (its agent's pane is closed), the tab goes, and with the last tab its
+// space, as they would have gone with the agent. `confirmed`: pane.close on a space's last pane opens Herdr's "Close
+// space?", and the dock tries again every few seconds: one more such question on top each time.
+export const closeCommand = (me, panes) => (panes ?? []).some(p => p.tab === me.tab && p.pane !== me.pane)
+  ? ["pane.close", { pane: me.pane }] : ["tab.close", { id: me.tab, confirmed: true }];
+
 // The pane or window was resized by something other than the dock's own steps: the dock went from `base` to `w`, so
 // the dock and agent pane together (`total`) changed by the same ratio (Herdr keeps split ratios on a window resize).
 export const rescaleTotal = (total, base, w) => base > 0 && w > 0 && total > 0 ? Math.round(total * w / base) : total;
