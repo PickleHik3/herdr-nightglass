@@ -87,7 +87,8 @@ A copy installed from the gallery or this repo never updates itself: Herdr copie
 
    From a copy older than January 2027 whose emulators showed: that copy had their list in `mods/nightglass/leases.js` (`SLOTS`, `LEASE_MACHINES`), and the new one reads it from `nightglass-views.json`. Write that file from the old list before you copy ([Android](#android-devices)), or the emulators are gone.
 6. **Put back** the props from step 3 into the new layout files. Done when each one is back.
-7. **Check.** The app reloads within a second. Done when `herdr-app status` lists no errors, the Herdr home has no `layout.error` file, and the layout looks as before with the new changes.
+7. **Wake the screens panes.** The app reloads after each copied file, and a [screens](#screens) pane that is open during that run of reloads can be left without its timers: it keeps its last picture or says "waiting for a screen". Two seconds after the last file is in place, save one file once more, which starts them cleanly: `touch ~/.config/herdr-app/mods/nightglass-emu/main.js`. Done when an open screens pane shows its picture again, or when none is open.
+8. **Check.** The app reloads within a second. Done when `herdr-app status` lists no errors, the Herdr home has no `layout.error` file, and the layout looks as before with the new changes.
 
 From a copy older than the two-theme set (per-machine `themes/nightglass-*.json` and `mods/nightglass/wallpaper.png`): open the layout once, which saves the new theme pair, then delete every `themes/nightglass-*.json` except `nightglass.json` and `nightglass-light.json`, and `mods/nightglass/wallpaper.png`. Machine colours carry over.
 
