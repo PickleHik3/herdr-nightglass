@@ -7,7 +7,7 @@ import { panes, terminals, layout, settings } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, ico, prog, mark, stop, anchorBelowRight, setPressed, getPressed, machineColor, findNode } from "./lib.js";
 import { snapshot, short, LOCAL, mArg, mname, paneTitle, paneFolder } from "./data.js";
 import { hdwColor, claudeAccount, tagFits } from "./hdw.js";
-import { DOCK_MOD, DOCK_NAME, dockTag, joinedTo, bareId } from "./leases.js";
+import { DOCK_MOD, viewsWord, dockTag, joinedTo, bareId } from "./leases.js";
 import { showTerminals, isJoined } from "./seam.js";
 import { outline } from "./outline.js";
 import { windowButtons } from "./winbuttons.js";
@@ -49,11 +49,11 @@ export function renderPane(view) {
       if (isJoined() && joinedTo(panes(), p, agent.terminal)) {
         const hc = hdwColor(agent, terminals()); // an hdw worker's rule goes on under the dock's part of the strip
         return root.when(!!hc, el => el.border_b(2).border_color(hc))
-          .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(DOCK_NAME)));
+          .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(C.muted).child(viewsWord())));
       }
       return root.when(narrow, el => el.pl(0).pr(0).justify_center())
         .child(h_flex().h(20).flex_none().px(narrow ? 4 : 6).items_center().rounded(5).bg(color).font_family(MONO).text_size(10.5).font_medium().text_color(C.ink).child(tag))
-        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(DOCK_NAME)));
+        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(viewsWord())));
     }
     return root.child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(C.fg).child(paneTitle(p)));
   }

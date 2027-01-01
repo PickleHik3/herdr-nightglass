@@ -13,7 +13,7 @@ import { layout } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
-import { DEVICES_KEY } from "./leases.js";
+import { DEVICES_KEY, androidOnly, viewsWord } from "./leases.js";
 import { showTerminals } from "./seam.js";
 import { rowPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP, CAP_W, CAP_H } from "./emuroute.js";
 import { setPlan, rowLines, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
@@ -123,7 +123,7 @@ function wheelList(s, rows, k, compact, e) {
   if (i >= 0) h.scroll_to_item(i);
 }
 
-const glyph = (k) => k === "emulators" ? ico("phone", 12, C.muted) : k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(COL.idle.color())
+const glyph = (k) => k === "emulators" ? ico(androidOnly() ? "phone" : "monitor", 12, C.muted) : k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(COL.idle.color())
   : k === "done" ? ico("check", 11, COL.done.color()) : mark(k);
 const label = (text, color) => div().font_family(MONO).text_size(11).font_semibold().text_color(color).child(text.toUpperCase());
 const count = (n, tint = null) => div().px(5).flex_none().rounded(5).bg(tint ?? C.raised).font_family(MONO).text_size(10.5).text_color(tint ? C.ink : C.muted).child(String(n));
@@ -248,5 +248,6 @@ export function renderBoard(view) {
   if (bar) plan = planFor([], h - CAP_H - GAP);
   setPlan(plan?.tiles.length ? plan : null);
   return root().child(chips(view, snap)).child(plan?.matrix ? matrix(view, cols, plan) : across(view, cols, plan))
-    .when(bar, el => el.child(flat("tn-bemus", "emulators", "Emulators", shownDevs.length, shownDevs.length ? "No room for the emulators in this window" : "No agent uses an emulator").w_full()));
+    .when(bar, el => el.child(flat("tn-bemus", "emulators", viewsWord(), shownDevs.length,
+      shownDevs.length ? `No room for the ${viewsWord().toLowerCase()} in this window` : androidOnly() ? "No agent uses an emulator" : "No agent shows a screen").w_full()));
 }

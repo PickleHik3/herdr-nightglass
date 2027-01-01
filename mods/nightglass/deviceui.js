@@ -5,7 +5,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, exec, machines, openOverlay, closeOverlay, props, shared, setShared } from "herdr";
 import { C, MONO, CLEAR, ico, stop, machineColor, setPressed, getPressed } from "./lib.js";
 import { snapshot, short, LOCAL } from "./data.js";
-import { DEVICES_KEY, leaseMachine, useLeaseMachine, spanText, nameOf } from "./leases.js";
+import { DEVICES_KEY, leaseMachine, useLeaseMachine, androidOnly, hasAndroid, spanText, nameOf } from "./leases.js";
 import { deviceNote, isUnused, parseRun, RUN_SCRIPT, BAN_SCRIPT, BANS_KEY, banDone, isBanned } from "./devices.js";
 import { showTerminals } from "./seam.js";
 
@@ -13,6 +13,9 @@ const RUN_KEY = "nightglass.devices.run", RUN_MS = 60000; // { at, map }: what `
 const W = 330, PAD = 8, HEAD = 26, ROW = 44, MAX = 520;
 const heightOf = (n) => Math.min(MAX, 2 * PAD + HEAD + Math.max(1, n) * ROW);
 
+// What the list is of: devices, or screens of any kind (leases.js).
+const listTitle = () => androidOnly() ? "Android devices" : "Screens";
+const listIcon = () => androidOnly() ? "phone" : "monitor";
 const ERR_MS = 8000; // how long a ban that failed says so
 
 // How many are leased, amber while one of them is not in use. Nothing without the lease machine.
@@ -21,7 +24,7 @@ export function devicesBtn(w, h, compact) {
   if (!Array.isArray(list)) return [];
   const leased = list.filter(d => d.leased), unused = leased.filter(isUnused).length;
   const now = Date.now(), banned = list.filter(d => isBanned(d, shared(BANS_KEY), now)).length;
-  const tip = `Android devices: ${leased.length} of ${list.length} leased${unused ? `, ${unused} not in use` : ""}${banned ? `, ${banned} banned` : ""}`;
+  const tip = `${listTitle()}: ${leased.length} of ${list.length} leased${unused ? `, ${unused} not in use` : ""}${banned ? `, ${banned} banned` : ""}`;
   const color = unused ? C.amber : C.muted, height = heightOf(list.length);
   const badge = compact && w >= 32; // a narrower button has no room for it: its icon takes the colour
   return [h_flex().id("tn-devices").h(h).min_w(w).px(leased.length && !compact ? 7 : 0).gap(5).flex_none().relative().justify_center().items_center().rounded(9)
@@ -32,7 +35,7 @@ export function devicesBtn(w, h, compact) {
       setPressed(e?.local_position ? { x: Math.max(8, Math.round(e.position.x - e.local_position.x)), y: Math.max(8, Math.round(e.position.y - e.local_position.y - height - 6)) } : "pointer");
     })
     .on_click(() => openOverlay({ mod: "nightglass", kind: "popup", frame: "none", width: W, height, at: getPressed(), props: { role: "devices", h: height } }))
-    .child(ico("phone", 13, compact && !badge ? color : C.muted))
+    .child(ico(listIcon(), 13, compact && !badge ? color : C.muted))
     .when(leased.length > 0 && !compact, el => el.child(div().font_family(MONO).text_size(10.5).text_color(color).child(String(leased.length))))
     .when(leased.length > 0 && badge, el => el.child(div().absolute().top(1).right(1).px(4).rounded(5).bg(C.raised).font_family(MONO).text_size(9.5).text_color(color).child(String(leased.length))))];
 }
@@ -41,9 +44,9 @@ export function devicesBtn(w, h, compact) {
 // again every RUN_MS while it stays open.
 export function loadRun(view, cx) {
   const list = shared(DEVICES_KEY), last = shared(RUN_KEY);
-  if (!Array.isArray(list) || !list.some(d => !d.leased && !d.phone && d.up == null)) return;
+  if (!Array.isArray(list) || !list.some(d => !d.leased && !d.phone && !d.view && d.up == null)) return;
   if (view.asking || Date.now() - Math.max(last?.at ?? 0, view.askedAt ?? 0) < RUN_MS) return;
-  if (!useLeaseMachine(machines())) return;
+  if (!hasAndroid() || !useLeaseMachine(machines())) return;
   view.asking = true;
   view.askedAt = Date.now(); // a failed answer waits as long as a good one
   cx.spawn(async (cx) => {
@@ -71,7 +74,7 @@ function setBan(view, d, ban, cx) {
     if (banDone(r, ban)) say({ banned: ban, at: Date.now() });
     else {
       say(last);
-      view.banErr = { name: d.name, at: Date.now(), text: `could not ${ban ? "ban" : "allow"} it: ${String(r?.stderr ?? "").trim().split("\n").pop().replace(/^ad: /, "") || `no answer from ${leaseMachine()}`}` };
+      view.banErr = { name: d.name, at: Date.now(), text: `could not ${ban ? "ban" : "allow"} it: ${String(r?.stderr ?? "").trim().split("\n").pop().replace(/^ad: /, "") || `no answer from ${leaseMachine() ?? "this computer"}`}` };
     }
     view.banning.delete(d.name);
     cx.notify();
@@ -99,17 +102,17 @@ export function renderDevicesPopup(view) {
           .child(div().flex_1().min_w(0).h(1))
           .child(div().flex_none().font_family(MONO).text_size(11).text_color(d.leased ? C.fg : C.muted).child(d.leased ? `${spanText(d.endsAt - now)} left` : banned ? "banned" : "free")))
         .child(div().w_full().h(16).truncate().text_size(11).text_color(failed ? C.red : unused ? C.amber : C.muted).child(note)))
-      // Whether agents may use it: a click bans the emulator, or allows it again. A phone has an empty place there.
-      .child(d.phone ? div().w(24).flex_none() : h_flex().id(`tn-ban-${d.name}`).size(24).flex_none().justify_center().items_center().rounded(6)
+      // Whether agents may use it: a click bans the emulator, or allows it again. A phone or another view has an empty place there.
+      .child(d.phone || d.view ? div().w(24).flex_none() : h_flex().id(`tn-ban-${d.name}`).size(24).flex_none().justify_center().items_center().rounded(6)
         .cursor_pointer().hover(s => s.bg(C.raisedHi)).tooltip(failed ? note : banned ? "Banned for agents. Click to allow" : "Agents may use it. Click to ban")
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); setBan(view, d, !banned, cx); })
         .child(ico(banned ? "ban" : "check-circle", 14, banned ? C.red : C.green)));
   };
   return v_flex().id("tn-devpop").w_full().h(h).bg(C.glass).rounded(14).border(1).border_color(C.rim).shadow_xl().overflow_hidden().p(PAD - 1)
-    .child(h_flex().w_full().h(HEAD).flex_none().px(8).items_center().text_size(12).font_semibold().text_color(C.fg).child("Android devices"))
+    .child(h_flex().w_full().h(HEAD).flex_none().px(8).items_center().text_size(12).font_semibold().text_color(C.fg).child(listTitle()))
     .child(v_flex().id("tn-devlist").w_full().flex_1().min_h(0).overflow_y_scrollbar()
       .children(rows.map(row))
-      .when(!rows.length, el => el.child(div().px(8).py(6).text_size(12).text_color(C.muted).child(`Can't read the devices on ${leaseMachine()}`))));
+      .when(!rows.length, el => el.child(div().px(8).py(6).text_size(12).text_color(C.muted).child(`Can't read the ${androidOnly() ? "devices" : "screens"} on ${leaseMachine() ?? "this computer"}`))));
 }
 
 // Under a phone on the Board: the time left, after how long it has not been used. An empty row until it is known.

@@ -46,7 +46,7 @@ for (const f of jsFiles) {
 
 const exportsOf = (src) => new Set([...src.matchAll(/export\s+(?:async\s+)?(?:function|const|let|class|default class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
 const block = (name) => { const i = kit.indexOf(`declare module "${name}"`); const j = kit.indexOf("\ndeclare module", i + 10); return kit.slice(i, j < 0 ? undefined : j); };
-const declared = { "gpui-kit": block("gpui-kit"), "gpui-base": block("gpui-base"), herdr };
+const declared = { "gpui-kit": block("gpui-kit"), "gpui-base": block("gpui-base"), "fs/promises": block("fs/promises"), herdr };
 const has = (mod, n) => new RegExp(`(?:function|const|class|interface|type)\\s+${n}\\b`).test(declared[mod]);
 
 let nImports = 0, skipped = 0;

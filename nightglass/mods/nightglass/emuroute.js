@@ -1,5 +1,5 @@
-// nightglass: where the board's emulator lines go (board.js draws them, emuboard.js the phones). No imports, so node can
-// test it (scripts/check-emuboard.mjs).
+// nightglass: where the board's emulator lines go (board.js draws them, emuboard.js the phones). Imports only leases.js,
+// so node can test it (scripts/check-emuboard.mjs). A phone here is any view an agent shows (leases.js), of whatever shape.
 //
 // The Emulators panel stands under the columns, the full width. A line in the emulator's colour runs from the agent's card to
 // its phone like a metro line. On a wide board the four columns stand side by side (rowPlan): out of the card's right edge,
@@ -16,6 +16,7 @@
 // More phones than fit a row on the narrow board (NARROW_ROW) stand in two (gridOf). A line to the lower row goes down the gap left
 // of its phone's column, past the upper phone, and enters its station from the side. Phones are numbered by where their
 // lines come down, left to right, so what is said above holds for two rows as well.
+import { slotOrder } from "./leases.js";
 
 export const GUT = 24;           // the least width of a gutter for lines
 export const LANE0 = 12, LANE = 12;
@@ -80,18 +81,8 @@ export function phoneSize(rowW, panelH, n, aspect, rows = 1) {
   return { w, h: Math.round(w * aspect) };
 }
 
-// The slots in a fixed order, each with its colour: an index into the palette's machine colours (lib.js PALETTES mach:
-// 0 fg, 1 blue, 2 sky, 3 teal, 4 green, 5 amber, 6 orange, 7 rose, 8 violet). Away from the status colours.
-export const SLOT_ORDER = ["emu", "emu2", "office", "desk", "desk2", "handset", "tablet"];
-const SLOT_HUE = { emu: 2, emu2: 8, office: 6, desk: 3, desk2: 7, handset: 1, tablet: 0 };
-const SPARE_HUES = [1];
-export function slotHue(slot) {
-  if (slot in SLOT_HUE) return SLOT_HUE[slot];
-  let h = 0;
-  for (const ch of String(slot)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return SPARE_HUES[h % SPARE_HUES.length];
-}
-const slotRank = (s) => { const i = SLOT_ORDER.indexOf(s); return i < 0 ? SLOT_ORDER.length : i; };
+// The views in their file's order (leases.js), unknown ones after them.
+const slotRank = (s) => { const o = slotOrder(), i = o.indexOf(s); return i < 0 ? o.length : i; };
 export const sortDevs = (devs) => [...(devs ?? [])].sort((a, b) => slotRank(a.slot) - slotRank(b.slot) || String(a.slot).localeCompare(String(b.slot)));
 
 const CELL_END = 9;               // a column's bottom padding and border

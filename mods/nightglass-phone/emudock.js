@@ -7,8 +7,9 @@
 //  - the detail view shows the agent's pane alone (pane.zoom) when its tab holds a dock, so the terminal gets the full
 //    width. Once per dock: zoomed out by hand, a tab stays as the person left it until a new dock comes. Zoom belongs
 //    to this window; the docks handled here are listed (emuzoom.js ZOOM_KEY) for the next layout shown to zoom out again.
-import { run, exec, machines, panes, focused, shared, setShared } from "herdr";
-import { LEASE_SCRIPT, leaseMachine, useLeaseMachine, parseLeases, liveLeases, leaseAddress } from "./leases.js";
+import { run, exec, machines, panes, focused, shared, setShared, appHome } from "herdr";
+import { readFile } from "fs/promises";
+import { LEASE_SCRIPT, VIEWS_FILE, loadViews, viewsKnown, leaseMachine, useLeaseMachine, parseLeases, liveLeases, leaseAddress } from "./leases.js";
 import { EMU_LIVE_KEY, ZOOM_KEY, liveList, dockZoom, zoomList, zoomSeen, freshList } from "./emuzoom.js";
 import { detailOpen, detailAddress } from "./phone.js";
 
@@ -23,8 +24,10 @@ export function pollEmuLeases(cx) {
   const st = ST;
   // The inbox's and the slim bar's timers both call this (a layout loaded on the detail view has no inbox copy).
   if (st.busy || Date.now() - st.at < LEASE_MS - 500) return;
+  loadViews(() => readFile(`${appHome()}/${VIEWS_FILE}`, "utf8")); // which views there are (leases.js); an edit counts on a later read
+  if (!viewsKnown()) return;
   st.at = Date.now();
-  // No machine of that name (a gallery install without one): nothing to read, no exec, no glyphs.
+  // No views, or no machine of that name: nothing to read, no exec, no glyphs.
   if (!useLeaseMachine(machines())) { if (share("")) cx.notify(); return; }
   st.busy = true;
   cx.spawn(async (cx) => {

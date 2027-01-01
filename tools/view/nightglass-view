@@ -1,0 +1,59 @@
+#!/bin/sh
+# nightglass-view: an agent shows a screen beside its terminal in Nightglass, and on the Board, or takes it away again.
+#   nightglass-view show <view> [target] [--for <minutes>] [--why <text>]
+#   nightglass-view hide <view>
+#   nightglass-view list
+# <view>: an id from nightglass-views.json in the Herdr home of the computer the window is on (FOR-AGENTS.md, Screens).
+# [target]: what to show, for a view that takes one (a web address, a device's name); shown again, it changes at once.
+# Run it in the agent's own terminal: the screen stands beside that one. It goes by itself after --for (60 minutes), so
+# show it again while it is still needed. Writes one file a view under ~/.local/state/nightglass/views/ and nothing else.
+set -eu
+dir="${NIGHTGLASS_VIEWS_DIR:-$HOME/.local/state/nightglass/views}"
+die() { echo "nightglass-view: $*" >&2; exit 1; }
+get() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+line() { printf '%s' "$1" | tr '\n\r' '  '; } # a lease is read line by line
+usage() { sed -n '2,5s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+valid() { case $1 in ""|.*|*[!A-Za-z0-9._-]*) die "not a view's name: '$1'";; esac; }
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case $cmd in
+  show)
+    [ $# -gt 0 ] || usage 1
+    view=$1; shift; valid "$view"
+    target= mins=60 why=
+    while [ $# -gt 0 ]; do case $1 in
+      --for) [ $# -gt 1 ] || usage 1; mins=$2; shift 2;;
+      --why) [ $# -gt 1 ] || usage 1; why=$2; shift 2;;
+      --*) die "unknown option $1";;
+      *) target=$1; shift;;
+    esac; done
+    case $mins in ""|*[!0-9]*) die "--for takes minutes";; esac
+    [ -n "${HC_TERMINAL_ID:-}" ] || die "no HC_TERMINAL_ID: run this in a Herdr terminal"
+    now=$(date +%s); f="$dir/$view"; since=$now
+    if [ -f "$f" ] && [ "$(get "$f" expires)" -gt "$now" ]; then
+      other=$(get "$f" terminal)
+      [ "$other" = "$HC_TERMINAL_ID" ] || die "$view is shown beside $other until $(date -d "@$(get "$f" expires)" +%H:%M 2>/dev/null || date -r "$(get "$f" expires)" +%H:%M)"
+      since=$(get "$f" since) # the same screen: a dock the person closed stays closed
+    fi
+    mkdir -p "$dir"
+    core=$(basename "${HC_TERMINAL_SOCKET:-default}" .sock)
+    { echo "owner=agent"; echo "purpose=$(line "$why")"; echo "expires=$((now + mins * 60))"; echo "since=$since"
+      echo "target=$(line "$target")"; echo "terminal=$HC_TERMINAL_ID"; echo "terminal_core=$core"; } > "$dir/.$view.tmp"
+    mv -f "$dir/.$view.tmp" "$f"
+    echo "$view shows beside $HC_TERMINAL_ID for $mins minutes";;
+  hide)
+    [ $# = 1 ] || usage 1
+    valid "$1"; f="$dir/$1"
+    [ -f "$f" ] || { echo "$1 is not shown"; exit 0; }
+    other=$(get "$f" terminal)
+    [ "$other" = "${HC_TERMINAL_ID:-}" ] || [ "$(get "$f" expires)" -le "$(date +%s)" ] || die "$1 is shown beside $other, not this terminal"
+    rm -f "$f"; echo "$1 is hidden";;
+  list)
+    now=$(date +%s)
+    for f in "$dir"/*; do
+      [ -f "$f" ] && [ "$(get "$f" expires)" -gt "$now" ] || continue
+      echo "${f##*/}  $(get "$f" terminal)  $(( ($(get "$f" expires) - now) / 60 )) min left  $(get "$f" target)"
+    done;;
+  -h|--help|help) usage;;
+  *) usage 1;;
+esac

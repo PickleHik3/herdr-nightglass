@@ -61,8 +61,8 @@ const prog = (key, name, agent) => ({ key, name, icon: null, tint: false, tile: 
 const tab = (id, index, status, active) => ({ id, index, name: String(index), named: false, active, status, panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: null, working_since: null });
 const SPACES = [
   { id: "s1", index: 1, name: "you", named: false, folder: "/home/u", machine: null, branch: "main", active: true, status: "idle", tabs: [tab("tb1", 1, "idle", true)] },
-  { id: "build/s2", index: 2, name: "termux-launcher", named: false, folder: "/home/u/tl", machine: "build", branch: "v2-redesign", active: false, status: "working", tabs: [tab("build/tb2", 1, "working", true)] },
-  { id: "build/s3", index: 3, name: "hushtype-speech", named: false, folder: "/home/u/hs", machine: "build", branch: "integration/v1", active: false, status: "blocked", tabs: [tab("build/tb3", 1, "blocked", true), tab("build/tb4", 2, "done", false)] },
+  { id: "build/s2", index: 2, name: "launcher", named: false, folder: "/home/u/tl", machine: "build", branch: "v2-redesign", active: false, status: "working", tabs: [tab("build/tb2", 1, "working", true)] },
+  { id: "build/s3", index: 3, name: "webshop", named: false, folder: "/home/u/hs", machine: "build", branch: "integration/v1", active: false, status: "blocked", tabs: [tab("build/tb3", 1, "blocked", true), tab("build/tb4", 2, "done", false)] },
 ];
 const P = (pane, terminal, tabId, title, status, focused) => ({ pane, terminal, tab: tabId, title, cwd: "/home/u/x", branch: "main", status, app: status ? "claude-code" : null, program: prog(status ? "claude" : "shell", status ? "Claude Code" : "zsh", !!status), focused, zoomed: false, movable: false });
 const PANES = [
@@ -113,7 +113,7 @@ store.set("nightglass-phone.sheet", SHEET);
 const PINNED = new Set(["nightglass-phone.view", "nightglass-phone.sheet"]);
 export const setShared = (k, v) => { if (!(SCEN.startsWith("composer-") && k === "nightglass-phone.composer") && !(ROLE !== "inbox" && PINNED.has(k))) store.set(k, v); return null; };
 export const spaces = () => SPACES;
-export const machines = () => [{ name: null, layout: "ready" }, { name: "build", layout: SCEN === "offline" ? "unavailable" : "ready" }, ...(SCEN === "all-tab" ? [{ name: "tablet", layout: "ready" }] : [])];
+export const machines = () => [{ name: null, layout: "ready" }, { name: "build", layout: SCEN === "offline" ? "unavailable" : "ready" }, ...(SCEN === "all-tab" ? [{ name: "handset", layout: "ready" }] : [])];
 export const panes = () => PANES;
 export const agents = () => PANES.filter((p) => p.status).map((p) => ({ address: p.terminal, pane: p.pane, space: "s1", space_name: "x", tab: p.tab, tab_index: 1, tab_name: "1", status: p.status, app: p.app, program: p.program, title: p.title, seq: 1, pinned: false, focused: p.focused }));
 export const terminals = () => PANES.map((p) => ({ address: p.terminal, status: p.status, report: p.status === "blocked" ? "Wants to run: git push origin integration/v1" : null }));

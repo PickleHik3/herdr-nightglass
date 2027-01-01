@@ -16,7 +16,8 @@
 //            (closeask.js; the layout's `terminal_menu` opens it with Herdr's own props)
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, closeOverlay, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
+import { props, closeOverlay, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout, appHome } from "herdr";
+import { readFile } from "fs/promises";
 import { oneRead } from "./live.js";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
@@ -29,6 +30,7 @@ import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
 import { startDevices } from "./devices.js";
+import { loadViews, VIEWS_FILE } from "./leases.js";
 import { renderDevicesPopup, loadRun } from "./deviceui.js";
 import { syncSeam } from "./seam.js";
 import { overlayTick } from "./outline.js";
@@ -80,6 +82,10 @@ export default class Nightglass extends View {
     if (POPUPS.includes(role)) startEnter(this, cx);
     if (role === "close") { const { target } = props(); closeOverlay(this.overlayId); requestClose(target); return; }
     if (role === "closeask" || (!role && props()?.tab === "pane")) { this.handle = cx.focus_handle(); this.handle.focus(); }
+    // The screens agents can show (leases.js), from the person's own file; an edit counts within a few seconds.
+    const views = (cx) => cx.spawn(async (cx) => { if (await loadViews(() => readFile(`${appHome()}/${VIEWS_FILE}`, "utf8"))) cx.notify(); });
+    views(cx);
+    cx.timer.every(1000, live(views));
     if (role === "sidebar") {
       adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();

@@ -7,9 +7,10 @@
 //          since then. One that still runs (a long logcat) is not in the log yet, so the running ones are asked too.
 //   gone   the lease's owner is a Claude session; the running ones are in ~/.claude*/sessions/<pid>.json. A session that
 //          ended or was cleared can't release its lease any more: it runs out by itself.
+// A view that is not Android (leases.js) is listed too, without any of this: nobody can tell whether it is in use.
 // An emulator can be banned from the list (deviceui.js): `ad` then keeps every agent off it, until it is allowed again.
 // No imports from Herdr: its calls come in as `h`, so node can test this file (scripts/check-devices.mjs).
-import { SLOTS, LEASE_SSH, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, leaseMachine, useLeaseMachine, DEVICES_KEY, spanText } from "./leases.js";
+import { SLOTS, LEASE_SCRIPT, parseLeases, leaseAddress, ownCore, leaseMachine, useLeaseMachine, viewsKnown, hasAndroid, DEVICES_KEY, spanText } from "./leases.js";
 
 export const READ_MS = 10000;
 export const IDLE_MS = 10 * 60000;  // as long as `ad` keeps a lease alive after its holder's last command (LEASE_IDLE)
@@ -71,23 +72,23 @@ export function deviceList(parsed, nowMs, state = {}) {
   const here = (ms) => ms - state.off;
   const live = new Map(parsed.leases.filter(l => l.expires * 1000 > clock).map(l => [l.slot, l]));
   const all = new Map();
-  for (const [name, s] of Object.entries(SLOTS)) if (!s.phone) all.set(name, { name, phone: false, serial: s.ssh === LEASE_SSH ? s.serial : null });
+  for (const [name, s] of Object.entries(SLOTS)) if (!s.phone) all.set(name, { name, phone: false, serial: s.keeper ? s.serial : null });
   for (const t of parsed.targets) if (!all.has(t.name) && !t.phone) all.set(t.name, { name: t.name, phone: false, serial: null });
   for (const t of parsed.targets) if (!all.has(t.name) && (live.has(t.name) || parsed.up.has(t.serial) || parsed.up.has(t.addr))) all.set(t.name, t);
   for (const name of live.keys()) if (!all.has(name)) all.set(name, { name, phone: true, serial: null }); // leased by its serial
   const missing = new Set(), list = [];
   for (const { name, phone, serial, addr } of all.values()) {
-    const l = live.get(name), ids = [name, serial, addr, l?.serial].filter(Boolean);
+    const view = !!SLOTS[name]?.picture, l = live.get(name), ids = [name, serial, addr, l?.serial].filter(Boolean);
     const up = serial ? ids.some(k => parsed.up.has(k)) : null;
-    const banned = !phone && parsed.banned.has(name);
-    if (!l) { list.push({ name, phone, banned, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
+    const banned = !phone && !view && parsed.banned.has(name), kind = view ? { view } : {};
+    if (!l) { list.push({ name, phone, ...kind, banned, leased: false, up, endsAt: null, purpose: "", address: null, idleAt: null, gone: false }); continue; }
     const ended = Math.max(l.since * 1000, ...ids.map(k => parsed.used.get(k) ?? 0));
     const used = ids.some(k => parsed.busy.has(k)) ? clock : ended, rest = clock - used;
     const lost = SESSION.test(l.owner ?? "") && parsed.sessions.size > 0 && !parsed.sessions.has(l.owner) && clock - ended >= GONE_MS; // a running command may be one it left behind
     if (lost) missing.add(l.owner);
-    list.push({ name, phone, banned, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
+    list.push({ name, phone, ...kind, banned, leased: true, up, endsAt: here(l.expires * 1000), purpose: l.purpose,
       address: l.terminal && ownCore(l) ? leaseAddress(l) : null,
-      idleAt: rest >= IDLE_MS ? here(used) : null, gone: lost && !!(state.missing ? state.missing.has(l.owner) : state.was?.has(name)) });
+      idleAt: rest >= IDLE_MS && !view ? here(used) : null, gone: lost && !view && !!(state.missing ? state.missing.has(l.owner) : state.was?.has(name)) });
   }
   state.missing = missing;
   return list;
@@ -131,6 +132,7 @@ export function startDevices(cx, h) {
   const reset = () => { st.at = -Infinity; st.okAt = st.missing = st.run = null; };
   const share = (v) => { if (JSON.stringify(h.shared(DEVICES_KEY) ?? null) !== JSON.stringify(v)) h.setShared(DEVICES_KEY, v); };
   const tick = () => {
+    if (!viewsKnown()) return; // main.js reads the views file
     const now = Date.now();
     const away = now - st.seen > AWAY_MS;
     st.seen = now;
@@ -140,10 +142,10 @@ export function startDevices(cx, h) {
     if (now - st.okAt > STALE_MS) share(null);
     if ((st.run != null && now - st.run < LOST_MS) || now - st.at < READ_MS) return;
     st.at = now;
-    if (!useLeaseMachine(h.machines())) { share(null); return; } // a gallery install without that machine: no exec
+    if (!useLeaseMachine(h.machines())) { share(null); return; } // no views, or no such machine: no exec
     const run = st.run = now;
     if (!st.missing) st.was = new Set(listOf(h.shared(DEVICES_KEY)).filter(d => d.gone).map(d => d.name));
-    Promise.resolve(h.exec("sh", ["-c", DEVICE_SCRIPT], { on: leaseMachine(), timeout: 15000 })).then((r) => {
+    Promise.resolve(h.exec("sh", ["-c", hasAndroid() ? DEVICE_SCRIPT : LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 })).then((r) => {
       if (r?.code !== 0 || st.run !== run) return;
       const t = Date.now();
       share(deviceList(parseDevices(r.stdout), t, st));
