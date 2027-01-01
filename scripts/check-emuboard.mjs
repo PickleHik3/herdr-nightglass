@@ -2,7 +2,7 @@
 //  - the plan: which cards are pinned, which phone each emulator gets, lanes, gutter offsets, the card's colour
 //  - the phones' grid: one row on the wide board; at most 5 in a row on the narrow one, then two rows
 //  - no two lines touch, on many random boards (1-8 devices, any columns, two emulators on one agent)
-import { rowPlan, rowSegments, pinFirst, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, narrowRow, CELL_GAP, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+import { rowPlan, rowSegments, pinFirst, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, PANEL_PAD, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, CELL_GAP, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
 
 let fails = 0;
 let seed = 7;
@@ -63,7 +63,25 @@ const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line wid
   return a0 <= b2 && b0 <= a2 && a1 <= b3 && b1 <= a3;
 };
 const SLOTS = ["emu", "emu2", "office", "desk", "desk2", "handset", "tablet", "zz"];
-eq("grid: five phones in one row or two, whichever makes them larger: half a screen, beside a terminal, a shorter board", [narrowRow(5, 965, 1235), narrowRow(5, 476, 1235), narrowRow(5, 635, 1050), narrowRow(2, 476, 1235)], [5, 3, 5, 5]);
+{ // three to five phones: one row, or two where that draws them a tenth larger, and never for fewer lines
+  const board = (n, w, h) => {
+    const cols = { waiting: [1], working: [1, 2, 3, 4, 5], done: [1], idle: [1, 2, 3, 4] };
+    for (const k of COLS) cols[k] = cols[k].map(i => ({ address: k + i }));
+    const devs = SLOTS.slice(0, n).map((slot, i) => ({ slot, address: ["working1", "waiting1", "idle1", "working2", "working3"][i] }));
+    const wOf = (p) => p.panelH ? phoneSize(w - 2 * PANEL_PAD, p.panelH, p.grid.cols, 2.2, p.grid.rows).w : 0, of = (p) => [wOf(p), p.links.length];
+    return [undefined, NARROW_ROW, Math.ceil(n / 2)].map(most => of(matrixPlan(devs, cols, w, h, most)));
+  };
+  const bad = [];
+  let twos = 0;
+  for (let n = 3; n <= 5; n++) for (let w = 400; w < 1000; w += 15) for (let h = 700; h < 1500; h += 50) {
+    const [got, one, two] = board(n, w, h), want = two[0] > one[0] * 1.1 && two[1] >= one[1] ? two : one;
+    if (want === two) twos++;
+    if (JSON.stringify(got) !== JSON.stringify(want)) bad.push([n, w, h, got, one, two]);
+  }
+  eq("grid: three to five phones stand as they are largest, one row or two, and keep their lines", [bad.slice(0, 3), twos > 100], [[], true]);
+  eq("grid: four beside a terminal keep one row where two would be smaller", [board(4, 476, 1235)[0], board(4, 505, 1200)[0], board(5, 645, 1250)[0]].map(x => x[0] > 90), [true, true, true]);
+  console.log("      476 x 1235, phones 1..5:", [1, 2, 3, 4, 5].map(n => board(n, 476, 1235)[0].join(" px, ") + " lines").join("; "));
+}
 eq("grid: 5 in a row on the narrow board, then two rows as even as they go", [5, 6, 7].map(n => (({ rows, cols }) => [rows, cols])(gridOf(n, NARROW_ROW))), [[1, 5], [2, 3], [2, 4]]);
 eq("grid: seven phones, each in its own place, the lower row's from the left", gridOf(7, 4).keys.map(k => [rowOf(k), colOf(k)]), [[1, 0], [0, 0], [1, 1], [0, 1], [1, 2], [0, 2], [0, 3]]);
 { // phones in two rows: both rows and what is round each phone fit the panel
