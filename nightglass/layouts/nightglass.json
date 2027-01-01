@@ -51,6 +51,65 @@
         }
       }
     },
+    "terminal_font_size": {
+      "kind": "choice",
+      "label": "Terminal font size",
+      "description": "The text in the terminals only. The zoom keys resize everything together.",
+      "default": "13",
+      "choices": [
+        {
+          "value": "11",
+          "label": "11"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        },
+        {
+          "value": "13",
+          "label": "13"
+        },
+        {
+          "value": "14",
+          "label": "14"
+        },
+        {
+          "value": "16",
+          "label": "16"
+        },
+        {
+          "value": "18",
+          "label": "18"
+        }
+      ],
+      "set": {
+        "11": {
+          "root": {
+            "font_size": 11
+          }
+        },
+        "12": {
+          "root": {
+            "font_size": 12
+          }
+        },
+        "14": {
+          "root": {
+            "font_size": 14
+          }
+        },
+        "16": {
+          "root": {
+            "font_size": 16
+          }
+        },
+        "18": {
+          "root": {
+            "font_size": 18
+          }
+        }
+      }
+    },
     "board": {
       "kind": "switch",
       "label": "Board",
