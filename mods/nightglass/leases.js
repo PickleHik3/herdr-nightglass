@@ -78,7 +78,7 @@ export function useLeaseMachine(ms) {
   return true;
 }
 // What the views are called together: only Android devices are emulators.
-export const androidOnly = () => Object.values(SLOTS).every(s => !s.picture);
+export const androidOnly = () => { const all = Object.values(SLOTS); return all.length > 0 && all.every(s => !s.picture); };
 export const hasAndroid = () => Object.values(SLOTS).some(s => s.serial);
 export const viewsWord = () => androidOnly() ? "Emulators" : "Screens";
 
@@ -153,6 +153,13 @@ export function liveLeases(parsed, nowS) {
 
 // The app address of the terminal that holds a lease: "server/t142", or "t142" on the app's own computer.
 export const leaseAddress = (l) => l.terminal.includes("/") || machine === null ? l.terminal : `${machine}/${l.terminal}`;
+
+// Whether the terminal at `address` still shows something, also a view this app has no settings for: its pane is the core's,
+// so another device may be showing it. Yes too for a terminal that is not on the lease machine: nothing is known of it here.
+export function stillLeased(parsed, nowS, address) {
+  const now = parsed?.now ?? nowS, on = address?.includes("/") ? address.slice(0, address.indexOf("/")) : null;
+  return on !== machine || (parsed?.leases ?? []).some(l => l.terminal && ownCore(l) && l.expires > now && leaseAddress(l) === address);
+}
 
 // What people call the views. A slot is a view's id: the lease files, `ad`'s log, its targets file and everything here
 // go by it, and only what is drawn takes the name.

@@ -11,7 +11,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, VIEWS_FILE, loadViews, viewsKnown, viewsWord, androidOnly, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, dockName, dockTag, dockUnnamed, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
+import { SLOTS, VIEWS_FILE, loadViews, viewsKnown, viewsWord, androidOnly, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, stillLeased, dockName, dockTag, dockUnnamed, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
 import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, closeCommand, streamDue, startDue, streamsOn, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
@@ -69,6 +69,8 @@ export default class EmuDock extends View {
     this.myPane(); // this window's names for tab and terminal, as soon as the pane is known
     this.copy = Math.random().toString(36).slice(2, 8) || "c";
     this.devs = new Map();   // slot -> device (see addDev)
+    this.had = false;        // it has shown a view
+    this.elsewhere = false;  // what it is for shows in another device's window only
     this.gen = 0;            // streams started: one name for each, also for a slot that comes back
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
     this.mode = "watch";
@@ -167,7 +169,8 @@ export default class EmuDock extends View {
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
       await loadViews(() => readFile(`${H.appHome()}/${VIEWS_FILE}`, "utf8"));
-      // No views any more (the person took the file away): nothing to read, and the pane goes as it does without leases.
+      // No views: nothing to read. Where this copy showed some, the person took them away, and the pane goes. Every window on
+      // the core has a copy of this pane, so one that never showed any leaves it alone: another device may be showing it.
       const none = viewsKnown() && !Object.keys(SLOTS).length;
       // Not known yet, or no machine of that name: no exec, and what shows stays.
       if (!none && (!viewsKnown() || !useLeaseMachine(call("machines")))) { this.leaseBusy = false; return; }
@@ -176,11 +179,11 @@ export default class EmuDock extends View {
         try { const h = await H.exec("uname", ["-n"], { timeout: 5000 }); this.host = h?.code === 0 ? h.stdout.trim() : null; }
         catch { this.host = null; }
       }
-      let list = none ? [] : null;
+      let list = none ? [] : null, read = null;
       if (!none) try {
         const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
         if (r.code === 0) {
-          const read = parseLeases(r.stdout);
+          read = parseLeases(r.stdout);
           list = liveLeases(read, Math.floor(Date.now() / 1000));
           this.clockOff = read.now ? read.now * 1000 - Date.now() : 0; // the lease machine's clock against this one's
         }
@@ -198,9 +201,11 @@ export default class EmuDock extends View {
         // A command that shows another thing now (a new address): its stream starts again with it (watch).
         if (d.cfg.picture && d.serial !== (l.target ?? "")) { d.serial = l.target ?? ""; d.err = null; this.stopStream(d); }
       }
-      this.emptyReads = want.length ? 0 : this.emptyReads + 1;
+      const over = !want.length && (none ? this.had : !stillLeased(read, Math.floor(Date.now() / 1000), this.terminal));
+      this.emptyReads = over ? this.emptyReads + 1 : 0;
+      this.elsewhere = !want.length && !over;
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
-      if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
+      if (over && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
       if (want.length && !this.idle()) this.pollInfo(cx);
       // The pane's name says whose dock it is (leases.js): name it unless the person did. A rename can get lost (the
       // core not answering for a moment), so while the name is not there it is asked again, every 15 s.
@@ -211,6 +216,7 @@ export default class EmuDock extends View {
   }
 
   addDev(lease) {
+    this.had = true;
     const cfg = slotFor(lease.slot, this.host);
     const pic = cfg.picture ? { serial: lease.target ?? "", booted: true, state: "live", w: cfg.w, h: cfg.h } : {}; // nothing to ask a device
     this.devs.set(lease.slot, { slot: lease.slot, src: SLOTS[lease.slot], cfg, lease, serial: cfg.serial, sdk: null, booted: false,
@@ -498,7 +504,7 @@ export default class EmuDock extends View {
   }
 
   dot(c, d, size = 7) { return div().size(size).flex_none().rounded(size).bg(d.state === "live" ? c.green : c.amber); }
-  meta(d) { return d.cfg.picture ? (d.frame ? "live" : "connecting") : d.state === "live" ? `API ${d.sdk ?? "?"} · ${d.frame ? `${this.fps(d)} fps` : "connecting"}` : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting"; }
+  meta(d) { return d.cfg.picture ? (d.frame ? "live" : d.err ? "no picture" : "connecting") : d.state === "live" ? `API ${d.sdk ?? "?"} · ${d.frame ? `${this.fps(d)} fps` : "connecting"}` : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting"; }
   btn(c, id, icon, size, w, h, onClick) {
     return div().id(id).w(w).h(h).flex_none().flex().items_center().justify_center().rounded(w >= 30 ? 8 : 7)
       .hover((s) => s.bg(c.hover)).cursor_pointer()
@@ -518,7 +524,7 @@ export default class EmuDock extends View {
         .child(hide);
     }
     return row.child(div().flex_none().font_semibold().child(viewsWord()))
-      .child(div().flex_1().min_w(0).truncate().text_color(c.muted).child(devs.length ? `${devs.length} ${androidOnly() ? "devices" : "screens"}` : androidOnly() ? "waiting for a device" : "waiting for a screen"))
+      .child(div().flex_1().min_w(0).truncate().text_color(c.muted).child(devs.length ? `${devs.length} ${androidOnly() ? "devices" : "screens"}` : this.elsewhere ? "shown in another window" : androidOnly() ? "waiting for a device" : "waiting for a screen"))
       .child(hide);
   }
 

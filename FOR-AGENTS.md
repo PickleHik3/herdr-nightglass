@@ -171,7 +171,7 @@ The Nightglass sidebar (`tbplace.js`) is what gives the browser a pane. Without 
 
 An agent often works on something one can look at: a website it builds, an app on a phone or an emulator, another computer. Nightglass can show that live: in a pane beside the agent's terminal, and in a row under the Board's columns with a line to the agent's card. When all of them are Android devices the pane and the row say "Emulators", otherwise "Screens".
 
-What there is to show comes from one file of the person's own, `nightglass-views.json` in the Herdr home of the computer the window is on. Without the file nothing is read, nothing runs and nothing of this shows. The app reads it again within 5 seconds of a change.
+What there is to show comes from one file of the person's own, `nightglass-views.json` in the Herdr home of the computer the window is on. Without the file nothing is read, nothing runs and nothing of this shows. Each computer with a Herdr window needs its own copy; in a window without it, a pane that another window shows is there, but empty. The app reads it again within 5 seconds of a change.
 
 Two kinds of screen exist, and the file can hold both:
 
@@ -201,9 +201,19 @@ Two kinds of screen exist, and the file can hold both:
    | `machines` | Where the agents run: the machine's name in the Herdr sidebar, or `"local"` for the computer the window is on. With several names, for example when two computers share this file and name the same machine differently, the first one that Herdr has is used. |
    | `views` | One entry per screen. Its key is a short id of letters, digits, `.`, `_` and `-`; agents use it to show the screen. |
    | `name`, `color` | What the person sees: a name of a word or two, and a colour from 0 to 8 for its outline and line on the Board. |
-   | `picture` | The command, for `sh`. It prints one JPEG or PNG and ends. `"$1"` is what the agent asked to show, `"$2"` and `"$3"` the width and height. Always in double quotes, so that the agent's text stays one argument, and never inside a command for `ssh`: the other computer's shell reads that line again and would run what stands in the text. There, let `case` pick from the texts you allow: `case "$1" in phone\|tablet) ssh mini show-screen "$1";; *) echo "unknown: $1" >&2; exit 1;; esac`. |
+   | `picture` | The command, for `sh`. It prints one JPEG or PNG and ends. `"$1"` is what the agent asked to show, `"$2"` and `"$3"` the width and height. Always in double quotes, so that the agent's text stays one argument, and never inside a command for `ssh`: the other computer's shell reads that line again and would run what stands in the text. See below the table. |
    | `size` | The shape the screen is drawn in, width x height. `1280x800` if left out. |
    | `every` | Seconds from one picture to the next. 1 if left out. |
+
+   A command for `ssh` that depends on the agent's text goes into a small script that knows the texts it allows, such as `~/.local/bin/mini-screen`, with `"picture": "~/.local/bin/mini-screen \"$1\""`:
+
+   ```sh
+   #!/bin/sh
+   case "$1" in
+     phone|tablet) exec ssh mini show-screen "$1";;
+     *) echo "unknown screen: $1" >&2; exit 1;;
+   esac
+   ```
 
 7. **Install the tool agents use**, on the machine the agents run on: copy `tools/view/nightglass-view` to `~/.local/bin/` there and make it executable. Then tell the agents about it where they read their rules, such as `CLAUDE.md` or `AGENTS.md`, in a line like this one:
 

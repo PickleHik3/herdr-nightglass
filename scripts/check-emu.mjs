@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { useViews, loadViews, viewsKnown, viewsWord, androidOnly, hasAndroid, slotHue, slotOrder, dockUnnamed, parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor, nameOf } from "../mods/nightglass-emu/leases.js";
+import { useViews, loadViews, viewsKnown, viewsWord, androidOnly, hasAndroid, slotHue, slotOrder, dockUnnamed, parseLeases, liveLeases, leaseAddress, stillLeased, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor, nameOf } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
@@ -102,6 +102,15 @@ const p = parseLeases(leaseText([["lap", { expires: 2000, since: 900, terminal: 
 const coreText = (core) => `now=1000\n@lease emu\nexpires=2000\nsince=1\nterminal=t7\n${core === undefined ? "" : `terminal_core=${core}\n`}`;
 eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "lap", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, serial: null, target: null, terminal: "t142", core: null }]);
 eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["lap"]);
+{
+  const at = (on, leases, address) => { useLeaseMachine([{ name: on }]); return stillLeased({ now: 1000, leases }, 0, address); };
+  const l = (o) => ({ slot: "emu", terminal: "t5", core: "default", expires: 2000, ...o });
+  useViews(viewsText()); const on = (useLeaseMachine([{ name: "server" }, { name: "build" }]), leaseMachine());
+  eq("still shown: by a view this app knows, and by one it doesn't", [at(on, [l()], `${on}/t5`), at(on, [l({ slot: "elsewhere" })], `${on}/t5`)], [true, true]);
+  eq("not any more: no lease, another terminal's, an expired one, another core's", [[], [l({ terminal: "t6" })], [l({ expires: 900 })], [l({ core: "other" })]].map(x => at(on, x, `${on}/t5`)), [false, false, false, false]);
+  eq("a terminal on a machine whose leases this app doesn't read: left alone", [at(on, [], "mars/t5"), at(on, [], "t5")], [true, true]);
+  useViews(viewsText());
+}
 eq("live: judged on the lease machine's clock", liveLeases({ ...p, now: 500 }).map(l => l.slot), ["lap", "emu"]);
 eq("core: default, or absent (a lease from before it was written), is ours; another core is ignored",
   [coreText("default"), coreText(), coreText("sandbox"), coreText("")].map(t => liveLeases(parseLeases(t)).length), [1, 1, 0, 1]);
