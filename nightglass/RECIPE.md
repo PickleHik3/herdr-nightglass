@@ -61,6 +61,7 @@ Clicks and hovers:
 
 Settings > Look options (the layout's card; herdr-app 0.1.19 or newer):
 - Fade other panes: Off, Light (default) or Strong. It sets the `veil` of the main block's pane style to 0, 0.25 or 0.45, so panes other than the selected one dim by that much. The layout itself carries `veil: 0.25`.
+- Terminal font size: 11, 12, 13 (default), 14, 16 or 18, at once in every terminal, and in the file preview and the diff of the Files and Changes panels. It sets the root's `font_size`; the sidebar, the Board's cards and the panels' own lists keep their size (the zoom keys resize everything together). 13 leaves the layout's own `font_size` as written, so a size the person wrote there stays until they pick another one.
 - Board: on by default. Off removes the Board button from the sidebar, and if the board is showing the view goes back to the terminals.
 - Close button: on by default. Off removes the lone close button of a Linux desktop that decorates the window itself, for one that does draw a title bar with its own. Where the app leaves all three buttons to the layout it changes nothing.
 
