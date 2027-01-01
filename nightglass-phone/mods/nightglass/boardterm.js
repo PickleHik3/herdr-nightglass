@@ -48,20 +48,29 @@ export function staysOnBoard(rows, id) {
   const of = (a) => !!a && rows.some(r => r.address === a && r.space === id);
   return of(shared(PICK_KEY)) || of(sideAgent());
 }
-// Once a second from the Board: the shown agent ended, so its terminal goes; the block would show some other agent.
-export function syncSide(rows) {
+// As this header draws, and once a second. The terminal stays until the person closes it or picks another agent, also when
+// its agent exits and leaves a shell in it. Herdr's block moves on to another agent then (to none without one), at once:
+// asked for the terminal again, it keeps it. It goes only with the terminal itself.
+const MOVE_MS = 3000, BACK_MS = 3000; // Herdr moves on within this long of the exit; an asked-for terminal shows within this
+let left = null; // the pick, once its agent has exited: { address, at, back: when it was asked for again }
+export function syncSide(rows, t = Date.now()) {
   const pick = shared(PICK_KEY);
-  if (!pick || !sideOpen()) return;
-  const agent = (a) => rows.some(r => r.agent && r.address === a);
-  if (!agent(pick)) { closeSide(); return; }
-  const now = focused()?.agent;
-  if (now && now !== pick && agent(now)) setShared(PICK_KEY, now);
+  if (!pick || !sideOpen()) { left = null; return; }
+  const row = (a) => rows.find(r => r.address === a);
+  if (!row(pick)) { left = null; closeSide(); return; }
+  if (row(pick).agent) left = null;
+  else if (left?.address !== pick) left = { address: pick, at: t, back: 0 };
+  const now = focused()?.agent ?? null;
+  if (now === pick || (left && t - left.back < BACK_MS)) return;
+  if (left && !left.back && t - left.at < MOVE_MS) { left.back = t; run("agent.focus", { terminal: pick }); return; }
+  if (now && row(now)?.agent) setShared(PICK_KEY, now); // agent.next, the palette
 }
 
 const iconBtn = (id, tip, icon, onPress) => h_flex().id(id).size(26).flex_none().justify_center().items_center().rounded(8).cursor_pointer()
   .hover(s => s.bg(C.raised)).tooltip(tip).on_mouse_down("left", stop).on_click(onPress).child(ico(icon, 14, C.muted));
 
 export function renderBoardTerm() {
+  syncSide(snapshot().rows);
   const r = snapshot().rows.find(x => x.address === sideAgent());
   const base = h_flex().id("tn-bt").size_full().pl(14).pr(6).gap(10).items_center().rounded_t(16).overflow_hidden().border_b(1).border_color(C.rim);
   if (!r) return base.child(div().flex_1()).child(iconBtn("tn-bt-x", "Close", "win-close", closeSide));

@@ -26,7 +26,7 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 
 On the phone, `tlstore upgrade herdr-nightglass` brings the store's newest copy, which Herdr picks up the next time it starts.
 
-**Extras.** Usage rings for your Claude and Codex plans, a monthly API spend bar, browser panes and a few more are off until you want them. Your agent asks which ones fit you when it installs the layout. To add one later:
+**Extras.** Usage rings for your Claude and Codex plans, a monthly API spend bar, a live view of what an agent works on (a website, a phone, another computer) and a few more are off until you want them. Your agent asks which ones fit you when it installs the layout. To add one later:
 
 ```
 Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and show me the optional parts
@@ -44,7 +44,9 @@ Read https://github.com/PickleHik3/herdr-nightglass/blob/main/FOR-AGENTS.md and 
 - the Claude Code / Codex usage rings, with a one-login script in `tools/usage/`
 - the Claude account tag in the pane header, for several logins
 - the layout-cycle key, and close keys that ask before they end a busy agent
-- browser panes (terminal-browser) and the emulator dock
+- browser panes (terminal-browser)
+- screens: what an agent works on, live beside it and on the Board: a website, a phone or emulator, another computer
+- what to copy, so that you get only the parts you use
 - how to change Nightglass and keep the gallery copies in step
 
 The full spec of each layout, including everything the mods run and store, is in [nightglass/RECIPE.md](nightglass/RECIPE.md) and [nightglass-phone/RECIPE.md](nightglass-phone/RECIPE.md).
@@ -59,7 +61,7 @@ The full spec of each layout, including everything the mods run and store, is in
 <img src="docs/terminals-dark.png" width="49%" alt="Terminals, dark"> <img src="docs/terminals-light.png" width="49%" alt="Terminals, light">
 </p>
 
-![The Board with three Android emulators, each linked to the agent that holds it](docs/board-emulators.png)
+![The Board with two screens under it, each linked to the agent that works on it](docs/board-screens.png)
 
 ## Licence
 

@@ -1,17 +1,18 @@
 // nightglass-emu: the emulator dock. A mod pane split to the right of an agent's pane (by mods/nightglass/emu.js)
 // with props { terminal, tab, at }: the agent's address, its tab, and when the split was made. It shows the live screen
-// of every emulator that agent leased (leases.js; each agent has its own dock), sizes its own pane (fit.js), and closes its pane when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
+// of every view that agent shows (leases.js: the emulators it leased, or what a command takes pictures of; each agent has its own dock), sizes its own pane (fit.js), and closes its pane when the leases end. Design: design/redesign/EmuPane.dc.html, Phone.dc.html.
 //   Watch (the default): clicks don't reach the device. Control: clicks tap, drags swipe, the wheel scrolls.
+//     A command's pictures have neither: they are only looked at.
 //   Folded (the eye in its header): a 52 px strip with a crossed-out eye and one live dot per device.
-// Frames: stream.sh, started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
+// Frames: stream.sh (a command: picture-stream.sh), started detached on this machine, writes .frames/<slot>-<copy>/f-<n>.jpg and `latest`; a 33 ms
 // timer reads `latest` and shows that file, over the five before it (they cover the new one's load). Unique names, because one name never redraws; a hidden folder, because
 // any other file saved under mods/ reloads the mod.
 import { View, div, image, svg } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 // Everything from Herdr through the namespace: a name an older app lacks is undefined there, not a load error.
 import * as H from "herdr";
-import { SLOTS, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, DOCK_NAME, dockName, dockTag, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
-import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, streamDue, startDue, streamsOn, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
+import { SLOTS, VIEWS_FILE, loadViews, viewsKnown, viewsWord, androidOnly, slotFor, q, adbLine, leaseMachine, useLeaseMachine, LEASE_SCRIPT, parseLeases, liveLeases, leaseAddress, stillLeased, dockName, dockTag, dockUnnamed, seamless, DOCK_SIZES_KEY, bareId, DEVICES_KEY, spanText, nameOf } from "./leases.js";
+import { HEAD, FOOT, PAD, RAIL, LEFT, layoutFor, toDevice, frameH, bezel, closeDue, ownPane, closeCommand, streamDue, startDue, streamsOn, pushFrame, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, SETTLE_MS } from "./fit.js";
 
 const M = "mods/nightglass-emu";
 const MONO = "JetBrains Mono";
@@ -68,6 +69,9 @@ export default class EmuDock extends View {
     this.myPane(); // this window's names for tab and terminal, as soon as the pane is known
     this.copy = Math.random().toString(36).slice(2, 8) || "c";
     this.devs = new Map();   // slot -> device (see addDev)
+    this.had = false;        // it has shown a view
+    this.elsewhere = false;  // what it is for shows in another device's window only
+    this.gen = 0;            // streams started: one name for each, also for a slot that comes back
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
     this.mode = "watch";
     this.size = null;        // logical px
@@ -162,21 +166,24 @@ export default class EmuDock extends View {
   // ---- leases ----
   pollLeases(cx) {
     if (this.leaseBusy) return;
-    // No machine of that name (a gallery install without one): nothing to read, no exec.
-    const ms = call("machines");
-    if (!useLeaseMachine(ms)) return;
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
+      await loadViews(() => readFile(`${H.appHome()}/${VIEWS_FILE}`, "utf8"));
+      // No views: nothing to read. Where this copy showed some, the person took them away, and the pane goes. Every window on
+      // the core has a copy of this pane, so one that never showed any leaves it alone: another device may be showing it.
+      const none = viewsKnown() && !Object.keys(SLOTS).length;
+      // Not known yet, or no machine of that name: no exec, and what shows stays.
+      if (!none && (!viewsKnown() || !useLeaseMachine(call("machines")))) { this.leaseBusy = false; return; }
       // This machine's name, once: a slot whose emulator is here uses its adb directly (leases.js slotFor).
-      if (this.host === undefined) {
+      if (this.host === undefined && !none) {
         try { const h = await H.exec("uname", ["-n"], { timeout: 5000 }); this.host = h?.code === 0 ? h.stdout.trim() : null; }
         catch { this.host = null; }
       }
-      let list = null;
-      try {
+      let list = none ? [] : null, read = null;
+      if (!none) try {
         const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
         if (r.code === 0) {
-          const read = parseLeases(r.stdout);
+          read = parseLeases(r.stdout);
           list = liveLeases(read, Math.floor(Date.now() / 1000));
           this.clockOff = read.now ? read.now * 1000 - Date.now() : 0; // the lease machine's clock against this one's
         }
@@ -186,26 +193,35 @@ export default class EmuDock extends View {
       const me = this.myPane(); // first: it gives this.terminal this window's name for the machine
       const want = list.filter(l => leaseAddress(l) === this.terminal);
       const slots = new Set(want.map(l => l.slot));
+      for (const [s, d] of [...this.devs]) if (!slots.has(s) || d.src !== SLOTS[s]) this.dropDev(s); // gone, or set up anew in the views file
       for (const l of want) if (!this.devs.has(l.slot)) this.addDev(l);
-      for (const s of [...this.devs.keys()]) if (!slots.has(s)) this.dropDev(s);
-      for (const l of want) this.devs.get(l.slot).lease = l;
-      this.emptyReads = want.length ? 0 : this.emptyReads + 1;
+      for (const l of want) {
+        const d = this.devs.get(l.slot);
+        d.lease = l;
+        // A command that shows another thing now (a new address): its stream starts again with it (watch).
+        if (d.cfg.picture && d.serial !== (l.target ?? "")) { d.serial = l.target ?? ""; d.err = null; this.stopStream(d); }
+      }
+      const over = !want.length && (none ? this.had : !stillLeased(read, Math.floor(Date.now() / 1000), this.terminal));
+      this.emptyReads = over ? this.emptyReads + 1 : 0;
+      this.elsewhere = !want.length && !over;
       // The leases ended (twice in a row, and not in the first seconds): close this pane.
-      if (!want.length && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
+      if (over && closeDue(this.emptyReads, this.started, Date.now())) { this.closeSelf(); return; }
       if (want.length && !this.idle()) this.pollInfo(cx);
       // The pane's name says whose dock it is (leases.js): name it unless the person did. A rename can get lost (the
       // core not answering for a moment), so while the name is not there it is asked again, every 15 s.
-      if (me && this.terminal && (!me.name || me.name === DOCK_NAME) && Date.now() - this.namedAt > NAME_MS) { this.namedAt = Date.now(); call("run", "pane.rename", { pane: me.pane, name: dockName(this.terminal) }); }
+      if (me && this.terminal && dockUnnamed(me) && Date.now() - this.namedAt > NAME_MS) { this.namedAt = Date.now(); call("run", "pane.rename", { pane: me.pane, name: dockName(this.terminal) }); }
       this.fit(cx);
       cx.notify();
     });
   }
 
   addDev(lease) {
+    this.had = true;
     const cfg = slotFor(lease.slot, this.host);
-    this.devs.set(lease.slot, { slot: lease.slot, cfg, lease, serial: cfg.serial, sdk: null, booted: false,
-      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
-      streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], held: null, ticks: [], reading: false, infoBusy: false });
+    const pic = cfg.picture ? { serial: lease.target ?? "", booted: true, state: "live", w: cfg.w, h: cfg.h } : {}; // nothing to ask a device
+    this.devs.set(lease.slot, { slot: lease.slot, src: SLOTS[lease.slot], cfg, lease, serial: cfg.serial, sdk: null, booted: false,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: null,
+      streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], held: null, ticks: [], reading: false, infoBusy: false, ...pic });
     this.order.push(lease.slot);
   }
   dropDev(slot) {
@@ -217,7 +233,7 @@ export default class EmuDock extends View {
   closeSelf() {
     for (const d of this.devs.values()) { this.stopStream(d, false); this.dropHeld(d.held); }
     const me = this.myPane();
-    if (me) call("run", "pane.close", { pane: me.pane });
+    if (me) call("run", ...closeCommand(me, call("panes")));
   }
 
   // ---- device facts: API level, booted, screen size and rotation ----
@@ -226,7 +242,7 @@ export default class EmuDock extends View {
   }
   pollInfo(cx) {
     for (const d of this.devs.values()) {
-      if (d.infoBusy) continue; // every 5 s, live ones too: an agent may rotate the device
+      if (d.infoBusy || d.cfg.picture) continue; // every 5 s, live ones too: an agent may rotate the device
       d.infoBusy = true;
       cx.spawn(async (cx) => {
         let r = null;
@@ -263,9 +279,9 @@ export default class EmuDock extends View {
     const s = this.shown(d);
     const even = (n) => Math.max(2, Math.round(n / 4) * 2); // half size, even
     const local = !d.cfg.ssh;
-    const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
+    const adb = local && d.cfg.adb?.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
     // A folder per start: a stopped stream removes its own folder when it ends, maybe after the next one started.
-    d.key = `${d.slot}-${this.copy}-${++d.gen}`;
+    d.key = `${d.slot}-${this.copy}-${++this.gen}`;
     // The last picture stays up until this stream's first one, unless the screen turned: it has the other shape then.
     if (d.streamRot !== d.rot) d.stack.length = 0;
     d.streamRot = d.rot;
@@ -276,7 +292,9 @@ export default class EmuDock extends View {
     d.err = null;
     d.frame = null;
     d.ticks = [];
-    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/stream.sh`, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`, String(FPS)], { timeout: 10000 })
+    const args = d.cfg.picture ? ["picture-stream.sh", this.dir(d), d.cfg.picture, d.serial, `${d.w}x${d.h}`, String(d.cfg.every)]
+      : ["stream.sh", this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, `${even(s.w)}x${even(s.h)}`, String(FPS)];
+    H.exec("setsid", ["-f", "sh", `${H.appHome()}/${M}/${args[0]}`, ...args.slice(1)], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
       .catch(() => { d.streaming = false; d.err = "Could not start the stream (needs Linux: setsid, GNU stat)"; d.errAt = Date.now(); });
   }
@@ -370,10 +388,10 @@ export default class EmuDock extends View {
 
   // ---- footer: Back, Home, Rotate, Screenshot (the device in focus) ----
   focusDev() { return this.devs.get(this.order[0]) ?? null; }
-  key(code) { const d = this.focusDev(); if (d?.booted) this.adb(d, `shell input keyevent ${code}`).catch(() => {}); }
+  key(code) { const d = this.focusDev(); if (d?.booted && !d.cfg.picture) this.adb(d, `shell input keyevent ${code}`).catch(() => {}); }
   rotate(cx) {
     const d = this.focusDev();
-    if (!d?.booted || this.turning) return;
+    if (!d?.booted || d.cfg.picture || this.turning) return;
     const r = d.rot % 2 ? 0 : 1; // portrait <-> landscape
     this.turning = true;
     cx.spawn(async (cx) => {
@@ -387,7 +405,7 @@ export default class EmuDock extends View {
   }
   screenshot(cx) {
     const d = this.focusDev();
-    if (!d?.booted) return;
+    if (!d?.booted || d.cfg.picture) return;
     const t = new Date(), two = (n) => String(n).padStart(2, "0");
     const stamp = `${t.getFullYear()}${two(t.getMonth() + 1)}${two(t.getDate())}-${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}`;
     const file = `${H.home()}/Pictures/emulator-${d.slot}-${stamp}.png`;
@@ -442,6 +460,8 @@ export default class EmuDock extends View {
     this.save("total", sz.total);
   }
   n() { return Math.max(1, Math.min(3, this.devs.size)); }
+  // The view in focus is a wide one that is no phone: it may be wider than one (fit.js layoutFor).
+  wide() { const d = this.focusDev(); return !!d?.cfg.picture && this.aspect(d) < 1; }
   aspectAll() { const d = this.focusDev(); return d ? this.aspect(d) : 2.1; }
   // Size the pane when the rules in fit.js (sizerStep) say so: it opens, what it shows changes, or it is over 40%.
   fit() {
@@ -451,7 +471,7 @@ export default class EmuDock extends View {
     const { w, h } = this.size;
     // The agent's pane, on the dock's left: dockResize narrows the dock through it.
     const agent = this.terminal ? (call("panes") ?? []).find(p => p.terminal === this.terminal && p.tab === me.tab)?.pane ?? null : null;
-    const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll()).want, hidden: this.hidden,
+    const step = sizerStep(this.sizer, { w, want: layoutFor(this.n(), w, h, this.aspectAll(), this.wide()).want, hidden: this.hidden,
       sig: this.sig(), shown: this.tabShown(), now: Date.now(), narrow: !!agent });
     const r = dockResize(step, me.pane, agent);
     if (r) call("run", "pane.resize", r);
@@ -474,7 +494,7 @@ export default class EmuDock extends View {
     const c = colors();
     const root = div().id("emu-root").size_full().flex().flex_col().relative().overflow_hidden().bg(seamlessOn(this.tab) ? "#00000000" : c.bg).text_color(c.fg).text_size(12)
       .on_size_change((s, cx) => this.onSize(s, cx));
-    if (onPhone()) return root.items_center().justify_center().text_color(c.muted).child("Emulators show on the desktop layout");
+    if (onPhone()) return root.items_center().justify_center().text_color(c.muted).child(`${viewsWord()} show on the desktop layout`);
     if (this.hidden) return root.child(this.rail(c));
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return root
@@ -484,7 +504,7 @@ export default class EmuDock extends View {
   }
 
   dot(c, d, size = 7) { return div().size(size).flex_none().rounded(size).bg(d.state === "live" ? c.green : c.amber); }
-  meta(d) { return d.state === "live" ? `API ${d.sdk ?? "?"} · ${d.frame ? `${this.fps(d)} fps` : "connecting"}` : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting"; }
+  meta(d) { return d.cfg.picture ? (d.frame ? "live" : d.err ? "no picture" : "connecting") : d.state === "live" ? `API ${d.sdk ?? "?"} · ${d.frame ? `${this.fps(d)} fps` : "connecting"}` : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting"; }
   btn(c, id, icon, size, w, h, onClick) {
     return div().id(id).w(w).h(h).flex_none().flex().items_center().justify_center().rounded(w >= 30 ? 8 : 7)
       .hover((s) => s.bg(c.hover)).cursor_pointer()
@@ -494,7 +514,7 @@ export default class EmuDock extends View {
 
   header(c, devs) {
     const row = div().h(HEAD).flex_none().flex().items_center().gap(8).pl(14).pr(8).border_b(seamlessOn(this.tab) ? 0 : 1).border_color(c.rim);
-    const hide = this.btn(c, "emu-hide", "eye", 15, 26, 26, (cx) => this.setHidden(true, cx)).tooltip("Fold the emulator to a strip");
+    const hide = this.btn(c, "emu-hide", "eye", 15, 26, 26, (cx) => this.setHidden(true, cx)).tooltip(androidOnly() ? "Fold the emulator to a strip" : "Fold this to a strip");
     if (devs.length === 1) {
       const d = devs[0];
       return row.child(this.dot(c, d))
@@ -503,18 +523,18 @@ export default class EmuDock extends View {
         .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d)))
         .child(hide);
     }
-    return row.child(div().flex_none().font_semibold().child("Emulators"))
-      .child(div().flex_1().min_w(0).truncate().text_color(c.muted).child(devs.length ? `${devs.length} devices` : "waiting for a device"))
+    return row.child(div().flex_none().font_semibold().child(viewsWord()))
+      .child(div().flex_1().min_w(0).truncate().text_color(c.muted).child(devs.length ? `${devs.length} ${androidOnly() ? "devices" : "screens"}` : this.elsewhere ? "shown in another window" : androidOnly() ? "waiting for a device" : "waiting for a screen"))
       .child(hide);
   }
 
   stage(c, devs) {
     const st = div().flex_1().min_h(0).flex().items_center().justify_center().gap(24).p(PAD).overflow_hidden();
     if (!devs.length || !this.size) return st;
-    const L = layoutFor(devs.length, this.size.w, this.size.h, this.aspectAll());
+    const L = layoutFor(devs.length, this.size.w, this.size.h, this.aspectAll(), this.wide());
     const label = (d, focus) => div().max_w_full().flex().items_center().gap(6).child(this.dot(c, d))
       .child(div().flex_none().font_weight(500).child(nameOf(d.slot)))
-      .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child(focus ? `${d.serial} · in focus` : d.serial));
+      .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(c.muted).child([d.serial, focus && "in focus"].filter(Boolean).join(" · ")));
     const metaRow = (d) => div().font_family(MONO).text_size(10.5).text_color(c.muted).child(this.meta(d));
     if (devs.length === 1) return st.child(div().flex().flex_col().items_center().gap(8).child(this.phoneEl(c, devs[0], L.phone, true)).child(this.leftEl(c, devs[0], this.size.w - 2 * PAD)));
     if (devs.length === 2) {
@@ -545,14 +565,14 @@ export default class EmuDock extends View {
 
   // One phone: a black frame around the live screen, or "Booting" with how far along it is.
   phoneEl(c, d, w, input) {
-    const a = this.aspect(d), b = bezel(w);
-    const frame = div().w(w).h(frameH(w, a)).flex_none().p(b).rounded(Math.round(w * 0.12)).bg("#000000")
+    const a = this.aspect(d), b = bezel(w), pic = !!d.cfg.picture; // a phone's round corners, or a plain frame
+    const frame = div().w(w).h(frameH(w, a)).flex_none().p(b).rounded(pic ? 6 + b : Math.round(w * 0.12)).bg("#000000")
       .border(1).border_color("#ffffff26");
-    const r = Math.round(w * 0.1);
+    const r = pic ? 6 : Math.round(w * 0.1);
     if (d.state !== "live" || !d.stack.length) {
       const pct = d.state === "booting" ? Math.min(0.95, (Date.now() / 1000 - (d.lease?.since || d.seenAt / 1000)) / BOOT_S) : 0.1;
       return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10)
-        .child(div().text_size(Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.err ?? (d.state === "live" ? "Connecting" : "Booting")))
+        .child(div().max_w_full().px(8).text_center().text_size(pic ? 12 : Math.max(10, Math.round(w / 20 * 0.85))).text_color("#c9ced8").child(d.err ?? (d.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(Math.max(3, Math.round(w / 20 * 0.3))).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * Math.max(0.05, pct)))).bg(c.light ? "#e6e6e3" : c.tint))));
     }
@@ -560,7 +580,7 @@ export default class EmuDock extends View {
     let scr = div().id(`emu-scr-${d.slot}`).relative().size_full().rounded(r).overflow_hidden().bg("#101318")
       .children(d.stack.map(p => div().absolute().top(0).left(0).size_full().child(image(p).size_full().rounded(r))));
     // Not on a picture kept from an earlier stream: a tap there would land on whatever the device shows by now.
-    if (input && this.mode === "control" && d.streaming && d.frame) {
+    if (input && !pic && this.mode === "control" && d.streaming && d.frame) {
       scr = scr.cursor_pointer()
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(d, e); })
         .on_mouse_up("left", (e, cx) => { cx.stop_propagation(); this.release(d, e); })
@@ -573,8 +593,10 @@ export default class EmuDock extends View {
     const seg = (id, label, on) => div().id(id).h(26).px(10).flex().items_center().rounded(7).cursor_pointer()
       .bg(this.mode === on ? c.raised : "#00000000").text_color(this.mode === on ? c.fg : c.muted)
       .on_click((_e, cx) => { this.mode = on; cx.notify(); }).child(label);
-    return div().h(FOOT).flex_none().flex().items_center().gap(4).px(10).border_t(seamlessOn(this.tab) ? 0 : 1).border_color(c.rim)
-      .child(div().flex().p(2).rounded(9).bg(c.well).child(seg("emu-watch", "Watch", "watch")).child(seg("emu-control", "Control", "control")))
+    const foot = div().h(FOOT).flex_none().flex().items_center().gap(4).px(10).border_t(seamlessOn(this.tab) ? 0 : 1).border_color(c.rim);
+    const d = this.focusDev();
+    if (d?.cfg.picture) return foot.px(14).child(div().min_w(0).truncate().text_color(c.muted).child(d.lease?.purpose || "Only to look at")); // nothing to press
+    return foot.child(div().flex().p(2).rounded(9).bg(c.well).child(seg("emu-watch", "Watch", "watch")).child(seg("emu-control", "Control", "control")))
       .child(div().flex_1())
       .child(this.btn(c, "emu-back", "back", 13, 30, 30, () => this.key(4)))
       .child(this.btn(c, "emu-home", "home", 13, 30, 30, () => this.key(3)))
@@ -585,10 +607,10 @@ export default class EmuDock extends View {
   rail(c) {
     const devs = this.order.map(s => this.devs.get(s)).filter(Boolean);
     return div().size_full().flex().flex_col().items_center().gap(6).py(8)
-      .child(this.btn(c, "emu-show", "eye-off", 16, 36, 30, (cx) => this.setHidden(false, cx)).tooltip("Show the emulator"))
+      .child(this.btn(c, "emu-show", "eye-off", 16, 36, 30, (cx) => this.setHidden(false, cx)).tooltip(androidOnly() ? "Show the emulator" : "Show the screen"))
       .children(devs.map(d => div().id(`emu-rail-${d.slot}`).relative().w(36).h(40).flex_none().flex().items_center().justify_center()
         .rounded(8).bg(c.hover).cursor_pointer().on_click((_e, cx) => this.setHidden(false, cx))
-        .child(svg(`${M}/phone.svg`).size(16).flex_none().text_color(c.tint))
+        .child(svg(`${M}/${d.cfg.picture ? "screen" : "phone"}.svg`).size(16).flex_none().text_color(c.tint))
         .child(div().absolute().top(5).right(5).size(6).rounded(6).bg(d.state === "live" ? c.green : c.amber))));
   }
 }

@@ -1,70 +1,104 @@
-// nightglass: Android emulator leases, as the android-control `ad` tool keeps them. One file per slot in
-// ~/.local/state/ad/leases/<slot> on the lease machine, with lines owner=, purpose=, expires= (epoch s), started_emu=,
-// since=, terminal=<HC_TERMINAL_ID of the agent that took it> and terminal_core=<name of the core that terminal lives in>.
+// nightglass: the screens an agent works on, shown beside it and on the Board: Android devices, or anything a command can
+// take a picture of (a web page, another computer, a camera). Which ones exist is the person's own, in VIEWS_FILE in the
+// Herdr home (FOR-AGENTS.md, Screens): none are named here, and without the file nothing is read or run.
+// Who shows what is a lease, one file per view, on the machine the agents run on: in ~/.local/state/ad/leases/<view>
+// (the android-control `ad` tool) or ~/.local/state/nightglass/views/<view> (tools/view/nightglass-view), with lines
+// owner=, purpose=, expires= (epoch s), started_emu=, since=, target= (what to show, for a command), terminal=
+// <HC_TERMINAL_ID of the agent that took it> and terminal_core=<name of the core that terminal lives in>.
 // The same file is in mods/nightglass/ (the launcher), mods/nightglass-emu/ (the dock) and mods/nightglass-phone/ (the
-// phone's emulator glyph); keep them byte-identical (scripts/check-emu.mjs fails otherwise). No imports, so node can
-// test it.
+// phone's glyph); keep them byte-identical (scripts/check-emu.mjs fails otherwise). No imports, so node can test it.
 
-// The Herdr machine that keeps the leases (and runs the emu/emu2 emulators). Each app names its machines itself, so
-// this is the first of these names that the app has (`useLeaseMachine`, from its `machines()`); "server" until then.
-export const LEASE_MACHINES = ["server", "build"];
-let machine = LEASE_MACHINES[0];
+export const VIEWS_FILE = "nightglass-views.json";
+// The views by id, as the file gives them (useViews). A view is a slot: the lease files go by it.
+//   Android: `serial`, and how its adb is reached. `on`: where it runs, as exec's `on` (null: the app's own machine).
+//     `ssh`: how the stream reaches that adb from the app's machine (null: it is local). `adb`: the program there; a
+//     leading "~/" is that machine's home. `phone`: a real device, listed only while connected or leased. `local`: the
+//     machine (`uname -n`) the device is on, which needs no ssh. `direct`: { <uname -n>: settings } for a machine with a
+//     way of its own; `connect` there: nothing else keeps the device connected to adb, so adbLine does.
+//   A command: `picture` prints one JPEG or PNG each time it runs (picture-stream.sh), every `every` seconds; `w`, `h`:
+//     the shape it is drawn in.
+export const SLOTS = {};
+let machines = [], machine = null, known = null, names = {}, hues = {};
+// The Herdr machine the leases are read on, as exec's `on`: null is the app's own computer ("local" in the file).
 export const leaseMachine = () => machine;
-// Picks the name from the app's machine list; null when the app has none of them (then nothing reads leases).
-// A list that is not an array (not known yet) keeps the current name.
-export function useLeaseMachine(ms) {
-  if (!Array.isArray(ms)) return machine;
-  const name = LEASE_MACHINES.find(n => ms.some(m => m?.name === n));
-  if (!name) return null;
-  if (name !== machine) { machine = name; for (const s of Object.values(SLOTS)) if (s.ssh === LEASE_SSH) s.on = name; }
-  return name;
-}
-// The ssh host the app's machine reaches it by, for the live stream (ssh as configured there).
-export const LEASE_SSH = "build";
+// Whether the file has been read (or found missing): until then nobody knows if there is anything to do.
+export const viewsKnown = () => known !== null;
 
-// The slots the dock can show. `on`: where its adb runs, as exec's `on` (null: the app's own machine). `ssh`: how
-// the stream reaches that adb from the app's machine (null: it is local). `adb`: the adb program there; a leading
-// "~/" is that machine's home.
-// adb is not on the PATH of a non-interactive ssh or exec there.
-const SDK_ADB = "~/Android/Sdk/platform-tools/adb";
-export const SLOTS = {
-  emu: { serial: "emulator-5554", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
-  emu2: { serial: "emulator-5556", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB },
-  // The office laptop's Windows-side emulator, through its CachyOS WSL (no Herdr machine there): from any other app
-  // machine every adb command and the stream go over ssh, so that machine needs an `laptop` ssh alias. An app
-  // running in that WSL itself (`local`: its `uname -n`) uses its adb directly. scrcpy and python3 there give the
-  // exact-frame stream (stream.sh).
-  office: { serial: "127.0.0.1:5555", on: null, ssh: "laptop", adb: "~/.local/bin/adb", local: "laptop-host" },
-  // desk-ssh's two emulators, reached like the office one; the app on desk itself uses its adb directly.
-  desk: { serial: "127.0.0.1:5561", on: null, ssh: "desk-ssh", adb: "adb", local: "desk-host" },
-  desk2: { serial: "127.0.0.1:5563", on: null, ssh: "desk-ssh", adb: "adb", local: "desk-host" },
-  // Real devices (`phone`: listed only while connected or leased), on the lease machine's adb over Tailscale. `direct`:
-  // the app's machines (`uname -n`) that reach the device themselves, and how. desk has a direct link to the handset, the
-  // others only Tailscale's relay; the handset takes adb from those two machines' keys only. `connect`: nothing else there
-  // keeps the device connected to adb, so adbLine does.
-  handset: { serial: "192.0.2.21:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true,
-    direct: { desk-host: { on: null, ssh: null, adb: "adb", connect: true } } },
-  tablet: { serial: "192.0.2.20:5555", on: LEASE_MACHINES[0], ssh: LEASE_SSH, adb: SDK_ADB, phone: true },
-};
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const text = (v) => typeof v === "string" && v ? v : null;
+// Takes the file's text (null: no such file). True when something changed. Text that isn't JSON (half saved) is skipped.
+//   { "machines": ["<Herdr machine>" | "local", ...], "ssh": "<ssh host of that machine>", "views": { "<id>": view } }
+export function useViews(raw) {
+  const t = raw ?? "";
+  if (t === known) return false;
+  let f = {};
+  if (t) try { f = JSON.parse(t); } catch { return false; }
+  known = t;
+  if (!isObj(f)) f = {};
+  for (const k of Object.keys(SLOTS)) delete SLOTS[k];
+  names = {}; hues = {};
+  const list = Object.entries(isObj(f.views) ? f.views : {}).filter(([id, v]) => /^[\w.-]+$/.test(id) && isObj(v) && (text(v.picture) || text(v.serial)));
+  machines = list.length ? (Array.isArray(f.machines) ? f.machines : ["local"]).filter(text) : [];
+  const at = (n) => n === "local" ? null : n;
+  machine = machines.length ? at(machines[0]) : null;
+  for (const [id, v] of list) {
+    if (text(v.name)) names[id] = v.name;
+    if (Number.isInteger(v.color) && v.color >= 0 && v.color <= 8) hues[id] = v.color;
+    if (text(v.picture)) {
+      const m = /^(\d+)x(\d+)$/.exec(v.size ?? "");
+      SLOTS[id] = { picture: v.picture, every: v.every > 0 ? Math.max(0.1, Number(v.every)) : 1, w: m && Number(m[1]) || 1280, h: m && Number(m[2]) || 800, on: null, ssh: null };
+    } else {
+      const own = text(v.ssh);
+      SLOTS[id] = { serial: v.serial, on: own ? null : machine, ssh: own ?? text(f.ssh), adb: text(v.adb) ?? "adb", ...(own ? {} : { keeper: true }),
+        ...(v.phone ? { phone: true } : {}), ...(text(v.host) ? { local: v.host } : {}), ...(isObj(v.direct) ? { direct: v.direct } : {}) };
+    }
+  }
+  return true;
+}
+// Reads the file with `read` (-> Promise of its text), at most every VIEWS_MS. Resolves to whether the views changed.
+const VIEWS_MS = 5000;
+let askedAt = -Infinity, asking = null;
+export function loadViews(read, now = Date.now()) {
+  if (asking) return asking;
+  if (now - askedAt < VIEWS_MS) return Promise.resolve(false);
+  askedAt = now;
+  const take = (t) => { asking = null; return useViews(t); };
+  return asking = Promise.resolve().then(read).then(take, () => take(null));
+}
+// Each app names its machines itself, so the leases are on the first of the file's names that this app has (from its
+// `machines()`; its own computer has the name null). False when it has none of them: then nothing reads leases.
+// A list that is not an array (not known yet) keeps the current one.
+export function useLeaseMachine(ms) {
+  if (!machines.length) return false;
+  if (!Array.isArray(ms)) return true;
+  const name = machines.find(n => n === "local" || ms.some(m => m?.name === n));
+  if (!name) return false;
+  machine = name === "local" ? null : name;
+  for (const s of Object.values(SLOTS)) if (s.keeper) s.on = machine;
+  return true;
+}
+// What the views are called together: only Android devices are emulators.
+export const androidOnly = () => { const all = Object.values(SLOTS); return all.length > 0 && all.every(s => !s.picture); };
+export const hasAndroid = () => Object.values(SLOTS).some(s => s.serial);
+export const viewsWord = () => androidOnly() ? "Emulators" : "Screens";
 
 // A slot's settings as seen from the app's machine (`host`: its `uname -n`): a slot whose emulator is on that very
 // machine runs its adb there directly, not over ssh to itself. A device with a `direct` way from that machine takes it.
 export function slotFor(slot, host) {
   const s = SLOTS[slot];
-  if (host && s?.direct?.[host]) return { ...s, ...s.direct[host] };
-  return s && s.local && host && s.local === host ? { ...s, ssh: null } : s;
+  if (host && s?.direct?.[host]) return { ...s, on: null, ssh: null, ...s.direct[host] };
+  return s && s.local && host && s.local === host ? { ...s, on: null, ssh: null } : s;
 }
 
 // One word for a POSIX shell, single-quoted.
 export const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-// One word for the login shell that ssh hands a remote command to, which may be fish (desk and laptop log in with
-// fish). Inside single quotes fish reads \' and \\ as escapes and sh does not, so q's '\'' breaks there. Here ' and \
+// One word for the login shell that ssh hands a remote command to, which may be fish. Inside single quotes fish reads \' and \\ as escapes and sh does not, so q's '\'' breaks there. Here ' and \
 // go in double quotes instead, which both shells read the same.
 const qLogin = (s) => `'${String(s).replace(/[\\']/g, (c) => (c === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
 // The adb program for a shell on its machine: a leading ~/ is that machine's home.
 const adbSh = (adb) => adb.startsWith("~/") ? `"$HOME"/${q(adb.slice(2))}` : q(adb);
 // One adb command for a slot, as a shell line to run with exec's `on: cfg.on`. A slot with `ssh` but no Herdr machine
-// (`on` null, the office laptop) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
+// (`on` null) is reached over ssh from the app's machine; `sh -c` there, whatever the login shell.
 export const adbLine = (cfg, serial, args) => {
   const adb = adbSh(cfg.adb), at = `${adb} -s ${q(serial)}`;
   const up = cfg.connect ? `${at} get-state >/dev/null 2>&1 || timeout 5 ${adb} connect ${q(serial)} >/dev/null 2>&1; ` : "";
@@ -73,9 +107,9 @@ export const adbLine = (cfg, serial, args) => {
 };
 
 // Prints the machine's clock (so expiry is judged on its own clock) and every lease file. Hidden files are skipped.
-export const LEASE_SCRIPT = 'echo "now=$(date +%s)"; for f in "$HOME/.local/state/ad/leases"/*; do [ -f "$f" ] || continue; echo "@lease ${f##*/}"; cat "$f"; echo; done';
+export const LEASE_SCRIPT = 'echo "now=$(date +%s)"; for f in "$HOME/.local/state/ad/leases"/* "$HOME/.local/state/nightglass/views"/*; do [ -f "$f" ] || continue; echo "@lease ${f##*/}"; cat "$f"; echo; done';
 
-// { now, leases: [{ slot, owner, purpose, expires, since, started, serial, terminal, core }] } from LEASE_SCRIPT's output.
+// { now, leases: [{ slot, owner, purpose, expires, since, started, serial, target, terminal, core }] } from LEASE_SCRIPT's output.
 export function parseLeases(text) {
   const out = { now: null, leases: [] };
   let cur = null;
@@ -83,7 +117,7 @@ export function parseLeases(text) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("@lease ")) {
-      cur = { slot: line.slice(7).trim(), owner: null, purpose: "", expires: 0, since: 0, started: false, serial: null, terminal: null, core: null };
+      cur = { slot: line.slice(7).trim(), owner: null, purpose: "", expires: 0, since: 0, started: false, serial: null, target: null, terminal: null, core: null };
       out.leases.push(cur);
       continue;
     }
@@ -97,6 +131,7 @@ export function parseLeases(text) {
     else if (k === "since") cur.since = Number(v) || 0;
     else if (k === "started_emu") cur.started = v === "1";
     else if (k === "serial") cur.serial = v || null;
+    else if (k === "target") cur.target = v || null;
     else if (k === "terminal") cur.terminal = v || null;
     else if (k === "terminal_core") cur.core = v || null;
   }
@@ -116,13 +151,25 @@ export function liveLeases(parsed, nowS) {
   return (parsed?.leases ?? []).filter(l => SLOTS[l.slot] && l.terminal && ownCore(l) && l.expires > now);
 }
 
-// The app address of the terminal that holds a lease: "server/t142".
-export const leaseAddress = (l) => l.terminal.includes("/") ? l.terminal : `${machine}/${l.terminal}`;
+// The app address of the terminal that holds a lease: "server/t142", or "t142" on the app's own computer.
+export const leaseAddress = (l) => l.terminal.includes("/") || machine === null ? l.terminal : `${machine}/${l.terminal}`;
 
-// What people call the devices. A slot is a device's id: the lease files, `ad`'s log, its targets file and everything
-// here go by it, and only what is drawn takes the name. `ad` prints the same names (its `name=`, as local-1).
-const NAMES = { emu: "Local 1", emu2: "Local 2", office: "Laptop", desk: "Desk 1", desk2: "Desk 2", handset: "Handset", tablet: "Tablet" };
-export const nameOf = (slot) => NAMES[slot] ?? slot;
+// Whether the terminal at `address` still shows something, also a view this app has no settings for: its pane is the core's,
+// so another device may be showing it. Yes too for a terminal that is not on the lease machine: nothing is known of it here.
+export function stillLeased(parsed, nowS, address) {
+  const now = parsed?.now ?? nowS, on = address?.includes("/") ? address.slice(0, address.indexOf("/")) : null;
+  return on !== machine || (parsed?.leases ?? []).some(l => l.terminal && ownCore(l) && l.expires > now && leaseAddress(l) === address);
+}
+
+// What people call the views. A slot is a view's id: the lease files, `ad`'s log, its targets file and everything here
+// go by it, and only what is drawn takes the name.
+export const nameOf = (slot) => names[slot] ?? slot;
+// The slots in the file's order, each with its colour: an index into the palette's machine colours (lib.js PALETTES mach:
+// 0 fg, 1 blue, 2 sky, 3 teal, 4 green, 5 amber, 6 orange, 7 rose, 8 violet). Without a `color` of its own: one of those
+// away from the status colours, by its place.
+const SPARE_HUES = [2, 8, 6, 3, 1, 0];
+export const slotOrder = () => Object.keys(SLOTS);
+export const slotHue = (slot) => hues[slot] ?? SPARE_HUES[Math.max(0, slotOrder().indexOf(slot)) % SPARE_HUES.length];
 
 // Shared value: every Android device and its lease, kept by the sidebar (mods/nightglass/devices.js deviceList).
 export const DEVICES_KEY = "nightglass.devices";
@@ -138,15 +185,20 @@ export function spanText(ms) {
 // yet (just split, or from before this) is known by its place: panes() lists a tab in layout order, and the launcher
 // splits the dock to the right of its agent, so it follows that agent's pane.
 export const DOCK_MOD = "nightglass-emu";
-export const DOCK_NAME = "Emulators";
+const DOCK_NAMES = ["Emulators", "Screens"];
 // Shared value: the height of each agent's dock below its header, { <bare terminal id>: px }. The dock writes it, the
 // outline round the two cards reads it (mods/nightglass/outline.js): side by side, they are equally high.
 export const DOCK_SIZES_KEY = "nightglass-emu.heights";
 // An address without its machine part: windows name the machines differently, the ids are the core's.
 export const bareId = (a) => a.slice(a.lastIndexOf("/") + 1);
-export const dockName = (terminal) => `${DOCK_NAME} · ${bareId(terminal)}`;
-// The agent's bare terminal id in a dock pane's name, or null.
-export const dockTag = (p) => typeof p?.name === "string" && p.name.startsWith(`${DOCK_NAME} · `) ? p.name.slice(DOCK_NAME.length + 3).trim() || null : null;
+export const dockName = (terminal) => `${viewsWord()} · ${bareId(terminal)}`;
+// The agent's bare terminal id in a dock pane's name, or null. Either word: it was named with the views of that moment.
+export const dockTag = (p) => {
+  const w = typeof p?.name === "string" ? DOCK_NAMES.find(n => p.name.startsWith(`${n} · `)) : null;
+  return w ? p.name.slice(w.length + 3).trim() || null : null;
+};
+// A name the dock may replace: none, or one of its own without an agent.
+export const dockUnnamed = (p) => !p?.name || DOCK_NAMES.includes(p.name);
 // The bare terminal id of the pane just before `p` in its tab, or null (none, or a mod pane).
 function before(panes, p) {
   const mine = panes.filter(x => x.tab === p.tab), t = mine[mine.findIndex(x => x.pane === p.pane) - 1]?.terminal;

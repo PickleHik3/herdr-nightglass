@@ -3,7 +3,11 @@
 //  - the phones' grid: one row on the wide board; at most 5 in a row on the narrow one, then two rows
 //  - a column without cards: an upright capsule beside one with cards, a flat one in a row without any
 //  - no two lines touch, on many random boards (1-8 devices, any columns, two emulators on one agent)
-import { rowPlan, rowSegments, pinFirst, sortDevs, slotHue, pinHeight, phoneSize, TILE_GAP, PANEL_PAD, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, CELL_GAP, CAP_W, CAP_H, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+import { rowPlan, rowSegments, pinFirst, sortDevs, pinHeight, phoneSize, TILE_GAP, PANEL_PAD, LANE0, LANE, matrixPlan, matrixSegments, splitRows, splitCells, laneRows, nextCard, isNarrow, gridOf, rowOf, colOf, NARROW_ROW, CELL_GAP, CAP_W, CAP_H, GUT, PAD_IN, CARD_TOP, CARD_GAP, COLS } from "../mods/nightglass/emuroute.js";
+import { slotHue, useViews } from "../mods/nightglass/leases.js";
+import { text as viewsText } from "./fixture-views.mjs";
+
+useViews(viewsText());
 
 let fails = 0;
 let seed = 7;
@@ -33,22 +37,22 @@ const cols = (w = [], k = [], d = [], i = []) => ({ waiting: w.map(row), working
     [[1200 - CELL_GAP - CAP_H, CAP_W, 479], [CAP_H, 479, 957 - CAP_W], [596, CAP_W, CAP_W], [596, 957 - CAP_W, 957 - CAP_W]]);
 }
 
-{ // the board in the mockup: t18t waiting with emu, t18r and t18p working with office and emu2
-  const devs = [{ slot: "office", address: "s/t18r" }, { slot: "emu", address: "s/t18t" }, { slot: "emu2", address: "s/t18p" }];
+{ // the board in the mockup: t18t waiting with emu, t18r and t18p working with lap and emu2
+  const devs = [{ slot: "lap", address: "s/t18r" }, { slot: "emu", address: "s/t18t" }, { slot: "emu2", address: "s/t18p" }];
   const p = rowPlan(devs, cols(["s/t18t"], ["s/t18x", "s/t18r", "s/t18p"], [], ["s/t18m"]), 1600, 1200);
   eq("pinned: cards with an emulator, first in their column, in board order", p.pinned, [["s/t18t"], ["s/t18r", "s/t18p"], [], []]);
-  eq("phones in the lines' order: by column, then the lower card first", [p.links.map(l => [l.address, l.tile]), p.tiles.map(d => d.slot)], [[["s/t18t", 0], ["s/t18p", 1], ["s/t18r", 2]], ["emu", "emu2", "office"]]);
+  eq("phones in the lines' order: by column, then the lower card first", [p.links.map(l => [l.address, l.tile]), p.tiles.map(d => d.slot)], [[["s/t18t", 0], ["s/t18p", 1], ["s/t18r", 2]], ["emu", "emu2", "lap"]]);
   const W = pinHeight({}, "waiting", true), O = pinHeight({}, "working", true);
   eq("a pinned card's line leaves its centre", p.links.map(l => l.y), [CARD_TOP + W / 2, CARD_TOP + O + CARD_GAP + O / 2, CARD_TOP + O / 2]);
   const edge = (c) => (c + 1) * p.cells[0].w + c * p.gut;
   eq("two lines in one gutter: the lower card's nearer its column", [p.links[1].sx - edge(1), p.links[2].sx - edge(1), p.links[0].x0], [GUT / 2 - 3, GUT / 2 + 3, edge(0) - PAD_IN]);
-  eq("card colour: its emulator's", p.colorOf, { "s/t18t": "emu", "s/t18r": "office", "s/t18p": "emu2" });
+  eq("card colour: its emulator's", p.colorOf, { "s/t18t": "emu", "s/t18r": "lap", "s/t18p": "emu2" });
   eq("the rows fill the board", p.top + p.band + p.panelH, 1200);
   eq("pinFirst: pinned first, the rest in order", pinFirst(cols([], ["a", "b", "c"]).working, ["c"]), { pins: [row("c")], rest: [row("a"), row("b")] });
 }
 { // an emulator whose agent is not on the board (filtered out): a phone, no line
-  const p = rowPlan([{ slot: "emu", address: "x/t1" }, { slot: "office", address: "s/t2" }], cols([], ["s/t2"]), 1600, 1200);
-  eq("agent not shown: its phone comes after the linked ones, no line", [p.links.length, p.tiles.map(d => d.slot)], [1, ["office", "emu"]]);
+  const p = rowPlan([{ slot: "emu", address: "x/t1" }, { slot: "lap", address: "s/t2" }], cols([], ["s/t2"]), 1600, 1200);
+  eq("agent not shown: its phone comes after the linked ones, no line", [p.links.length, p.tiles.map(d => d.slot)], [1, ["lap", "emu"]]);
 }
 eq("wide: many cards get more than half the height, few leave it to the phones", [rowPlan([{ slot: "emu", address: "a" }], cols([], [..."abcdefghijkl"]), 1600, 1200), rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 1200)].map(p => p.panelH), [646, 720]);
 eq("wide: too short for the panel and a card: no panel", [rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 380).tiles.length, rowPlan([{ slot: "emu", address: "a" }], cols([], ["a"]), 1600, 460).tiles.length], [0, 1]);
@@ -64,13 +68,13 @@ eq("pinned heights: the card's own rows at fixed heights, 5 px apart (border 4, 
   const fits = [1, 2, 3].every(n => { const p = phoneSize(row, tall, n, a); return n * p.w + (n - 1) * TILE_GAP <= row; });
   eq("phones: n phones and their gaps fit the row", fits, true);
 }
-eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("office"), slotHue("handset"), slotHue("tablet"), slotHue("surface")], [2, 8, 6, 1, 0, 1]);
+eq("colours: one per slot, fixed; an unknown slot still gets one", [slotHue("emu"), slotHue("emu2"), slotHue("lap"), slotHue("tablet"), slotHue("handset"), slotHue("surface")], [2, 8, 6, 1, 0, 2]);
 { // a device whose agent has no card on the Board (filtered out): a phone of its own, no line, no card pinned
-  const devs = [{ slot: "tablet", address: "s/t9" }, { slot: "emu", address: "s/t1" }], k = cols(["s/t1"], ["s/t2"]);
+  const devs = [{ slot: "handset", address: "s/t9" }, { slot: "emu", address: "s/t1" }], k = cols(["s/t1"], ["s/t2"]);
   for (const p of [rowPlan(devs, k, 1600, 1200), matrixPlan(devs, k, 900, 1400)])
-    eq(`no card: shown without a line (${p.matrix ? "narrow" : "wide"})`, [p.tiles.map(d => d.slot).sort(), p.links.map(l => l.slot), Object.values(p.colorOf)], [["emu", "tablet"], ["emu"], ["emu"]]);
+    eq(`no card: shown without a line (${p.matrix ? "narrow" : "wide"})`, [p.tiles.map(d => d.slot).sort(), p.links.map(l => l.slot), Object.values(p.colorOf)], [["emu", "handset"], ["emu"], ["emu"]]);
 }
-eq("slots in a fixed order", sortDevs([{ slot: "office" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "office", "zz"]);
+eq("slots in a fixed order", sortDevs([{ slot: "lap" }, { slot: "zz" }, { slot: "emu" }]).map(d => d.slot), ["emu", "lap", "zz"]);
 
 // ---- no two lines touch ----
 const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line width 3)
@@ -78,7 +82,7 @@ const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line wid
   const [a0, a1, a2, a3] = box(a), [b0, b1, b2, b3] = box(b);
   return a0 <= b2 && b0 <= a2 && a1 <= b3 && b1 <= a3;
 };
-const SLOTS = ["emu", "emu2", "office", "desk", "desk2", "handset", "tablet", "zz"];
+const SLOTS = ["emu", "emu2", "lap", "desk", "desk2", "tablet", "handset", "zz"];
 { // three to five phones: one row, or two where that draws them a tenth larger, and never for fewer lines
   const board = (n, w, h) => {
     const cols = { waiting: [1], working: [1, 2, 3, 4, 5], done: [1], idle: [1, 2, 3, 4] };
@@ -174,17 +178,17 @@ eq("lanes: pinned outside with the overflow under them, the others inside; none 
   eq("wheel over the pinned cards: never stuck before an end, on 2000 random lists", stuck, 0);
 }
 { // the wide board, short: four pinned cards would hide the others
-  const devs = ["emu", "emu2", "office", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` })), k = cols([], [..."012345"].map(x => "s/w" + x));
+  const devs = ["emu", "emu2", "lap", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` })), k = cols([], [..."012345"].map(x => "s/w" + x));
   eq("wide: the phones' row gives way to the pinned cards; on a shorter board the last ones are not pinned", [760, 660, 560].map(h => rowPlan(devs, k, 1600, h).pinned[1].length), [4, 3, 2]);
 }
 { // the user's screen: nothing waiting or done, nine working (four with an emulator), two idle
-  const devs = ["emu", "emu2", "office", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` }));
+  const devs = ["emu", "emu2", "lap", "desk"].map((slot, i) => ({ slot, address: `s/w${i}` }));
   const p = matrixPlan(devs, cols([], [..."012345678"].map(x => "s/w" + x), [], ["s/i", "s/j"]), 965, 1235);
   const lower = 1235 - p.band - p.panelH - CELL_GAP - p.top;
   eq("many working: every card shows at once, two side by side, all four lines", [p.links.length, p.cells[1].lanes, p.cells[3].lanes, p.top >= CARD_TOP + 9 + 5 * 73 + 4 * CARD_GAP, lower >= 125], [4, 2, 2, true, true]);
 }
 { // the user's half screen: five emulators, all in Working, on a 965 x 1230 board
-  const devs = ["emu", "emu2", "office", "desk", "desk2"].map((slot, i) => ({ slot, address: `s/w${i}` }));
+  const devs = ["emu", "emu2", "lap", "desk", "desk2"].map((slot, i) => ({ slot, address: `s/w${i}` }));
   const p = matrixPlan(devs, cols([], ["w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"].map(a => "s/" + a), ["s/d"], ["s/i"]), 965, 1190);
   eq("half screen: all five cards pinned, each with a line", [p.pinned[1].length, p.links.length], [5, 5]);
   eq("Working's upper card: outermost, lowest lane, rightmost phone", [p.links[0].tile, p.links[0].lane, p.links[0].out < p.links[4].out], [4, LANE0 + 4 * LANE, true]);

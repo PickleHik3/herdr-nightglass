@@ -170,11 +170,11 @@ function rowEl(view, r, compact, onPick) {
       .child(mark(r.kind))
       .child(prog(r.program, 12, r.focused ? t2 : C.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(r.focused ? t1 : C.fg).when(r.focused, el => el.font_semibold()).child(r.title))
-      // The Android devices this agent has leased (devices.js; until that is read, emu.js's list of live emulators): the
-      // phone glyph, with their number from two on, amber while one of them is not in use.
+      // The Android devices this agent has leased, or the other views it shows (devices.js; until that is read, emu.js's
+      // list of live ones): a phone or a monitor, with their number from two on, amber while one of them is not in use.
       .when(held.length > 0 || emuLive(shared(EMU_LIVE_KEY), r.address), el => {
         const color = r.focused ? t2 : held.some(isUnused) ? C.amber : C.teal;
-        return el.child(h_flex().flex_none().gap(1).items_center().child(ico("phone", 12, color))
+        return el.child(h_flex().flex_none().gap(1).items_center().child(ico(held.length && held.every(d => d.view) ? "monitor" : "phone", 12, color))
           .when(held.length > 1, e => e.child(div().font_family(MONO).text_size(10.5).text_color(color).child(String(held.length)))));
       })
       .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(r.focused ? t2 : C.muted).child(r.kind === "offline" ? "" : dur(r.ms)))

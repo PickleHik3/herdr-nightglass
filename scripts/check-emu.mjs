@@ -10,11 +10,13 @@
 import { readFileSync, mkdtempSync, symlinkSync, existsSync, readFileSync as rf, writeFileSync, mkdirSync, utimesSync, chmodSync, readdirSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { parseLeases, liveLeases, leaseAddress, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor, nameOf } from "../mods/nightglass-emu/leases.js";
+import { useViews, loadViews, viewsKnown, viewsWord, androidOnly, hasAndroid, slotHue, slotOrder, dockUnnamed, parseLeases, liveLeases, leaseAddress, stillLeased, leaseMachine, useLeaseMachine, SLOTS, slotFor, q, adbLine, dockName, dockTag, dockOf, joinedTo, seamless, blockFor, nameOf } from "../mods/nightglass-emu/leases.js";
 import { emuTick, newEmuState, emuLabelArgs, parseEmuClaim, wantedDocks, emuLive, emuBusy, claimCovers, LABEL, phoneUnzoom, PHONE_ZOOM_KEY } from "../mods/nightglass/emu.js";
 import { dockZoom, zoomList, zoomSeen, freshList, liveList, emuLive as phoneEmuLive, EMU_LIVE_KEY as PHONE_LIVE_KEY, ZOOM_KEY } from "../mods/nightglass-phone/emuzoom.js";
 import { EMU_LIVE_KEY } from "../mods/nightglass/emu.js";
-import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, streamDue, startDue, streamsOn, WARM_MS, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
+import * as MAIN from "../mods/nightglass/leases.js";
+import { text as viewsText, SITE } from "./fixture-views.mjs";
+import { layoutFor, targetWidth, resizeStep, frameH, widthFor, toDevice, RAIL, closeDue, ownPane, closeCommand, streamDue, startDue, streamsOn, WARM_MS, pushFrame, STACK, rescaleTotal, newSizer, sizerSize, sizerSettle, sizerStep, dockResize, foldedAt, ASK_MS, CAP } from "../mods/nightglass-emu/fit.js";
 
 let fails = 0;
 const eq = (name, got, want, why) => {
@@ -66,42 +68,77 @@ eq("leases.js copies are byte-identical",
     ["server/t1,server/t2", true, false, false, true]);
 }
 
+// ---- the views file ----
+{
+  const none = [viewsKnown(), useLeaseMachine([{ name: "server" }, { name: null }])];
+  const missing = [useViews(null), viewsKnown(), Object.keys(SLOTS), useLeaseMachine([{ name: null }])];
+  eq("views: nothing before the file is read, and nothing without one (no machine is read)", [none, missing], [[false, false], [true, true, [], false]]);
+  useViews(JSON.stringify({ views: { emu: { serial: "emulator-5554" }, site: { picture: "shot" }, "../x": { picture: "no" }, junk: { name: "no source" } } }));
+  eq("views: on the app's own computer unless said otherwise; an id that is no file name, or no source: left out",
+    [useLeaseMachine([{ name: null }]), leaseMachine(), leaseAddress({ terminal: "t5" }), SLOTS, nameOf("site"), ["emu", "site"].map(slotHue)],
+    [true, null, "t5", { emu: { serial: "emulator-5554", on: null, ssh: null, adb: "adb", keeper: true }, site: { picture: "shot", every: 1, w: 1280, h: 800, on: null, ssh: null } }, "site", [2, 8]]);
+  eq("views: with one that is no Android device they are screens", [viewsWord(), androidOnly(), hasAndroid(), dockName("t5"), dockTag({ name: "Screens · t5" }), dockTag({ name: "Emulators · t5" }), ["", "Screens", "Emulators", "mine"].map(name => dockUnnamed({ name }))],
+    ["Screens", false, true, "Screens · t5", "t5", "t5", [true, true, true, false]]);
+  const kept = [useViews('{ "views": { "emu"'), Object.keys(SLOTS)];
+  eq("views: half a file is skipped, what was there stays; the same text again is no change", [kept, useViews("[]"), Object.keys(SLOTS), useViews("[]")], [[false, ["emu", "site"]], true, [], false]);
+  let reads = 0, file = "{}";
+  const read = async () => { reads++; if (file === null) throw new Error("ENOENT"); return file; };
+  const got = [await loadViews(read, 1e6)];
+  file = JSON.stringify({ views: { site: SITE } });
+  got.push(await loadViews(read, 1e6 + 4000), await loadViews(read, 1e6 + 5000), Object.keys(SLOTS).length);
+  file = null; got.push(await loadViews(read, 2e6), Object.keys(SLOTS).length);
+  eq("views: read at most every 5 s; the file gone: no views", [got, reads], [[true, false, true, 1, true, 0], 3]);
+  useViews(viewsText()); useLeaseMachine([{ name: "server" }]);
+  MAIN.useViews(viewsText()); MAIN.useLeaseMachine([{ name: "server" }]); // emu.js's copy
+  eq("views: only Android devices are emulators, in the file's order, in their own colours", [viewsWord(), slotOrder(), slotOrder().map(slotHue)],
+    ["Emulators", ["emu", "emu2", "lap", "desk", "desk2", "tablet", "handset"], [2, 8, 6, 3, 7, 1, 0]]);
+}
+
 // ---- leases ----
 const leaseText = (rows, now = 1000) => `now=${now}\n` + rows.map(([slot, f]) =>
   `@lease ${slot}\nowner=abc\npurpose=${f.purpose ?? "test"}\nexpires=${f.expires}\nstarted_emu=0\nsince=${f.since}\n${f.terminal ? `terminal=${f.terminal}\n` : ""}token=x\n`).join("");
-const p = parseLeases(leaseText([["office", { expires: 2000, since: 900, terminal: "t142" }], ["emu", { expires: 999, since: 10, terminal: "t7" }],
+const p = parseLeases(leaseText([["lap", { expires: 2000, since: 900, terminal: "t142" }], ["emu", { expires: 999, since: 10, terminal: "t7" }],
   ["surface", { expires: 2000, since: 5, terminal: "t9" }], ["emu2", { expires: 2000, since: 5 }]]));
 const coreText = (core) => `now=1000\n@lease emu\nexpires=2000\nsince=1\nterminal=t7\n${core === undefined ? "" : `terminal_core=${core}\n`}`;
-eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "office", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, serial: null, terminal: "t142", core: null }]);
-eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["office"]);
-eq("live: judged on the lease machine's clock", liveLeases({ ...p, now: 500 }).map(l => l.slot), ["office", "emu"]);
+eq("parse: clock and fields", [p.now, p.leases[0]], [1000, { slot: "lap", owner: "abc", purpose: "test", expires: 2000, since: 900, started: false, serial: null, target: null, terminal: "t142", core: null }]);
+eq("live: unexpired, a known slot, with a terminal", liveLeases(p).map(l => l.slot), ["lap"]);
+{
+  const at = (on, leases, address) => { useLeaseMachine([{ name: on }]); return stillLeased({ now: 1000, leases }, 0, address); };
+  const l = (o) => ({ slot: "emu", terminal: "t5", core: "default", expires: 2000, ...o });
+  useViews(viewsText()); const on = (useLeaseMachine([{ name: "server" }, { name: "build" }]), leaseMachine());
+  eq("still shown: by a view this app knows, and by one it doesn't", [at(on, [l()], `${on}/t5`), at(on, [l({ slot: "elsewhere" })], `${on}/t5`)], [true, true]);
+  eq("not any more: no lease, another terminal's, an expired one, another core's", [[], [l({ terminal: "t6" })], [l({ expires: 900 })], [l({ core: "other" })]].map(x => at(on, x, `${on}/t5`)), [false, false, false, false]);
+  eq("a terminal on a machine whose leases this app doesn't read: left alone", [at(on, [], "mars/t5"), at(on, [], "t5")], [true, true]);
+  useViews(viewsText());
+}
+eq("live: judged on the lease machine's clock", liveLeases({ ...p, now: 500 }).map(l => l.slot), ["lap", "emu"]);
 eq("core: default, or absent (a lease from before it was written), is ours; another core is ignored",
   [coreText("default"), coreText(), coreText("sandbox"), coreText("")].map(t => liveLeases(parseLeases(t)).length), [1, 1, 0, 1]);
 eq("core: parsed", parseLeases(coreText("sandbox")).leases[0].core, "sandbox");
 eq("address", [leaseAddress({ terminal: "t142" }), leaseAddress({ terminal: "box/t1" })], ["server/t142", "box/t1"]);
 eq("empty output", parseLeases(""), { now: null, leases: [] });
 eq("every slot has a name, a device without one shows its id",
-  [Object.keys(SLOTS).filter(k => nameOf(k) === k), nameOf("emu"), nameOf("desk2"), nameOf("handset"), nameOf("surface")], [[], "Local 1", "Desk 2", "Handset", "surface"]);
-eq("slotFor: the office emulator over ssh from other machines, its adb directly on its own machine (laptop-host)",
-  [slotFor("office", "desk-host").ssh, slotFor("office", null).ssh, slotFor("office", "laptop-host").ssh, slotFor("office", "laptop-host").on,
-    slotFor("emu", "laptop-host") === SLOTS.emu, slotFor("nope", "x")],
-  ["laptop", "laptop", null, null, true, undefined]);
+  [Object.keys(SLOTS).filter(k => nameOf(k) === k), nameOf("emu"), nameOf("desk2"), nameOf("tablet"), nameOf("surface")], [[], "Local 1", "Desk 2", "Tablet", "surface"]);
+eq("slotFor: the lap emulator over ssh from other machines, its adb directly on its own machine (lap-host)",
+  [slotFor("lap", "desk-host").ssh, slotFor("lap", null).ssh, slotFor("lap", "lap-host").ssh, slotFor("lap", "lap-host").on,
+    slotFor("emu", "lap-host") === SLOTS.emu, slotFor("nope", "x")],
+  ["lap-ssh", "lap-ssh", null, null, true, undefined]);
 eq("slotFor: desk's two emulators over ssh from other machines, directly from the app on desk",
-  ["desk", "desk2"].map(k => [slotFor(k, "laptop-host").ssh, slotFor(k, "desk-host").ssh, SLOTS[k].serial]),
+  ["desk", "desk2"].map(k => [slotFor(k, "lap-host").ssh, slotFor(k, "desk-host").ssh, SLOTS[k].serial]),
   [["desk-ssh", null, "127.0.0.1:5561"], ["desk-ssh", null, "127.0.0.1:5563"]]);
-eq("slotFor: the handset straight from desk's own adb, over the lease machine from anywhere else; tablet always over it",
-  [["handset", "desk-host"], ["handset", "laptop-host"], ["handset", null], ["tablet", "desk-host"]].map(([k, h]) => { const s = slotFor(k, h); return [s.ssh, s.on, s.adb, !!s.connect]; }),
-  [[null, null, "adb", true], ...Array(3).fill(["build", "server", "~/Android/Sdk/platform-tools/adb", false])]);
+eq("slotFor: the tablet straight from desk's own adb, over the lease machine from anywhere else; handset always over it",
+  [["tablet", "desk-host"], ["tablet", "lap-host"], ["tablet", null], ["handset", "desk-host"]].map(([k, h]) => { const s = slotFor(k, h); return [s.ssh, s.on, s.adb, !!s.connect]; }),
+  [[null, null, "adb", true], ...Array(3).fill(["build-ssh", "server", "~/sdk/adb", false])]);
 { // a device adb lost (or never had) is connected first, once; one it has is not
-  const t = mkdtempSync(`${tmpdir()}/ng-connect-`), handset = slotFor("handset", "desk-host");
+  const t = mkdtempSync(`${tmpdir()}/ng-connect-`), tablet = slotFor("tablet", "desk-host");
   writeFileSync(`${t}/adb`, `#!/bin/sh\necho "$*" >> ${t}/log\ncase "$*" in *get-state) [ -e ${t}/on ];; connect*) : > ${t}/on; echo connected;; *) echo out;; esac\n`); chmodSync(`${t}/adb`, 0o755);
-  const go = () => spawnSync("sh", ["-c", adbLine({ ...handset, adb: `${t}/adb` }, handset.serial, "shell id")]).stdout.toString();
-  const s = `-s ${handset.serial}`;
+  const go = () => spawnSync("sh", ["-c", adbLine({ ...tablet, adb: `${t}/adb` }, tablet.serial, "shell id")]).stdout.toString();
+  const s = `-s ${tablet.serial}`;
   eq("adbLine: connects the device when adb does not have it, and only then; prints the command's output alone",
     [go(), go(), readFileSync(`${t}/log`, "utf8").trim().split("\n")],
-    ["out\n", "out\n", [`${s} get-state`, `connect ${handset.serial}`, `${s} shell id`, `${s} get-state`, `${s} shell id`]]);
+    ["out\n", "out\n", [`${s} get-state`, `connect ${tablet.serial}`, `${s} shell id`, `${s} get-state`, `${s} shell id`]]);
 }
-// adbLine over ssh: the remote login shell may be fish (laptop's is), which reads \' and \\ inside single quotes
+// adbLine over ssh: the remote login shell may be fish (lap-ssh's is), which reads \' and \\ inside single quotes
 // as escapes. A fake ssh hands the remote command to fish (when installed) and to sh; adb (a stand-in printing its
 // arguments) must get the same words from both, quotes and backslashes intact.
 {
@@ -113,7 +150,7 @@ eq("slotFor: the handset straight from desk's own adb, over the lease machine fr
   const want = ["-s", "127.0.0.1:5555", "shell", script];
   const fish = spawnSync("sh", ["-c", "command -v fish"]).stdout.toString().trim();
   for (const login of ["sh", ...(fish ? [fish] : [])]) {
-    const line = adbLine({ ssh: "laptop", on: null, adb: `${t}/adb` }, "127.0.0.1:5555", `shell ${q(script)}`);
+    const line = adbLine({ ssh: "lap-ssh", on: null, adb: `${t}/adb` }, "127.0.0.1:5555", `shell ${q(script)}`);
     const r = spawnSync("sh", ["-c", line], { env: { ...process.env, PATH: `${t}/bin:${process.env.PATH}`, NG_LOGIN: login } });
     eq(`adbLine over ssh to a ${login.split("/").pop()} login shell: adb gets the words intact`, r.stdout.toString().split("\n").slice(0, -1), want, r.stderr.toString());
   }
@@ -121,13 +158,13 @@ eq("slotFor: the handset straight from desk's own adb, over the lease machine fr
 }
 // The lease machine is whichever known name the app has ("server" on one desktop, "build" on another).
 {
-  const got = [useLeaseMachine(undefined), useLeaseMachine([{ name: null }, { name: "mini" }])];
+  const got = [useLeaseMachine(undefined), leaseMachine(), useLeaseMachine([{ name: null }, { name: "mini" }])];
   const named = useLeaseMachine([{ name: null }, { name: "build", layout: "ready" }]);
-  const after = [leaseMachine(), leaseAddress({ terminal: "t142" }), SLOTS.emu.on, SLOTS.emu2.on, SLOTS.office.on];
+  const after = [leaseMachine(), leaseAddress({ terminal: "t142" }), SLOTS.emu.on, SLOTS.emu2.on, SLOTS.lap.on];
   const back = useLeaseMachine([{ name: "server" }, { name: "build" }]);
-  eq("lease machine: unknown list keeps it, none known is null, a known name is taken (first of the list wins)",
+  eq("lease machine: an unknown list keeps it, none known is none, a known name is taken (first of the list wins)",
     [got, named, after, back, leaseAddress({ terminal: "t1" }), SLOTS.emu.on],
-    [["server", null], "build", ["build", "build/t142", "build", "build", null], "server", "server/t1", "server"]);
+    [[true, "server", false], true, ["build", "build/t142", "build", "build", null], true, "server/t1", "server"]);
 }
 eq("wanted docks: one per agent, its earliest lease", wantedDocks([{ terminal: "t1", since: 50 }, { terminal: "t1", since: 40 }, { terminal: "t2", since: 7 }]),
   [{ address: "server/t1", lease: "40" }, { address: "server/t2", lease: "7" }]);
@@ -211,28 +248,28 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // one lease: one split beside the agent's pane, focus back where it was, the claim done
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   await settle(A, [W], 1e12);
   eq("one lease: one split", splits(A).map(l => l.replace(/"at":\d+/, '"at":T')),
     ['w1 pane.split {"direction":"right","pane":"server/pA","mod":"nightglass-emu","props":{"terminal":"server/t142","tab":"server/tb1","at":T}}']);
   eq("one lease: focus restored", W.focus.pane, "server/pF");
   eq("one lease: claim done for that lease", [parseEmuClaim(A.claim("server/t142")).done, parseEmuClaim(A.claim("server/t142")).lease], [true, "900"]);
   // A second device for the same agent: the dock shows it, no second split.
-  A.leases = lease([["office", "t142", 900], ["emu", "t142", 950]]);
+  A.leases = lease([["lap", "t142", 900], ["emu", "t142", 950]]);
   await settle(A, [W], 2e12);
   eq("second device: no second split", splits(A).length, 1);
   // The leases end and the dock closes its pane; leasing again later opens a new one.
   A.leases = "now=1000\n"; A.closeDocks();
   let t = await settle(A, [W], 3e12);
   eq("leases ended: nothing split", splits(A).length, 1);
-  A.leases = lease([["office", "t142", Math.floor(t / 1000) + 100]]);
+  A.leases = lease([["lap", "t142", Math.floor(t / 1000) + 100]]);
   await settle(A, [W], t);
   eq("a new lease: a new dock", splits(A).length, 2);
 }
 
 { // releasing the earliest of an agent's two leases does not reopen a dock the person closed (any window)
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 999999000], ["emu", "t142", 999999500]]);
+  A.leases = lease([["lap", "t142", 999999000], ["emu", "t142", 999999500]]);
   let t = await settle(A, [W], 1e12);
   A.closeDocks();
   A.leases = lease([["emu", "t142", 999999500]]); // the earlier one is released: the id changes
@@ -248,7 +285,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // a long gap (window hidden) with the last read fine: no "" shared before the first new read returns
   const A = app(), W = A.window("w1"), seen = [];
   W.api.share = (text) => seen.push(text);
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   const t = await steps(A, [W], 1e12, 8000);
   W.api.readLeases = () => new Promise(() => {}); // the next read is slow
   W.st.readAt = -Infinity;
@@ -258,7 +295,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // two windows (two devices) race: one split
   const A = app(), W1 = A.window("w1"), W2 = A.window("w2");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   await settle(A, [W1, W2], 1e12);
   eq("two windows: one split", splits(A).length, 1);
 }
@@ -266,7 +303,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // the agent's tab already has a dock (another window made it, or a restart): nothing
   const A = app(), W = A.window("w1");
   A.panes.splice(1, 0, { pane: "server/pX", terminal: null, mod: "nightglass-emu", tab: "server/tb1" });
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   await settle(A, [W], 1e12, 30000);
   eq("dock there: no split, no claim", [splits(A).length, A.claim("server/t142")], [0, null]);
 }
@@ -275,7 +312,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   const A = app(), W1 = A.window("w1"), W2 = A.window("w2");
   A.panes.splice(1, 0, { pane: "server/pC", terminal: "server/t9", tab: "server/tb1" });
   A.panes = A.panes.filter(x => x.pane !== "server/pB");
-  A.leases = lease([["office", "t142", 900], ["desk", "t9", 950]]);
+  A.leases = lease([["lap", "t142", 900], ["desk", "t9", 950]]);
   await settle(A, [W1, W2], 1e12, 30000);
   eq("two agents in a tab: a dock beside each", A.panes.filter(x => x.tab === "server/tb1").map(x => x.terminal ?? x.mod),
     ["server/t142", "nightglass-emu", "server/t9", "nightglass-emu"]);
@@ -286,7 +323,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
     const A = app(), W = A.window("w1");
     A.panes.splice(1, 0, { pane: "server/pC", terminal: "server/t9", tab: "server/tb1" }, { pane: "server/pX", terminal: null, mod: "nightglass-emu", tab: "server/tb1", name });
     A.panes = A.panes.filter(x => x.pane !== "server/pB");
-    A.leases = lease([["office", "t142", 900], ["desk", "t9", 950]]);
+    A.leases = lease([["lap", "t142", 900], ["desk", "t9", 950]]);
     await settle(A, [W], 1e12, 30000);
     eq(`another agent's dock (${name}): one split, beside this agent`, splits(A).map(l => JSON.parse(l.slice(l.indexOf("{"))).pane), ["server/pA"]);
   }
@@ -294,14 +331,14 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // the lease names a terminal with no pane (a sub-agent, another machine's): nothing
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t555", 900]]);
+  A.leases = lease([["lap", "t555", 900]]);
   await settle(A, [W], 1e12, 30000);
   eq("no pane: no split", splits(A).length, 0);
 }
 
 { // the person closed the dock: it stays closed for that lease, by every window
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   let t = await settle(A, [W], 1e12);
   A.closeDocks();
   const W2 = A.window("w2");
@@ -312,7 +349,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // a claim left by a window that died: taken over after 20 s, once
   const A = app(), W = A.window("w1");
   A.terms[0].labels[LABEL] = "dead:1:900";
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   const t = await settle(A, [W], 1e12, 15000);
   eq("stale claim: not before 20 s", splits(A).length, 0);
   await settle(A, [W], t, 20000);
@@ -322,7 +359,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // the claim for an older lease counts for nothing
   const A = app(), W = A.window("w1");
   A.terms[0].labels[LABEL] = "old:1:500:done";
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   await settle(A, [W], 1e12);
   eq("older lease's claim: split", splits(A).length, 1);
 }
@@ -330,7 +367,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // label writes fail (core unreachable): no split, tried again after 30 s; a failed lease read changes nothing
   const A = app(), W = A.window("w1");
   A.failLabels = true;
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   const t = await settle(A, [W], 1e12, 20000);
   eq("failed write: no split", splits(A).length, 0);
   A.failLabels = false; A.failRead = true;
@@ -340,7 +377,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // the other placers have a placement in flight: no split, and it happens once they are done
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   A.busy = true;
   let t = await steps(A, [W], 1e12, 40000);
   eq("busy: no split", [splits(A).length, parseEmuClaim(A.claim("server/t142"))?.done], [0, false]);
@@ -349,7 +386,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   eq("busy cleared: split, once, claim done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done], [1, true]);
   eq("emuBusy: from the split until the dock shows", [emuBusy(W.st), emuBusy(null)], [false, false]);
   const B = app(), V = B.window("w1");
-  B.leases = lease([["office", "t142", 900]]);
+  B.leases = lease([["lap", "t142", 900]]);
   B.noPane = Infinity;
   await steps(B, [V], 1e12, 9000);
   eq("emuBusy: true while the pane has not shown", [splits(B).length, emuBusy(V.st)], [1, true]);
@@ -357,7 +394,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // the machine's layout is not ready (cold start, reconnect): no claim, then one once it is
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   A.machines = [{ name: "server", layout: "loading" }];
   let t = await steps(A, [W], 1e12, 30000);
   eq("layout not ready: no claim, no split", [A.claim("server/t142"), splits(A).length], [null, 0]);
@@ -368,14 +405,14 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // the split gives no pane: not marked done; the claim goes stale and the dock is tried again, once
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   A.noPane = 1;
   let t = await steps(A, [W], 1e12, 16000);
   eq("no pane: not done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done, emuBusy(W.st)], [1, false, false]);
   await steps(A, [W], t, 20000);
   eq("no pane: tried again, then done", [splits(A).length, parseEmuClaim(A.claim("server/t142")).done], [2, true]);
   const B = app(), V = B.window("w1");
-  B.leases = lease([["office", "t142", 900]]);
+  B.leases = lease([["lap", "t142", 900]]);
   B.noPane = Infinity;
   await steps(B, [V], 1e12, 120000);
   eq("no pane ever: two tries and no more, never done", [splits(B).length, parseEmuClaim(B.claim("server/t142")).done], [2, false]);
@@ -383,12 +420,12 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 
 { // pane.split throws: the claim goes stale and is taken over once
   const A = app(), W = A.window("w1");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   A.throws = 1;
   await steps(A, [W], 1e12, 60000);
   eq("run throws: taken over once, then done", [splits(A).length, A.panes.filter(x => x.mod).length, parseEmuClaim(A.claim("server/t142")).done], [2, 1, true]);
   const B = app(), V = B.window("w1");
-  B.leases = lease([["office", "t142", 900]]);
+  B.leases = lease([["lap", "t142", 900]]);
   B.throws = Infinity;
   await steps(B, [V], 1e12, 120000);
   eq("run always throws: two tries only", [splits(B).length, B.panes.filter(x => x.mod).length], [2, 0]);
@@ -397,14 +434,14 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // focus on a layout terminal block ({pane: null, terminal}): pane.focus {terminal}
   const A = app(), W = A.window("w1");
   W.focus = { pane: null, terminal: "server/t1" };
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   await settle(A, [W], 1e12);
   eq("focus restore: terminal block", [A.log.some(l => l.endsWith('pane.focus {"terminal":"server/t1"}')), W.focus], [true, { pane: null, terminal: "server/t1" }]);
 }
 
 { // busy for longer than a claim stays fresh (20 s), two windows: the other window takes it over; one split
   const A = app(), W1 = A.window("w1"), W2 = A.window("w2");
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   W1.busy = true;
   let t = await steps(A, [W1], 1e12, 8000);
   eq("busy window holds the claim", [parseEmuClaim(A.claim("server/t142"))?.win, splits(A).length], ["w1", 0]);
@@ -416,7 +453,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
   const A = app(), W = A.window("w1");
   A.terms.push({ address: "box/t1", labels: {} });
   A.panes.push({ pane: "box/pX", terminal: "box/t1", tab: "box/tb9" });
-  A.leases = lease([["office", "box/t1", 900]]);
+  A.leases = lease([["lap", "box/t1", 900]]);
   A.machines = [{ name: "box", layout: "loading" }, { name: "server", layout: "ready" }];
   let t = await steps(A, [W], 1e12, 30000);
   eq("box not ready (server ready): no claim", [A.claim("box/t1"), splits(A).length], [null, 0]);
@@ -428,7 +465,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // the lease machine can't be read for 30 s: the shared list of live emulators is emptied
   const A = app(), W = A.window("w1"), seen = [];
   W.api.share = (text) => seen.push(text);
-  A.leases = lease([["office", "t142", 900]]);
+  A.leases = lease([["lap", "t142", 900]]);
   let t = await steps(A, [W], 1e12, 10000);
   A.failRead = true;
   await steps(A, [W], t, 40000);
@@ -438,7 +475,7 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // the sidebar's list of agents with a live emulator: shared once per change
   const A = app(), W = A.window("w1"), seen = [];
   W.api.share = (text) => seen.push(text);
-  A.leases = lease([["office", "t142", 900], ["emu", "t9", 950]]);
+  A.leases = lease([["lap", "t142", 900], ["emu", "t9", 950]]);
   const t = await settle(A, [W], 1e12);
   A.leases = "now=1000\n";
   await settle(A, [W], t);
@@ -448,13 +485,13 @@ const lease = (rows) => leaseText(rows.map(([slot, terminal, since]) => [slot, {
 { // the board's device list: [{ slot, address }] by slot, shared once per change, emptied with the leases
   const A = app(), W = A.window("w1"), seen = [];
   W.api.shareDevs = (devs) => seen.push(devs);
-  A.leases = lease([["office", "t142", 900], ["emu", "t9", 950]]);
+  A.leases = lease([["lap", "t142", 900], ["emu", "t9", 950]]);
   let t = await settle(A, [W], 1e12);
   t = await settle(A, [W], t);
   A.leases = "now=1000\n";
   await settle(A, [W], t);
   eq("devices: shared on change only, by slot, then emptied", seen,
-    [[{ slot: "emu", address: "server/t9" }, { slot: "office", address: "server/t142" }], []]);
+    [[{ slot: "emu", address: "server/t9" }, { slot: "lap", address: "server/t142" }], []]);
 }
 
 // ---- the sizer (fit.js): which moves of the shared split a dock makes ----
@@ -529,7 +566,7 @@ eq("dockResize: wider moves the dock's left border, narrower the agent's right o
 }
 { // a second column right of the dock (agent | dock | column): the dock sizes itself by the border it shares with the
   // agent and never moves the column. Herdr's pane.resize moves the border on the named side, else the other one
-  // (probed on laptop 2026-12-15); the dock's old "right" step widened it into the column, three tries over.
+  // (probed on lap-ssh 2026-12-15); the dock's old "right" step widened it into the column, three tries over.
   const row = { ids: ["agent", "dock", "col2"], w: [1120, 1120, 2250] };
   const resize = ({ pane, direction, px }) => {
     const i = row.ids.indexOf(pane), last = row.ids.length - 1;
@@ -860,15 +897,15 @@ eq("three devices: focus + thumb + 80", [L3.thumb > 0, L3.thumb < L3.phone, L3.w
 eq("target: capped at 40% of the pair", [targetWidth(416, 2000), targetWidth(416, 900), targetWidth(416, 0)], [416, 360, 416]);
 eq("rail", RAIL, 52);
 eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), closeDue(5, 0, 60000)], [true, true]);
-// The props name the core as the window that split the dock does (desk: "build"); laptop calls the same
+// The props name the core as the window that split the dock does (desk: "build"); lap-ssh calls the same
 // core "server". Each window must still find the dock's pane, so the dock can name itself and close when the leases
-// end (2026-12-15: a dock split from desk stayed open on laptop as "nightglass-emu, waiting for a device").
+// end (2026-12-15: a dock split from desk stayed open on lap-ssh as "nightglass-emu, waiting for a device").
 {
   const props = { tab: "build/tbadb8", terminal: "build/t18m" };
-  const office = [{ pane: "server/adopt:p:t18m", tab: "server/tbadb8", terminal: "server/t18m" },
+  const lap = [{ pane: "server/adopt:p:t18m", tab: "server/tbadb8", terminal: "server/t18m" },
     { pane: "server/p884", tab: "server/tbadb8", mod: "nightglass-emu" },
     { pane: "server/pbed", tab: "server/tbcede", mod: "nightglass-emu" }];
-  const own = ownPane(office, props.tab, props.terminal);
+  const own = ownPane(lap, props.tab, props.terminal);
   eq("own pane: found in a window that names the core differently, with that window's addresses",
     own && [own.pane.pane, own.tab, own.terminal], ["server/p884", "server/tbadb8", "server/t18m"]);
   eq("own pane: the opening window's own names still match",
@@ -876,7 +913,7 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
   eq("own pane: a local tab (no machine part) gives a bare terminal",
     ownPane([{ pane: "p1", tab: "tbadb8", mod: "nightglass-emu" }], props.tab, props.terminal)?.terminal, "t18m");
   eq("own pane: another tab's dock, a terminal pane, no tab: none",
-    [ownPane(office, "build/tbzzz", "x"), ownPane(office.slice(0, 1), props.tab, "x"), ownPane(office, null, null)],
+    [ownPane(lap, "build/tbzzz", "x"), ownPane(lap.slice(0, 1), props.tab, "x"), ownPane(lap, null, null)],
     [null, null, null]);
 }
 { // whose dock: by its name, else by its place right after the agent's pane
@@ -915,6 +952,11 @@ eq("self-close: two empty reads and more than 10 s", [closeDue(2, 0, 10001), clo
     [sm(d("d1"), t("a")), sm(t("b"), d("d1", "Emulators · a"), t("a")), sm(t("a"), t("b")), sm(t("a"), d("d1", null, { zoomed: true })), seamless([], null)], [false, false, false, false, false]);
 }
 eq("self-close: never inside the first 10 s, never on one read",[closeDue(9, 0, 10000), closeDue(9, 5000, 14999), closeDue(1, 0, 60000), closeDue(0, 0, 60000)], [false, false, false, false]);
+{
+  const dock = { pane: "p9", tab: "tb1" }, other = { pane: "p7", tab: "tb2" };
+  eq("self-close: beside another pane it closes only itself", closeCommand(dock, [other, { pane: "p1", tab: "tb1" }, dock]), ["pane.close", { pane: "p9" }]);
+  eq("alone in its tab: the tab goes, and Herdr does not ask about a space with nothing in it", closeCommand(dock, [other, dock]), ["tab.close", { id: "tb1", confirmed: true }]);
+}
 eq("total after a resize: scaled with the dock's width", [rescaleTotal(1000, 400, 500), rescaleTotal(1000, 400, 300), rescaleTotal(1000, 0, 300), rescaleTotal(null, 400, 300)], [1250, 750, 1000, null]);
 eq("resize: narrower is right, wider is left", [resizeStep(546, 416), resizeStep(300, 416), resizeStep(415, 416)],
   [{ direction: "right", px: 130 }, { direction: "left", px: 116 }, null]);

@@ -90,10 +90,13 @@ eq("sentences", [say({ pane: "p2" }), say({ tab: "tb2" }), say({ tab: "tb3" })],
   ["2 agents are open in this tab.", "Closing it ends them all."],
   ["Claude Code has finished in this tab.", "Closing it ends the agent and closes the space “two”."]]);
 
-const labels = (t) => menuItems(t, PANES, TERMS).map(i => i[0]);
+const labels = (t, card) => menuItems(t, PANES, TERMS, card).map(i => i[0]);
 eq("menu", labels({ pane: "p2", terminal: "server/t2" }), ["Rename", "Split right", "Split down", "Zoom", "Use Herdr right-click menu", "Close pane"]);
 eq("menu of a mod pane", labels({ pane: "p6", terminal: null }), ["Rename", "Split right", "Split down", "Zoom", "Close pane"]);
 eq("menu of a terminal outside a tab", labels({ pane: "block", terminal: "server/t9" }), ["Send right-clicks to pane", "Send back to lead"]);
+
+eq("menu of a card on the Board: nothing that changes a tab out of sight", [labels({ pane: "p2", terminal: "server/t2" }, true), labels({ pane: "gone", terminal: "server/t2" }, true)], [["Rename", "Close"], []]);
+eq("its Close asks as the others do", menuItems({ pane: "p2" }, PANES, TERMS, true)[1].slice(2), ["pane.close", { pane: "p2" }]);
 
 const past = ["sidebar.js", "strip.js", "board.js", "main.js", "deviceui.js"].flatMap(f => src(f).split("\n").filter(l => /run\("(pane\.close|tab\.close|terminal\.kill)"/.test(l) || /mod: "menu".*tab: "pane"/.test(l)).map(l => `${f}: ${l.trim()}`));
 eq("nothing closes past the question", past, []);

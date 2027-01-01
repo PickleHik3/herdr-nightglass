@@ -8,7 +8,7 @@ const UNDER = LEFT + 8;     // that row and its gap
 const LABELS = 52 + UNDER;  // two devices: also the label row above each phone and the meta row below (18 + 8 each)
 
 // A phone frame `w` wide around a screen of `aspect` (height / width): its bezel and height.
-export const bezel = (w) => Math.max(2, Math.round(w * 0.025));
+export const bezel = (w) => Math.max(2, Math.round(Math.min(w, 320) * 0.025));
 export const frameH = (w, aspect) => Math.round((w - 2 * bezel(w)) * aspect) + 2 * bezel(w);
 // The widest frame, at most `cap`, whose height fits `h`.
 export function widthFor(h, aspect, cap) {
@@ -22,20 +22,22 @@ export function widthFor(h, aspect, cap) {
 //   1: the phone fills the height, up to 320 wide; the dock is the phone + 96.
 //   2: side by side at one size, up to 260 each; the dock is both + 88.
 //   3: one in focus, up to 300, and two thumbnails stacked beside it; the dock is focus + thumb + 80.
-export function layoutFor(n, W, H, aspect) {
+// `wide`: a landscape view that is no phone (a web page, a desktop): up to three times as wide.
+export function layoutFor(n, W, H, aspect, wide = false) {
+  const x = wide ? 3 : 1;
   const stage = Math.max(80, H - HEAD - FOOT - 2 * PAD);
   if (n <= 1) {
-    const want = widthFor(stage - UNDER, aspect, 320);
+    const want = widthFor(stage - UNDER, aspect, 320 * x);
     const phone = Math.max(40, Math.min(want, W - 96));
     return { phone, thumb: 0, want: want + 96 };
   }
   if (n === 2) {
-    const want = widthFor(stage - LABELS, aspect, 260);
+    const want = widthFor(stage - LABELS, aspect, 260 * x);
     const phone = Math.max(40, Math.min(want, Math.floor((W - 88) / 2)));
     return { phone, thumb: 0, want: 2 * want + 88 };
   }
   const thumbOf = (pw) => widthFor(Math.floor((frameH(pw, aspect) - 16 - 2 * (22 + LEFT + 6)) / 2), aspect, 160);
-  const want = widthFor(stage - LABELS, aspect, 300);
+  const want = widthFor(stage - LABELS, aspect, 300 * x);
   let phone = want;
   while (phone > 40 && phone + thumbOf(phone) + 80 > W) phone--;
   return { phone, thumb: thumbOf(phone), want: want + thumbOf(want) + 80 };
@@ -72,7 +74,7 @@ export const closeDue = (empty, openedAt, now) => empty >= CLOSE_READS && now - 
 // The dock's own pane among `panes` (Herdr's panes()), for the props' `tab` and `terminal`, with those two as this
 // window names them: { pane, tab, terminal }, or null. An address is "<machine>/<id>" (no machine part: this
 // computer), and every window names the machines itself, while the ids are the core's. The props carry the names of
-// the window that split the dock (desk calls build's core "build", laptop calls it "server"), so the
+// the window that split the dock (two computers can have two names for one machine), so the
 // pane is found by the tab's id, and the agent terminal, in the same core as its tab, takes the tab's machine part.
 // Among a tab's docks it is the one of this agent (leases.js dockOf); else the only one no agent has: this copy runs
 // in some dock of the tab, and the others are taken. null when that is not clear (it closes that pane, so no guess).
@@ -86,6 +88,12 @@ export function ownPane(panes, tab, terminal) {
   const machine = p.tab.slice(0, p.tab.lastIndexOf("/") + 1);
   return { pane: p, tab: p.tab, terminal: typeof terminal === "string" && terminal ? machine + bareId(terminal) : null };
 }
+
+// How the dock closes itself. Alone in its tab (its agent's pane is closed), the tab goes, and with the last tab its
+// space, as they would have gone with the agent. `confirmed`: pane.close on a space's last pane opens Herdr's "Close
+// space?", and the dock tries again every few seconds: one more such question on top each time.
+export const closeCommand = (me, panes) => (panes ?? []).some(p => p.tab === me.tab && p.pane !== me.pane)
+  ? ["pane.close", { pane: me.pane }] : ["tab.close", { id: me.tab, confirmed: true }];
 
 // The pane or window was resized by something other than the dock's own steps: the dock went from `base` to `w`, so
 // the dock and agent pane together (`total`) changed by the same ratio (Herdr keeps split ratios on a window resize).

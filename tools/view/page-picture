@@ -1,0 +1,19 @@
+#!/bin/sh
+# page-picture: prints a picture (PNG) of a web page, for a view's "picture" command (FOR-AGENTS.md, Screens).
+#   page-picture <http or https address> [width] [height]
+# It opens the page anew each time, in a browser profile of its own that is deleted afterwards: nobody is signed in.
+# Needs Chromium or Chrome.
+set -eu
+url=${1:-} w=${2:-1280} h=${3:-800} b=
+case $url in http://*|https://*) ;; *) echo "not a web address: '$url'" >&2; exit 1;; esac
+for p in chromium chromium-browser google-chrome google-chrome-stable; do
+  command -v "$p" >/dev/null 2>&1 && { b=$p; break; }
+done
+[ -n "$b" ] || { echo "no Chromium or Chrome on this computer" >&2; exit 1; }
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+trap 'exit 1' INT TERM HUP
+"$b" --headless --hide-scrollbars --mute-audio --no-first-run --password-store=basic --user-data-dir="$d/profile" --window-size="$w,$h" \
+  --screenshot="$d/page.png" "$url" </dev/null >/dev/null 2>"$d/err" || true
+[ -s "$d/page.png" ] || { tail -n 1 "$d/err" >&2; exit 1; }
+cat "$d/page.png"

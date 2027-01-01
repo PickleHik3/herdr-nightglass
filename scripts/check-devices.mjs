@@ -7,43 +7,45 @@ import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICE_SCRIPT, parseDevices, deviceList, deviceNamed, heldBy, isUnused, deviceNote, parseRun, startDevices, BAN_SCRIPT, BAN_MS, banDone, isBanned, IDLE_MS, GONE_MS, READ_MS } from "../mods/nightglass/devices.js";
-import { spanText, liveLeases } from "../mods/nightglass/leases.js";
+import { spanText, liveLeases, useViews } from "../mods/nightglass/leases.js";
+import { text as viewsText, SITE } from "./fixture-views.mjs";
 
 let failed = 0;
 const eq = (name, got, want) => {
   const g = JSON.stringify(got), w = JSON.stringify(want);
   if (g === w) console.log("ok  ", name); else { failed++; console.log("FAIL", name, "\n  got ", g, "\n  want", w); }
 };
+useViews(viewsText());
 const NOW = 1_800_000_000, MS = NOW * 1000, MIN = 60;
 const S1 = "11111111-2222-3333-4444-555555555555", S2 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const lease = (slot, o = {}) => [`@lease ${slot}`, `owner=${o.owner ?? S1}`, `purpose=${o.purpose ?? "work"}`, `expires=${NOW + (o.left ?? 30) * MIN}`,
   "started_emu=1", `since=${NOW - (o.age ?? 60) * MIN}`, ...(o.serial ? [`serial=${o.serial}`] : []), `terminal=${o.term ?? "t1"}`, `terminal_core=${o.core ?? "default"}`, ""].join("\n");
 const text = (leases, facts, now = NOW) => [`now=${now}`, ...leases, "@@devices", ...facts].join("\n");
-const TARGETS = ["phone tablet np2:5555", "phone surface 10.0.0.9:5555", "slot office 127.0.0.1:5555", "slot desk 127.0.0.1:5561", "slot desk2 127.0.0.1:5563"];
+const TARGETS = ["phone handset handset.lan:5555", "phone surface 192.0.2.9:5555", "slot lap 127.0.0.1:5555", "slot desk 127.0.0.1:5561", "slot desk2 127.0.0.1:5563"];
 const list = (leases, facts, st = {}, now = MS) => deviceList(parseDevices(text(leases, facts)), now, st);
 const used = (n, minAgo) => `used ${n} ${MS - minAgo * MIN * 1000}`;
 
 {
-  const l = list([lease("emu"), lease("office", { left: 54 })], [...TARGETS, "up emulator-5554", "up np2:5555", `session ${S1}`, used("emu", 0), used("office", 18)]);
-  eq("slots first, then the connected phone; an unconnected one is left out", l.map(d => d.name), ["emu", "emu2", "office", "desk", "desk2", "tablet"]);
-  eq("in use, idle, free", ["emu", "office", "desk2"].map(n => isUnused(deviceNamed(l, n))), [false, true, false]);
-  eq("one agent, two devices", heldBy(l, "server/t1").map(d => d.name), ["emu", "office"]);
-  eq("time left", deviceNamed(l, "office").endsAt - MS, 54 * MIN * 1000);
-  eq("notes", [deviceNote(deviceNamed(l, "office"), MS), deviceNote(deviceNamed(l, "emu"), MS), deviceNote(deviceNamed(l, "emu2"), MS), deviceNote(deviceNamed(l, "desk"), MS, "up"), deviceNote(deviceNamed(l, "desk2"), MS), deviceNote(deviceNamed(l, "tablet"), MS)],
+  const l = list([lease("emu"), lease("lap", { left: 54 })], [...TARGETS, "up emulator-5554", "up handset.lan:5555", `session ${S1}`, used("emu", 0), used("lap", 18)]);
+  eq("slots first, then the connected phone; an unconnected one is left out", l.map(d => d.name), ["emu", "emu2", "lap", "desk", "desk2", "handset"]);
+  eq("in use, idle, free", ["emu", "lap", "desk2"].map(n => isUnused(deviceNamed(l, n))), [false, true, false]);
+  eq("one agent, two devices", heldBy(l, "server/t1").map(d => d.name), ["emu", "lap"]);
+  eq("time left", deviceNamed(l, "lap").endsAt - MS, 54 * MIN * 1000);
+  eq("notes", [deviceNote(deviceNamed(l, "lap"), MS), deviceNote(deviceNamed(l, "emu"), MS), deviceNote(deviceNamed(l, "emu2"), MS), deviceNote(deviceNamed(l, "desk"), MS, "up"), deviceNote(deviceNamed(l, "desk2"), MS), deviceNote(deviceNamed(l, "handset"), MS)],
     ["idle 18m · work", "work", "stopped", "running", "", "connected"]);
 }
 { // what the Board streams (emu.js shares liveLeases): a device only while it is leased, connected or not
-  const up = [...TARGETS, "phone handset handset:5555", "up np2:5555", "up handset:5555"];
+  const up = [...TARGETS, "phone tablet tablet:5555", "up handset.lan:5555", "up tablet:5555"];
   const streams = (leases) => liveLeases(parseDevices(text(leases, up)), NOW).map(l => l.slot);
-  eq("board: tablet and the handset connected, not leased: neither", streams([lease("emu")]), ["emu"]);
-  eq("board: tablet leased, then its lease run out", [streams([lease("tablet", { term: "t2" })]), streams([lease("tablet", { term: "t2", left: -1 })])], [["tablet"], []]);
-  eq("a connected phone is still listed, once", list([], up).filter(d => d.phone).map(d => [d.name, d.leased, d.up]), [["tablet", false, true], ["handset", false, true]]);
+  eq("board: handset and the tablet connected, not leased: neither", streams([lease("emu")]), ["emu"]);
+  eq("board: handset leased, then its lease run out", [streams([lease("handset", { term: "t2" })]), streams([lease("handset", { term: "t2", left: -1 })])], [["handset"], []]);
+  eq("a connected phone is still listed, once", list([], up).filter(d => d.phone).map(d => [d.name, d.leased, d.up]), [["handset", false, true], ["tablet", false, true]]);
 }
 eq("an expired lease is free", deviceNamed(list([lease("emu", { left: -1 })], []), "emu").leased, false);
 eq("never used: idle since it was taken", deviceNamed(list([lease("emu", { age: 25 })], [`session ${S1}`]), "emu").idleAt, MS - 25 * MIN * 1000);
 eq("just taken: not idle, whatever the last holder did", deviceNamed(list([lease("emu", { age: 1 })], [used("emu", 300)]), "emu").idleAt, null);
 eq("a command still running: in use, whatever the log says", isUnused(deviceNamed(list([lease("emu")], [used("emu", 47), "busy emu"]), "emu")), false);
-eq("a phone given by host name, connected by address", list([], ["phone tablet np2:5555", "addr tablet 100.1.2.3:5555", "up 100.1.2.3:5555"]).slice(5).map(d => [d.name, d.up]), [["tablet", true]]);
+eq("a phone given by host name, connected by address", list([], ["phone handset handset.lan:5555", "addr handset 192.0.2.3:5555", "up 192.0.2.3:5555"]).slice(5).map(d => [d.name, d.up]), [["handset", true]]);
 eq("used through its serial", deviceNamed(list([lease("emu")], [used("emu", 40), used("emulator-5554", 1)]), "emu").idleAt, null);
 eq("a leased phone that isn't connected, and one leased by serial", list([lease("surface", { term: "t2" }), lease("emulator-5586")], TARGETS).slice(5).map(d => [d.name, d.leased, d.address]),
   [["surface", true, "server/t2"], ["emulator-5586", true, "server/t1"]]);
@@ -64,33 +66,39 @@ eq("a terminal of another core: leased, no agent", (({ leased, address }) => [le
   eq("no sessions readable: never gone", [1, 2].map(() => gone(list([lease("emu")], [used("emu", 5)], n))), [false, false]);
 }
 { // banned emulators
-  const l = list([lease("emu")], [...TARGETS, "up np2:5555", "ban emu", "ban desk2", "ban tablet"]);
+  const l = list([lease("emu")], [...TARGETS, "up handset.lan:5555", "ban emu", "ban desk2", "ban handset"]);
   eq("banned: leased or not, never a phone", l.filter(d => d.banned).map(d => [d.name, d.leased]), [["emu", true], ["desk2", false]]);
   const emu = deviceNamed(l, "emu"), desk = deviceNamed(l, "desk"), at = (ago, banned) => ({ emu: { banned, at: MS - ago } });
   eq("a click holds over a read that was under way, then the reads count", [isBanned(emu, at(1000, false), MS), isBanned(emu, at(BAN_MS, false), MS), isBanned(emu, undefined, MS), isBanned(desk, at(0, true), MS)], [false, true, true, false]);
   eq("ad's answer is read: an older one prints its help and exits 0", [banDone({ code: 0, stdout: "local-1: banned, no agent may use it\n" }, true), banDone({ code: 0, stdout: "local-1: agents may use it\n" }, false), banDone({ code: 0, stdout: "help" }, true), banDone({ code: 1, stdout: "" }, true), banDone(null, false)], [true, true, false, false, false]);
+}
+{ // a view that is no Android device: always listed, never banned, and nobody can say it is idle or left behind
+  useViews(viewsText({ site: SITE }));
+  const facts = [`session ${S2}`, "ban site"], st = {}, l = [1, 2].map(() => list([lease("site", { age: 300 })], facts, st))[1], d = deviceNamed(l, "site");
+  eq("another view: in use as long as its lease runs", [d.view, d.leased, d.banned, d.idleAt, d.gone, isUnused(d), deviceNamed(list([], facts), "site").leased], [true, true, false, null, false, false, false]);
+  useViews(viewsText());
 }
 { // the lease machine's clock is 100 s ahead, and jitters
   const st = {}, a = list([lease("emu")], [], st, MS - 100_000), b = list([lease("emu")], [], st, MS - 101_500);
   eq("times on this computer's clock, steady", [deviceNamed(a, "emu").endsAt, deviceNamed(b, "emu").endsAt], [MS - 100_000 + 30 * MIN * 1000, MS - 100_000 + 30 * MIN * 1000]);
 }
 eq("spans", [spanText(-5), spanText(59_000), spanText(27 * 60000), spanText(65 * 60000)], ["<1m", "<1m", "27m", "1h 05m"]);
-eq("ad devices", parseRun("x\nemulators: desk2 (stopped, free)  desk (up, leased)  office (unreachable, asleep? w wake, free)  emu (up, leased)  | start: ad -s NAME emu start"),
-  { desk2: "stopped", desk: "up", office: "unreachable", emu: "up" });
+eq("ad devices", parseRun("x\nemulators: desk2 (stopped, free)  desk (up, leased)  lap (unreachable, asleep? w wake, free)  emu (up, leased)  | start: ad -s NAME emu start"),
+  { desk2: "stopped", desk: "up", lap: "unreachable", emu: "up" });
 eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
 
 { // the script, for real
   const home = mkdtempSync(join(tmpdir(), "ng-devices-")), now = Math.floor(Date.now() / 1000), S = join(home, ".local/state/ad");
   for (const d of [join(S, "leases"), join(S, "log"), join(home, ".config/ad"), join(home, ".claude_x/sessions")]) mkdirSync(d, { recursive: true });
   const put = (slot, owner, exp, since) => writeFileSync(join(S, "leases", slot), `owner=${owner}\npurpose=p q\nexpires=${exp}\nstarted_emu=1\nsince=${since}\nterminal=t9\nterminal_core=default\n`);
-  put("office", S1, now + 3600, now - 7200); put("emu", S2, now + 600, now - 7200); put("desk", S1, now - 5, now - 7200);
-  writeFileSync(join(home, ".config/ad/targets"), "# c\ntablet localhost drop=termux # x\noffice 127.0.0.1:5555 via=h start=a stop=b\ntablet-laptop 1.2.3.4:5555 via=h # start=no\n");
+  put("lap", S1, now + 3600, now - 7200); put("emu", S2, now + 600, now - 7200); put("desk", S1, now - 5, now - 7200);
+  writeFileSync(join(home, ".config/ad/targets"), "# c\nhandset localhost drop=termux # x\nlap 127.0.0.1:5555 via=h start=a stop=b\nhandset-lap 192.0.2.4:5555 via=h # start=no\n");
   writeFileSync(join(home, `.claude_x/sessions/${process.pid}.json`), `{"pid":${process.pid},"sessionId":"${S1}","cwd":"/x","formerNames":[{"name":"n","sessionId":"${S2}"}]}`); // no newline at its end, as Claude writes it
   writeFileSync(join(home, ".claude_x/sessions/999999999.json"), `{"pid":999999999,"sessionId":"${S2}"}`);
   const row = (minAgo, target, cmd, args = "", exit = 0, err = "", mins = 0) => `{"t":${(now - (minAgo + mins) * 60) * 1000},"ms":${mins * 60000 + 5},"run":"","target":"${target}","cmd":"${cmd}","args":"${args}","exit":${exit}${err ? `,"err":"${err}"` : ""}}`;
   writeFileSync(join(S, "log/2026-01-01.jsonl"), row(90, "emu", "tap") + "\n" + row(80, "emu", "logcat", "", 0, "", 47) + "\n");
-  writeFileSync(join(S, "log/2026-01-02.jsonl"), [row(50, "office", "tap"), row(18, "office", "top", 'say \\"target\\":\\"emu\\"'), row(9, "office", "tap", "", 1, "office is leased by x"),
-    row(3, "office", "lease", "acquire"), row(2, "office", "ban"), row(2, "office", "tap", "", 1, "Laptop is banned: the user switched it off"), row(1, "", "devices")].join("\n") + "\n");
+  writeFileSync(join(S, "log/2026-01-02.jsonl"), [row(50, "lap", "tap"), row(18, "lap", "top", 'say \\"target\\":\\"emu\\"'), row(9, "lap", "tap", "", 1, "lap is leased by x"),
+    row(3, "lap", "lease", "acquire"), row(2, "lap", "ban"), row(2, "lap", "tap", "", 1, "lap-old is banned: the user switched it off"), row(1, "", "devices")].join("\n") + "\n");
   writeFileSync(join(S, "leases/.ban.desk2"), "said=x\n"); writeFileSync(join(S, "leases/.ban.emu.tmp"), "said=x\n");
   mkdirSync(join(home, "android-control"));
   writeFileSync(join(home, "android-control/ad"), "#!/usr/bin/env bash\nread -r _\n");
@@ -98,14 +106,14 @@ eq("limits", [IDLE_MS, GONE_MS], [600000, 120000]);
   await new Promise(r => setTimeout(r, 150));
   try {
     const p = parseDevices(execFileSync("sh", ["-c", DEVICE_SCRIPT], { env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" }));
-    eq("script: targets", p.targets, [{ name: "tablet", serial: "localhost:5555", phone: true, addr: "127.0.0.1:5555" }, { name: "office", serial: "127.0.0.1:5555", phone: false }, { name: "tablet-laptop", serial: "1.2.3.4:5555", phone: true }]);
+    eq("script: targets", p.targets, [{ name: "handset", serial: "localhost:5555", phone: true, addr: "127.0.0.1:5555" }, { name: "lap", serial: "127.0.0.1:5555", phone: false }, { name: "handset-lap", serial: "192.0.2.4:5555", phone: true }]);
     eq("script: banned emulators", [...p.banned], ["desk2"]);
     eq("script: only sessions that run", [...p.sessions], [S1]);
-    eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["office", 18], ["emu", 80]]);
+    eq("script: last use, not lease commands, refusals or quoted text, also from the day before", [...p.used].map(([k, t]) => [k, Math.round((now - t / 1000) / 60)]), [["lap", 18], ["emu", 80]]);
     eq("script: a running command, not one waiting for a lease, nor a ban", ["ng-dev", "ng-other", "ng-ban"].map(n => p.busy.has(n)), [true, false, false]);
     p.busy.clear(); // the real devices of this computer: `ps` sees them from the made-up home too
     const l = deviceList(p, Date.now());
-    eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["office", true, "p q"]]);
+    eq("script: the list", l.filter(d => d.leased).map(d => [d.name, d.idleAt != null, d.purpose]), [["emu", true, "p q"], ["lap", true, "p q"]]);
   } finally { for (const c of run) c.kill(); rmSync(home, { recursive: true, force: true }); }
 }
 { // the hook: one read at a time, nothing without the machine, nothing stale

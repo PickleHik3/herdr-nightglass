@@ -1,10 +1,11 @@
-// nightglass: opens the emulator dock (mods/nightglass-emu) beside an agent that leased an Android emulator.
+// nightglass: opens the dock (mods/nightglass-emu) beside an agent that shows a view: an emulator it leased, or anything
+// else in the views file (leases.js).
 // The sidebar's timer runs emuTick every second (main.js, desktop only). Every 5 s it reads the leases on the lease
 // machine (leases.js); for each live lease whose terminal has a pane and no dock of its own yet (leases.js dockOf: each
 // agent has its own, beside it), it splits that pane to the right with the dock. The dock sizes itself and closes its
 // own pane when the leases end.
 // No imports from Herdr: its calls come in as `api`, so node can test this file (scripts/check-emu.mjs).
-import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, leaseMachine, useLeaseMachine, DOCK_MOD, dockOf } from "./leases.js";
+import { liveLeases, parseLeases, leaseAddress, LEASE_SCRIPT, leaseMachine, useLeaseMachine, viewsKnown, DOCK_MOD, dockOf } from "./leases.js";
 
 const LEASE_MS = 5000;     // how often the leases are read
 const SETTLE_MS = 2000;    // a lease is acted on after being seen without a dock this long (startup, other windows)
@@ -67,9 +68,9 @@ export const phoneUnzoom = (list, panes) => {
   return (panes ?? []).filter(p => p.zoomed && tabs.has(p.tab)).map(p => p.pane);
 };
 // The live emulators and their agents, for the board's Emulators panel (board.js, emuboard.js): a shared value,
-// [{ slot, address }] by slot. Empty when none (or the lease machine can't be read, as for the live list).
+// [{ slot, address, target? }] by slot. Empty when none (or the lease machine can't be read, as for the live list).
 export const EMU_DEVS_KEY = "nightglass.emu.devs";
-const devList = (leases) => [...leases].sort((a, b) => a.slot.localeCompare(b.slot)).map(l => ({ slot: l.slot, address: leaseAddress(l) }));
+const devList = (leases) => [...leases].sort((a, b) => a.slot.localeCompare(b.slot)).map(l => ({ slot: l.slot, address: leaseAddress(l), ...(l.target ? { target: l.target } : {}) }));
 
 // One step. `state`: newEmuState(). `api`: { panes, terminals, focused, run, readLeases() -> Promise<string>,
 // label(address, value) -> Promise, machines?, busy?() -> bool, share?(text) }. One claim or one split at a time per
@@ -207,7 +208,7 @@ export function startEmuLauncher(cx, h) {
   const state = newEmuState();
   const ok = (r) => { if (r.code !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
   const api = { run: h.run, panes: h.panes, terminals: h.terminals, focused: h.focused, machines: h.machines, busy: h.busy,
-    // No machine of that name (a gallery install without one): nothing to read, no exec.
+    // No views, or no machine of that name: nothing to read, no exec.
     readLeases: () => {
       const ms = h.machines?.();
       if (!useLeaseMachine(ms)) return Promise.resolve("now=\n");
@@ -217,6 +218,7 @@ export function startEmuLauncher(cx, h) {
     share: (text) => { if (h.shared?.(EMU_LIVE_KEY) !== text) h.setShared?.(EMU_LIVE_KEY, text); },
     shareDevs: (devs) => { if (JSON.stringify(h.shared?.(EMU_DEVS_KEY) ?? []) !== JSON.stringify(devs)) h.setShared?.(EMU_DEVS_KEY, devs); } };
   cx.timer.every(1000, () => {
+    if (!viewsKnown()) return; // main.js reads the views file
     if (h.hidden?.()) { state.failedAt = null; state.okAt = null; state.startAt = null; return; } // starts afresh when shown
     try { emuTick(state, api, Date.now()); } catch { state.pending = null; state.claim = null; }
   });

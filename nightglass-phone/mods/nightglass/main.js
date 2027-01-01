@@ -16,10 +16,12 @@
 //            (closeask.js; the layout's `terminal_menu` opens it with Herdr's own props)
 // Data comes from Herdr's live state; see data.js. Colors and icons: lib.js.
 import { View, div } from "gpui-kit";
-import { props, closeOverlay, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout } from "herdr";
+import { props, closeOverlay, exec, hc, run, shared, setShared, settings, panes, spaces, terminals, focused, machines, layout, appHome } from "herdr";
+import { readFile } from "fs/promises";
 import { oneRead } from "./live.js";
 import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, renderColorsPopup, loadAgents, prefetchAgents } from "./sidebar.js";
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
+import { titleStatsShown, sidebarHidden } from "./titlestats.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals, boardScrolls } from "./board.js";
 import { renderBoardTerm, staysOnBoard, syncSide } from "./boardterm.js";
@@ -29,6 +31,7 @@ import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
 import { startEmuLauncher, emuBusy, PHONE_ZOOM_KEY, phoneUnzoom } from "./emu.js";
 import { startTb, tbBusy } from "./tbplace.js";
 import { startDevices } from "./devices.js";
+import { loadViews, VIEWS_FILE } from "./leases.js";
 import { renderDevicesPopup, loadRun } from "./deviceui.js";
 import { syncSeam } from "./seam.js";
 import { overlayTick } from "./outline.js";
@@ -80,6 +83,10 @@ export default class Nightglass extends View {
     if (POPUPS.includes(role)) startEnter(this, cx);
     if (role === "close") { const { target } = props(); closeOverlay(this.overlayId); requestClose(target); return; }
     if (role === "closeask" || (!role && props()?.tab === "pane")) { this.handle = cx.focus_handle(); this.handle.focus(); }
+    // The screens agents can show (leases.js), from the person's own file; an edit counts within a few seconds.
+    const views = (cx) => cx.spawn(async (cx) => { if (await loadViews(() => readFile(`${appHome()}/${VIEWS_FILE}`, "utf8"))) cx.notify(); });
+    views(cx);
+    cx.timer.every(1000, live(views));
     if (role === "sidebar") {
       adoptThemes("nightglass"); // once per layout: the two-theme set's names (lib.js)
       restoreZoom();
@@ -95,6 +102,19 @@ export default class Nightglass extends View {
         pollUsage(this, cx);
         cx.timer.every(5000, live((cx) => pollUsage(this, cx)));
       }
+    }
+    // The stats and the usage rings in the title row (titlestats.js), read at once when they come on.
+    if (role === "titlebar") {
+      this.usageM = usageMachine();
+      let on = false;
+      cx.timer.every(1000, live((cx, back) => {
+        const was = on; on = titleStatsShown();
+        if (!on) return;
+        this.openState = undefined;
+        this.pollStats(cx, back || !was);
+        if (sidebarHidden()) pollUsage(this, cx);
+      }));
+      cx.timer.every(30000, live((cx) => { if (on) cx.notify(); }));
     }
     // hdw workers without a pane get one in a "workers N" tab (hdw.js). The sidebar runs it: one per window, desktop only (the phone layout has no sidebar block).
     // Windows on every device race for a worker through its `hdw.placed` core label; this window's id is new at each
@@ -129,7 +149,6 @@ export default class Nightglass extends View {
       if (boardEnabled()) pollQuestions(cx, snapshot().rows);
       cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
       cx.timer.every(30000, live((cx) => cx.notify()));
-      cx.timer.every(1000, live(() => syncSide(snapshot().rows)));
     }
     if (["sidebar", "pane", "spaces", "board", "boardterm", "titlebar"].includes(role)) {
       cx.timer.every(1000, (cx) => {
@@ -151,6 +170,7 @@ export default class Nightglass extends View {
         if (on !== this.pulse || b !== this.boardOn) { this.pulse = on; this.boardOn = b; cx.notify(); }
       });
     }
+    if (role === "boardterm") cx.timer.every(1000, live(() => syncSide(snapshot().rows)));
     if (role === "devices") { loadRun(this, cx); cx.timer.every(5000, (cx) => { loadRun(this, cx); cx.notify(); }); } // the times run on
     if (role === "newmenu") prefetchAgents(cx);
     if (role === "agentmenu") loadAgents(this, props().machine, cx);
@@ -217,10 +237,10 @@ export default class Nightglass extends View {
     try { localStorage.setItem("open", JSON.stringify(this.openState)); } catch { /* storage unavailable */ }
   }
 
-  // ---- machine stats: one exec every 15 s, only while expanded, only for the open machine ----
+  // ---- machine stats: one exec every 15 s, only while they show (the full sidebar, or the title row), only for the open machine ----
   pollStats(cx, force) {
     if (windowHidden()) return; // paused while the window is hidden (callers: timers, init, focus changes)
-    if ((this.width ?? nodePx("sidebar") ?? 264) < 160) return;
+    if (this.role === "titlebar" ? !titleStatsShown() : (this.width ?? nodePx("sidebar") ?? 264) < 160) return;
     const snap = snapshot();
     const open = this.openKey(snap);
     const m = open !== null && statsMachine(snap, open);
@@ -269,7 +289,7 @@ export default class Nightglass extends View {
       case "board": return renderBoard(this);
       case "boardterm": return renderBoardTerm();
       case "pane": return renderPane(this);
-      case "titlebar": syncSeam(this); return renderTitlebar();
+      case "titlebar": syncSeam(this); return renderTitlebar(this);
       case "empty": return renderEmpty();
       case "newmenu": return renderNewMenu(this);
       case "agentmenu": return renderAgentMenu(this);

@@ -1,4 +1,4 @@
-// nightglass: the board's Emulators panel and its metro lines (the plan is emuroute.js's; board.js lays the board out).
+// nightglass: the board's panel of screens (Emulators, or Screens when a view is no Android device: leases.js) and its metro lines (the plan is emuroute.js's; board.js lays the board out).
 //   EmuMatrix: the panel, a child view of the board (cx.new), so new frames redraw only it. Its phones are view-only;
 //     a click shows the agent's terminal in the Board (boardterm.js). It streams only while the board shows and the window is visible: then the agents'
 //     docks (mods/nightglass-emu) don't, as the board covers their tabs, so one screen has one stream per device.
@@ -10,11 +10,11 @@ import { View, div, image } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
 import * as H from "herdr";
 import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
-import { slotFor, q, adbLine, DEVICES_KEY, nameOf } from "./leases.js";
+import { slotFor, q, adbLine, DEVICES_KEY, nameOf, slotHue, SLOTS } from "./leases.js";
 import { deviceNamed } from "./devices.js";
 import { leasePill } from "./deviceui.js";
 import { showInBoard } from "./boardterm.js";
-import { T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, STATIONS_H, LABEL_H, META_H, LEFT_H, ROW_GAP, GAP_L, slotHue, phoneSize } from "./emuroute.js";
+import { T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, STATIONS_H, LABEL_H, META_H, LEFT_H, ROW_GAP, GAP_L, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
@@ -36,7 +36,7 @@ export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
 // The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
 let current = { plan: null, sig: "" };
 export function setPlan(plan) {
-  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile + l.fromLeft), plan.grid.rows]) : "";
+  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address + (d.target ?? "")), plan.links.map(l => l.slot + l.tile + l.fromLeft), plan.grid.rows]) : "";
   if (sig !== current.sig) current = { plan, sig };
 }
 
@@ -69,7 +69,8 @@ export class EmuMatrix extends View {
   // Once a second: follow the plan's devices; stop every stream while the board is away, else keep them alive.
   tick(cx) {
     const want = new Map((current.plan?.tiles ?? []).map(d => [d.slot, d]));
-    for (const [s, d] of this.devs) if (!want.has(s)) { this.stopStream(d); this.devs.delete(s); }
+    // Gone, or set up anew in the views file.
+    for (const [s, d] of this.devs) if (!want.has(s) || d.src !== SLOTS[s]) { this.stopStream(d); this.devs.delete(s); }
     // This machine's name first: a slot whose emulator is here streams with its adb directly (leases.js slotFor).
     if (this.host === undefined && want.size) {
       this.host = "?";
@@ -79,8 +80,11 @@ export class EmuMatrix extends View {
     }
     if (this.host === undefined || this.host === "?") return;
     for (const [s, w] of want) {
-      if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); }
-      this.devs.get(s).address = w.address;
+      if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); cx.notify(); }
+      const d = this.devs.get(s);
+      if (!d) continue; // no such view any more
+      d.address = w.address;
+      if (d.cfg.picture && d.model !== (w.target ?? null)) { d.model = w.target ?? null; d.err = null; this.stopStream(d); cx.notify(); } // another thing to show: the next tick starts it
     }
     const on = this.active(), now = Date.now();
     for (const d of this.devs.values()) {
@@ -94,16 +98,17 @@ export class EmuMatrix extends View {
   addDev(w) {
     const cfg = slotFor(w.slot, this.host);
     if (!cfg) return;
-    this.devs.set(w.slot, { slot: w.slot, address: w.address, cfg, serial: cfg.serial, model: null, sdk: null, booted: false,
+    const pic = cfg.picture ? { booted: true, state: "live", w: cfg.w, h: cfg.h, model: w.target ?? null } : {}; // a command's pictures: nothing to ask a device
+    this.devs.set(w.slot, { slot: w.slot, src: SLOTS[w.slot], address: w.address, cfg, serial: cfg.serial, model: null, sdk: null, booted: false,
       state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: null, streaming: false, stopping: null,
-      startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false });
+      startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], ticks: [], reading: false, infoBusy: false, ...pic });
   }
   shown(d) { return d.rot % 2 ? { w: d.h, h: d.w } : { w: d.w, h: d.h }; }
   aspect(d) { const s = this.shown(d); return s.w > 0 ? s.h / s.w : 2.2; }
 
   pollInfo(cx) {
     for (const d of this.devs.values()) {
-      if (d.infoBusy) continue;
+      if (d.infoBusy || d.cfg.picture) continue;
       d.infoBusy = true;
       cx.spawn(async (cx) => {
         let r = null;
@@ -135,13 +140,15 @@ export class EmuMatrix extends View {
     const even = (n) => Math.max(2, Math.round(n / 2) * 2);
     const size = `${even(STREAM_W)}x${even(STREAM_W * s.h / s.w)}`;
     const local = !d.cfg.ssh;
-    const adb = local && d.cfg.adb.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
+    const adb = local && d.cfg.adb?.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
     d.key = `${d.slot}-${this.copy}-${++GEN}`;
     d.streamRot = d.rot;
     Object.assign(d, { streaming: true, startedAt: Date.now(), progressAt: 0, hb: null, err: null, frame: null, ticks: [] });
     d.stack.length = 0;
-    const sh = `${H.appHome()}/${EMU_DIR}/stream.sh`;
-    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", sh, this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size, String(FPS)], { timeout: 10000 })
+    const sh = (n) => `${H.appHome()}/${EMU_DIR}/${n}`;
+    const args = d.cfg.picture ? [sh("picture-stream.sh"), this.dir(d), d.cfg.picture, d.model ?? "", `${d.w}x${d.h}`, String(d.cfg.every)]
+      : [sh("stream.sh"), this.dir(d), d.serial, d.cfg.ssh ?? "-", adb, size, String(FPS)];
+    H.exec("sh", ["-c", 'test -f "$1" || exit 3; exec setsid -f sh "$@"', "sh", ...args], { timeout: 10000 })
       .then((r) => { if (r?.code !== 0) throw new Error("setsid"); })
       .catch(() => { d.streaming = false; d.err = "No stream: is the nightglass-emu mod installed?"; d.errAt = Date.now(); });
   }
@@ -233,11 +240,12 @@ export class EmuMatrix extends View {
   // `n` phones share a row, in one of `rows`.
   tile(w, n, rows) {
     const d = this.devs.get(w.slot);
+    const pic = SLOTS[w.slot]?.picture ? SLOTS[w.slot] : null; // a command's pictures, in their own shape from the first draw
     const col = slotColor(w.slot);
     const name = nameOf(w.slot);
-    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2, rows);
+    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : pic ? pic.h / pic.w : 2.2, rows);
     const live = d?.state === "live";
-    const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
+    const meta = pic ? (d?.frame ? "live" : d?.err ? "no picture" : "connecting") : !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8)
       .tooltip(`Show the agent using ${name}`).cursor_pointer()
@@ -246,18 +254,18 @@ export class EmuMatrix extends View {
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(d?.model ?? "")))
-      .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
+      .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph, !!pic)))
       .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta))
       .child(leasePill(deviceNamed(call("shared", DEVICES_KEY), w.slot), LEFT_H));
   }
 
-  phone(d, w, h) {
-    const b = Math.max(2, Math.round(w * 0.025)), r = Math.round(w * 0.1);
-    const frame = div().w(w).h(h).flex_none().p(b).rounded(Math.round(w * 0.12)).bg("#000000").border(1).border_color("#ffffff26");
+  phone(d, w, h, pic) {
+    const b = Math.max(2, Math.round((pic ? Math.min(w, 320) : w) * 0.025)), r = pic ? 6 : Math.round(w * 0.1); // a phone's round corners, or a plain frame
+    const frame = div().w(w).h(h).flex_none().p(b).rounded(pic ? 6 + b : Math.round(w * 0.12)).bg("#000000").border(1).border_color("#ffffff26");
     if (!d || d.state !== "live" || !d.frame) {
       const pct = d?.state === "booting" ? Math.min(0.95, (Date.now() - d.seenAt) / 1000 / BOOT_S) : 0.1;
       return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10).px(w < 90 ? 2 : 10)
-        .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (d?.state === "live" ? "Connecting" : "Booting")))
+        .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (pic || d?.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(3).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * pct))).bg(C.fg))));
     }
