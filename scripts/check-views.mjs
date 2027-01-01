@@ -56,7 +56,7 @@ const until = async (f, ms = 6000) => { const end = Date.now() + ms; while (!f()
   a.stop(); await a.done;
   eq("pictures: stopped: its folder is gone", existsSync(a.dir), false);
 
-  const b = start("b", "echo 'no route to host' >&2; exit 7"), c = start("c", "echo hello");
+  const b = start("b", "echo 'no route to host' >&2; exit 7", "", "60"), c = start("c", "echo hello");
   await Promise.all([b.done, c.done]);
   eq("pictures: three failures in a row: the reason stays for the app to show", [b.read("error"), c.read("error"), b.read("latest")], ["No picture: no route to host", "No picture: printed no JPEG or PNG", null]);
 
@@ -65,6 +65,13 @@ const until = async (f, ms = 6000) => { const end = Date.now() + ms; while (!f()
   const slow = Number(readFileSync(`${T}/slow`, "utf8")), lives = () => { try { process.kill(slow, 0); return true; } catch { return false; } };
   const ran = lives(); d.stop(); await d.done;
   eq("pictures: stopped in the middle of a slow command: that ends too", [ran, await until(() => !lives(), 2000)], [true, true]);
+
+  const g = start("g", `cat ${src}`, "", "60"), h = start("h", "sleep 7; echo late >&2; exit 1", "", "60"); // a long pause, and a slow command
+  await until(() => g.read("hb") && h.read("hb")); const was = [g.read("hb"), h.read("hb")]; await wait(4200);
+  eq("pictures: signs of life all along, through a long pause and a slow command", [g.read("hb") > was[0], h.read("hb") > was[1], g.read("latest")], [true, true, "1"]);
+  utimesSync(join(g.dir, "alive"), new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+  eq("pictures: nobody looks any more during a long pause: it ends at once, not after it", await Promise.race([g.done, wait(4000).then(() => "still there")]), 0);
+  h.stop(); await h.done; eq("pictures: nothing stays behind", [existsSync(g.dir), existsSync(h.dir)], [false, false]);
 
   const e = start("e", `cat ${src}`); await until(() => e.read("latest") === "1");
   utimesSync(join(e.dir, "alive"), new Date(Date.now() - 60000), new Date(Date.now() - 60000));

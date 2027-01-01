@@ -65,7 +65,7 @@ for (const [next, name] of [["t2", "another agent"], [null, "no agent"]]) {
   eq(`its agent exited (${name} next): nothing yet, it still shows`, [did(), pick()], [[], "t1"]);
   shows(next); syncSide(shell("t1"), T += 100);
   eq("Herdr moved on: asked for the terminal again", [did(), pick()], [[["agent.focus", "t1"]], "t1"]);
-  syncSide(shell("t1"), T += 50); eq("once, and it waits for the answer", [did(), pick()], [[], "t1"]);
+  syncSide(shell("t1"), T += 2500); eq("once, and it waits for the answer, also in an app that is slow", [did(), pick()], [[], "t1"]);
   shows("t1"); syncSide(shell("t1"), T += 1000); syncSide(shell("t1"), T += 60000); eq("it stays, for as long as the person likes", [did(), pick(), H.side.hidden], [[], "t1", false]);
   shows("far/t1"); syncSide(shell("t1"), T += 1000); eq("another agent picked later: follows it", [did(), pick()], [[], "far/t1"]);
   closeSide(); did();

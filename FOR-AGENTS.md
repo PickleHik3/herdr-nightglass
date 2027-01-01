@@ -201,7 +201,7 @@ Two kinds of screen exist, and the file can hold both:
    | `machines` | Where the agents run: the machine's name in the Herdr sidebar, or `"local"` for the computer the window is on. With several names, for example when two computers share this file and name the same machine differently, the first one that Herdr has is used. |
    | `views` | One entry per screen. Its key is a short id of letters, digits, `.`, `_` and `-`; agents use it to show the screen. |
    | `name`, `color` | What the person sees: a name of a word or two, and a colour from 0 to 8 for its outline and line on the Board. |
-   | `picture` | The command, for `sh`. It prints one JPEG or PNG and ends. `"$1"` is what the agent asked to show, `"$2"` and `"$3"` the width and height. Always in double quotes: the agent's text must stay one argument. |
+   | `picture` | The command, for `sh`. It prints one JPEG or PNG and ends. `"$1"` is what the agent asked to show, `"$2"` and `"$3"` the width and height. Always in double quotes, so that the agent's text stays one argument, and never inside a command for `ssh`: the other computer's shell reads that line again and would run what stands in the text. There, let `case` pick from the texts you allow: `case "$1" in phone\|tablet) ssh mini show-screen "$1";; *) echo "unknown: $1" >&2; exit 1;; esac`. |
    | `size` | The shape the screen is drawn in, width x height. `1280x800` if left out. |
    | `every` | Seconds from one picture to the next. 1 if left out. |
 

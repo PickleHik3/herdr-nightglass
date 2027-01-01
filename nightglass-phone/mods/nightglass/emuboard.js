@@ -80,11 +80,11 @@ export class EmuMatrix extends View {
     }
     if (this.host === undefined || this.host === "?") return;
     for (const [s, w] of want) {
-      if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); }
+      if (!this.devs.has(s)) { this.addDev(w); if (this.active()) this.pollInfo(cx); cx.notify(); }
       const d = this.devs.get(s);
       if (!d) continue; // no such view any more
       d.address = w.address;
-      if (d.cfg.picture && d.model !== (w.target ?? null)) { d.model = w.target ?? null; this.stopStream(d); } // another thing to show: the next tick starts it
+      if (d.cfg.picture && d.model !== (w.target ?? null)) { d.model = w.target ?? null; d.err = null; this.stopStream(d); cx.notify(); } // another thing to show: the next tick starts it
     }
     const on = this.active(), now = Date.now();
     for (const d of this.devs.values()) {
@@ -240,11 +240,12 @@ export class EmuMatrix extends View {
   // `n` phones share a row, in one of `rows`.
   tile(w, n, rows) {
     const d = this.devs.get(w.slot);
+    const pic = SLOTS[w.slot]?.picture ? SLOTS[w.slot] : null; // a command's pictures, in their own shape from the first draw
     const col = slotColor(w.slot);
     const name = nameOf(w.slot);
-    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : 2.2, rows);
+    const { w: pw, h: ph } = phoneSize(this.rowW ?? 0, this.panelH ?? 0, n, d ? this.aspect(d) : pic ? pic.h / pic.w : 2.2, rows);
     const live = d?.state === "live";
-    const meta = !d ? "starting" : d.cfg.picture ? (d.frame ? "live" : "connecting") : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
+    const meta = pic ? (d?.frame ? "live" : d?.err ? "no picture" : "connecting") : !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8)
       .tooltip(`Show the agent using ${name}`).cursor_pointer()
@@ -253,18 +254,18 @@ export class EmuMatrix extends View {
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
         .child(div().min_w(0).truncate().font_family(MONO).text_size(10.5).text_color(col).child(d?.model ?? "")))
-      .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph)))
+      .when(this.rowW != null && this.panelH != null, el => el.child(this.phone(d, pw, ph, !!pic)))
       .child(div().h(META_H).line_height(`${META_H}px`).flex_none().max_w_full().truncate().font_family(MONO).text_size(10.5).text_color(C.muted).child(meta))
       .child(leasePill(deviceNamed(call("shared", DEVICES_KEY), w.slot), LEFT_H));
   }
 
-  phone(d, w, h) {
-    const pic = !!d?.cfg.picture, b = Math.max(2, Math.round((pic ? Math.min(w, 320) : w) * 0.025)), r = pic ? 6 : Math.round(w * 0.1); // a phone's round corners, or a plain frame
+  phone(d, w, h, pic) {
+    const b = Math.max(2, Math.round((pic ? Math.min(w, 320) : w) * 0.025)), r = pic ? 6 : Math.round(w * 0.1); // a phone's round corners, or a plain frame
     const frame = div().w(w).h(h).flex_none().p(b).rounded(pic ? 6 + b : Math.round(w * 0.12)).bg("#000000").border(1).border_color("#ffffff26");
     if (!d || d.state !== "live" || !d.frame) {
       const pct = d?.state === "booting" ? Math.min(0.95, (Date.now() - d.seenAt) / 1000 / BOOT_S) : 0.1;
       return frame.child(div().size_full().rounded(r).bg("#101318").flex().flex_col().items_center().justify_center().gap(10).px(w < 90 ? 2 : 10)
-        .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (d?.state === "live" ? "Connecting" : "Booting")))
+        .child(div().text_size(11).text_color("#c9ced8").text_center().child(d?.err ?? (pic || d?.state === "live" ? "Connecting" : "Booting")))
         .child(div().w(Math.round(w * 0.5)).h(3).rounded(2).bg("#ffffff1f").overflow_hidden()
           .child(div().h_full().w(Math.max(2, Math.round(w * 0.5 * pct))).bg(C.fg))));
     }

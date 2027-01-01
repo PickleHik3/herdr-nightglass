@@ -69,6 +69,7 @@ export default class EmuDock extends View {
     this.myPane(); // this window's names for tab and terminal, as soon as the pane is known
     this.copy = Math.random().toString(36).slice(2, 8) || "c";
     this.devs = new Map();   // slot -> device (see addDev)
+    this.gen = 0;            // streams started: one name for each, also for a slot that comes back
     this.order = [];         // slots in the order they appeared; order[0] is the one in focus
     this.mode = "watch";
     this.size = null;        // logical px
@@ -166,15 +167,17 @@ export default class EmuDock extends View {
     this.leaseBusy = true;
     cx.spawn(async (cx) => {
       await loadViews(() => readFile(`${H.appHome()}/${VIEWS_FILE}`, "utf8"));
-      // No views, or no machine of that name: nothing to read, no exec.
-      if (!viewsKnown() || !useLeaseMachine(call("machines"))) { this.leaseBusy = false; return; }
+      // No views any more (the person took the file away): nothing to read, and the pane goes as it does without leases.
+      const none = viewsKnown() && !Object.keys(SLOTS).length;
+      // Not known yet, or no machine of that name: no exec, and what shows stays.
+      if (!none && (!viewsKnown() || !useLeaseMachine(call("machines")))) { this.leaseBusy = false; return; }
       // This machine's name, once: a slot whose emulator is here uses its adb directly (leases.js slotFor).
-      if (this.host === undefined) {
+      if (this.host === undefined && !none) {
         try { const h = await H.exec("uname", ["-n"], { timeout: 5000 }); this.host = h?.code === 0 ? h.stdout.trim() : null; }
         catch { this.host = null; }
       }
-      let list = null;
-      try {
+      let list = none ? [] : null;
+      if (!none) try {
         const r = await H.exec("sh", ["-c", LEASE_SCRIPT], { on: leaseMachine(), timeout: 15000 });
         if (r.code === 0) {
           const read = parseLeases(r.stdout);
@@ -211,7 +214,7 @@ export default class EmuDock extends View {
     const cfg = slotFor(lease.slot, this.host);
     const pic = cfg.picture ? { serial: lease.target ?? "", booted: true, state: "live", w: cfg.w, h: cfg.h } : {}; // nothing to ask a device
     this.devs.set(lease.slot, { slot: lease.slot, src: SLOTS[lease.slot], cfg, lease, serial: cfg.serial, sdk: null, booted: false,
-      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), gen: 0, key: null,
+      state: "starting", w: 1080, h: 2400, rot: 0, seenAt: Date.now(), key: null,
       streaming: false, stopping: null, startedAt: 0, progressAt: 0, hb: null, hbBusy: false, err: null, errAt: 0, frame: null, stack: [], held: null, ticks: [], reading: false, infoBusy: false, ...pic });
     this.order.push(lease.slot);
   }
@@ -272,7 +275,7 @@ export default class EmuDock extends View {
     const local = !d.cfg.ssh;
     const adb = local && d.cfg.adb?.startsWith("~/") ? `${H.home()}/${d.cfg.adb.slice(2)}` : d.cfg.adb;
     // A folder per start: a stopped stream removes its own folder when it ends, maybe after the next one started.
-    d.key = `${d.slot}-${this.copy}-${++d.gen}`;
+    d.key = `${d.slot}-${this.copy}-${++this.gen}`;
     // The last picture stays up until this stream's first one, unless the screen turned: it has the other shape then.
     if (d.streamRot !== d.rot) d.stack.length = 0;
     d.streamRot = d.rot;

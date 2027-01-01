@@ -51,7 +51,7 @@ export function staysOnBoard(rows, id) {
 // As this header draws, and once a second. The terminal stays until the person closes it or picks another agent, also when
 // its agent exits and leaves a shell in it. Herdr's block moves on to another agent then (to none without one), at once:
 // asked for the terminal again, it keeps it. It goes only with the terminal itself.
-const MOVE_MS = 3000, BACK_MS = 1000; // Herdr moves on within this long of the exit; an asked-for terminal shows within this
+const MOVE_MS = 3000, BACK_MS = 3000; // Herdr moves on within this long of the exit; an asked-for terminal shows within this
 let left = null; // the pick, once its agent has exited: { address, at, back: when it was asked for again }
 export function syncSide(rows, t = Date.now()) {
   const pick = shared(PICK_KEY);

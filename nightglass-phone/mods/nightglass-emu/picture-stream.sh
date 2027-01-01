@@ -34,11 +34,22 @@ stop() {
   exit 0
 }
 trap stop EXIT INT TERM HUP
+# The sign of life (`hb`) goes on through a slow command and a long pause, as the callers count 10 s without one as dead.
+# In turn it looks whether anybody still wants the pictures: `alive` is the callers' sign.
+beat() {
+  while kill -0 $$; do
+    t=$(date +%s); echo "$t" > .hb && mv -f .hb hb || exit
+    a=$(stat -c %Y alive 2>/dev/null || echo 0)
+    [ $((t - a)) -gt 15 ] && kill $$
+    sleep 2
+  done
+}
+beat & # ends with `kill 0` in stop
 later() { "$@" & child=$!; wait "$child"; r=$?; child=; return "$r"; } # interruptible, unlike a plain command
 
 n=0 bad=0
 while :; do
-  # A picture takes at most 8 s: the callers count 10 s without a sign of life as dead.
+  # A picture takes at most 8 s.
   later timeout -k 1 8 sh -c "$cmd" sh "$what" "${size%x*}" "${size#*x}" > .new 2> run.err; r=$?
   why=
   if [ "$r" = 124 ]; then why="took longer than 8 seconds"
@@ -58,8 +69,7 @@ while :; do
       rm -f "f-$((n - 30)).jpg"
     fi
   fi
-  t=$(date +%s); echo "$t" > .hb && mv -f .hb hb
-  a=$(stat -c %Y alive 2>/dev/null || echo 0)
-  [ $((t - a)) -gt 15 ] && exit 0
-  later sleep "$every"
+  # After a failure sooner than a long `every`: the reason shows after the third.
+  pause=$every; [ "$bad" -gt 0 ] && [ "${every%.*}" -gt 2 ] 2>/dev/null && pause=2
+  later sleep "$pause"
 done
