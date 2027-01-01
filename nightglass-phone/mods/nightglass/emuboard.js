@@ -36,7 +36,7 @@ export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
 // The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
 let current = { plan: null, sig: "" };
 export function setPlan(plan) {
-  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile), plan.grid.rows]) : "";
+  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile + l.fromLeft), plan.grid.rows]) : "";
   if (sig !== current.sig) current = { plan, sig };
 }
 

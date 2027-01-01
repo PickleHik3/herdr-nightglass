@@ -63,7 +63,7 @@ const touch = (a, b) => { // axis-aligned segments, with a 4 px margin (line wid
   return a0 <= b2 && b0 <= a2 && a1 <= b3 && b1 <= a3;
 };
 const SLOTS = ["emu", "emu2", "office", "desk", "desk2", "handset", "tablet", "zz"];
-eq("grid: half a screen takes 5 in a row, beside a terminal 3", [narrowRow(965), narrowRow(476), narrowRow(400)], [5, 3, 2]);
+eq("grid: five phones in one row or two, whichever makes them larger: half a screen, beside a terminal, a shorter board", [narrowRow(5, 965, 1235), narrowRow(5, 476, 1235), narrowRow(5, 635, 1050), narrowRow(2, 476, 1235)], [5, 3, 5, 5]);
 eq("grid: 5 in a row on the narrow board, then two rows as even as they go", [5, 6, 7].map(n => (({ rows, cols }) => [rows, cols])(gridOf(n, NARROW_ROW))), [[1, 5], [2, 3], [2, 4]]);
 eq("grid: seven phones, each in its own place, the lower row's from the left", gridOf(7, 4).keys.map(k => [rowOf(k), colOf(k)]), [[1, 0], [0, 0], [1, 1], [0, 1], [1, 2], [0, 2], [0, 3]]);
 { // phones in two rows: both rows and what is round each phone fit the panel

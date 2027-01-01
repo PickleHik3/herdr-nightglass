@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, focused, shared, setShared } from "herdr";
-import { layout } from "./live.js";
+import { layout, terminals } from "./live.js";
 import { C, MONO, findNode, ico, mark, stop, machineColor, machineGlyph } from "./lib.js";
 import { snapshot } from "./data.js";
 import { showTerminals } from "./seam.js";
@@ -18,10 +18,19 @@ export const sideOpen = () => { const n = side(); return !!n && !n.hidden; };
 // The agent the block shows now: agent.next and the palette change it too.
 export const sideAgent = () => sideOpen() ? focused()?.agent ?? shared(PICK_KEY) ?? null : null;
 
+// The agent with a card for a terminal: itself, or for a helper without a pane (`hc run`; it can hold an emulator) the
+// one that started it. null: none of them has a card.
+function carded(address) {
+  const { rows } = snapshot(), terms = terminals();
+  for (let a = address, n = 0; a && n < 9; n++, a = terms.find(t => t.address === a)?.parent)
+    if (rows.some(r => r.agent && r.address === a)) return a;
+  return null;
+}
 export function showInBoard(address) {
-  if (!side()) { run("agent.focus", { terminal: address }); showTerminals(); return; }
-  setShared(PICK_KEY, address);
-  run("agent.focus", { terminal: address });
+  const agent = carded(address);
+  if (!side() || !agent) { openTab(address); return; }
+  setShared(PICK_KEY, agent);
+  run("agent.focus", { terminal: agent });
   run("layout.show", { id: SIDE });
 }
 export function closeSide() {
@@ -36,7 +45,7 @@ export function openTab(address) {
 }
 // The focus moved to space `id` while the Board shows: does the Board stay? Yes for the space of the agent it shows.
 export function staysOnBoard(rows, id) {
-  const of = (a) => !!a && rows.find(r => r.address === a)?.space === id;
+  const of = (a) => !!a && rows.some(r => r.address === a && r.space === id);
   return of(shared(PICK_KEY)) || of(sideAgent());
 }
 // Once a second from the Board: the shown agent ended, so its terminal goes; the block would show some other agent.

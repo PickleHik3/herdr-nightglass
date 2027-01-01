@@ -48,11 +48,17 @@ const PHONE_MIN = 132;           // the narrowest phone, 60 px, at 2.2 times its
 const panelRows = (rows) => 2 + 12 + rows * TILE_ROWS + (rows - 1) * ROW_GAP; // the panel without its phones
 const panelMin = (rows) => panelRows(rows) + rows * PHONE_MIN;
 
-// The most phones in a row on the narrow board, fewer where each would get under PHONE_W px; the wide one has room for all of
-// them in one.
+// The most phones in a row on the narrow board: 5, or as many as two even rows take where that makes larger phones; the wide
+// board has room for all of them in one. `w` x `h`: the board.
 export const NARROW_ROW = 5;
-const PHONE_W = 130;
-export const narrowRow = (w) => Math.max(1, Math.min(NARROW_ROW, Math.floor((w - 2 * PANEL_PAD + TILE_GAP) / (PHONE_W + TILE_GAP))));
+const TALL = [0.42, 0.6];        // the narrow board's panel, one row of phones and two: at most this much of its height
+export function narrowRow(n, w, h) {
+  const size = (rows) => {
+    const cols = Math.ceil(n / rows), tile = (w - 2 * PANEL_PAD - TILE_GAP * (cols - 1)) / cols;
+    return Math.min(tile, (h * TALL[rows - 1] - panelRows(rows)) / rows / 2.2);
+  };
+  return n > 2 && n <= NARROW_ROW && size(2) > size(1) ? Math.ceil(n / 2) : NARROW_ROW;
+}
 // `n` phones, at most `most` in a row: { rows, cols, keys }. Two rows at most, as even as they go, the upper one full.
 // keys[t]: where phone t's line comes down, left to right: 2c + 1 the middle of column c (its upper phone), 2c the gap
 // left of column c (its lower phone).
@@ -242,7 +248,7 @@ export function nextCard(heights, dir, offset, view) {
 // panel and a card in every cell: no gutters, band or panel (`tiles` is empty).
 // A card whose place at the top of its cell would not fit, or would leave the cell's other cards no room to scroll in,
 // is not pinned: its phone shows without a line.
-export function matrixPlan(devs, cols, w, h, most = narrowRow(w)) {
+export function matrixPlan(devs, cols, w, h, most = narrowRow(devs?.length ?? 0, w, h)) {
   const list = sortDevs(devs), n = list.length;
   const mine = (a) => list.filter(d => d.address === a);
   const rowsOf = (c) => cols?.[COLS[c]] ?? [];
@@ -271,7 +277,7 @@ export function matrixPlan(devs, cols, w, h, most = narrowRow(w)) {
     return phones.rows === 2 && PANEL_PAD + (one - MID) / 2 >= gut ? matrixPlan(devs, cols, w, h, n) : matrixPlan([], cols, w, h);
   }
   const natural = panelRows(phones.rows) + phones.rows * Math.ceil(tileW * 2.2);
-  let panelH = n ? Math.round(Math.min(natural, Math.max(least1, h * (phones.rows === 2 ? 0.6 : 0.42)))) : 0;
+  let panelH = n ? Math.round(Math.min(natural, Math.max(least1, h * TALL[phones.rows - 1]))) : 0;
   const grid = () => h - band - panelH - CELL_GAP;
   let m = min();
   const over = m[0] + m[1] - grid();

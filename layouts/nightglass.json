@@ -249,7 +249,7 @@
                           "background": "surface",
                           "border": {
                             "width": 1,
-                            "color": "border"
+                            "color": "accent"
                           },
                           "shadow": "sm",
                           "children": [
