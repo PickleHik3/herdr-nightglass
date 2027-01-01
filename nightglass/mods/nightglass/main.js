@@ -8,6 +8,7 @@
 //            window_drag); it only re-renders, it starts nothing
 //   header   a 40 px title bar saved by an older version (hidden once; it draws nothing and starts nothing)
 //   board    every agent in four columns, in the main stack in place of the terminals (board.js)
+//   boardterm the header over the agent's terminal beside them (boardterm.js)
 //   pane     the pane header
 //   newmenu, agentmenu, spaces, devices popups opened by the roles above
 //   close    a 1 px popup the close keys open: closes its `target`, or asks (closeask.js requestClose)
@@ -21,6 +22,7 @@ import { renderSidebar, renderNewMenu, renderAgentMenu, renderSpacesPopup, rende
 import { pollChanges, pollUsage, usageMachine } from "./header.js";
 import { renderPane, renderTitlebar, renderEmpty, EMPTY_KEY } from "./strip.js";
 import { renderBoard, boardShown, boardEnabled, showTerminals, boardScrolls } from "./board.js";
+import { renderBoardTerm, staysOnBoard, syncSide } from "./boardterm.js";
 import { EmuMatrix, stopBoardStreams } from "./emuboard.js";
 import { snapshot, STATS_SCRIPT, parseStats, onArg, statsMachine, ALL, pollQuestions } from "./data.js";
 import { placeTick, newPlaceState, labelArgs } from "./hdw.js";
@@ -127,8 +129,9 @@ export default class Nightglass extends View {
       if (boardEnabled()) pollQuestions(cx, snapshot().rows);
       cx.timer.every(5000, live((cx) => { if (boardEnabled()) pollQuestions(cx, snapshot().rows); }));
       cx.timer.every(30000, live((cx) => cx.notify()));
+      cx.timer.every(1000, live(() => syncSide(snapshot().rows)));
     }
-    if (["sidebar", "pane", "spaces", "board", "titlebar"].includes(role)) {
+    if (["sidebar", "pane", "spaces", "board", "boardterm", "titlebar"].includes(role)) {
       cx.timer.every(1000, (cx) => {
         if (role === "sidebar" || role === "titlebar") syncSeam(this);
         // One of the two asks whether a menu is open (outline.js): the title row only while the sidebar is hidden.
@@ -204,8 +207,9 @@ export default class Nightglass extends View {
       if (v[sp.machine] !== id) { v[sp.machine] = id; try { localStorage.setItem("visited", JSON.stringify(v)); } catch { /* storage unavailable */ } }
     }
     if (this.emptyShown()) { setShared(EMPTY_KEY, null); showTerminals(); }
-    // Focus moved (a sidebar row, the palette, an attention chip) while the board shows: show that terminal.
-    else if (boardShown()) showTerminals();
+    // Focus moved (a sidebar row, the palette, an attention chip) while the board shows: show that terminal, unless it is
+    // the one the board shows itself.
+    else if (boardShown() && !staysOnBoard(snap.rows, id)) showTerminals();
   }
   emptyShown() { return shared(EMPTY_KEY) != null; }
   setOpen(key) {
@@ -263,6 +267,7 @@ export default class Nightglass extends View {
       case "header": // gone from the layout; a copy saved by an older version may still show it (the sidebar hides it)
       case "strip": return div();
       case "board": return renderBoard(this);
+      case "boardterm": return renderBoardTerm();
       case "pane": return renderPane(this);
       case "titlebar": syncSeam(this); return renderTitlebar();
       case "empty": return renderEmpty();

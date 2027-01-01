@@ -1,10 +1,10 @@
 // nightglass: the board's Emulators panel and its metro lines (the plan is emuroute.js's; board.js lays the board out).
 //   EmuMatrix: the panel, a child view of the board (cx.new), so new frames redraw only it. Its phones are view-only;
-//     a click opens the agent. It streams only while the board shows and the window is visible: then the agents'
+//     a click shows the agent's terminal in the Board (boardterm.js). It streams only while the board shows and the window is visible: then the agents'
 //     docks (mods/nightglass-emu) don't, as the board covers their tabs, so one screen has one stream per device.
 //     Streams run the dock's stream.sh into this mod's own hidden .frames folder (a mod can't import another's files,
 //     but it can run them): with nightglass-emu not installed the phones say so.
-//   bandRow, gutter: the line pieces in the band above the columns and in the gutters between them.
+//   rowLines: the wide board's lines, down the gutters between the columns and along the band over the panel.
 //   sideLines, bandUnder: the same for the narrow board, down its two sides and in the band over the panel.
 import { View, div, image } from "gpui-kit";
 import { readFile, writeFile } from "fs/promises";
@@ -13,8 +13,8 @@ import { C, MONO, shownPalette, findNode, windowHidden } from "./lib.js";
 import { slotFor, q, adbLine, DEVICES_KEY, nameOf } from "./leases.js";
 import { deviceNamed } from "./devices.js";
 import { leasePill } from "./deviceui.js";
-import { showTerminals } from "./seam.js";
-import { GUT, T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, COLS, STATIONS_H, LABEL_H, META_H, LEFT_H, ROW_GAP, GAP_L, slotHue, phoneSize } from "./emuroute.js";
+import { showInBoard } from "./boardterm.js";
+import { T, R, PAD_IN, PANEL_PAD, TILE_GAP, MID, STATIONS_H, LABEL_H, META_H, LEFT_H, ROW_GAP, GAP_L, slotHue, phoneSize } from "./emuroute.js";
 
 const M = "mods/nightglass";
 const EMU_DIR = "mods/nightglass-emu"; // stream.sh and its helpers
@@ -36,7 +36,7 @@ export const slotColor = (slot) => shownPalette().mach[slotHue(slot)];
 // The board's plan, set by board.js as it draws; the panel follows it (its timer notices a new one).
 let current = { plan: null, sig: "" };
 export function setPlan(plan) {
-  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile), plan.grid.rows]) : "";
+  const sig = plan ? JSON.stringify([plan.tiles.map(d => d.slot + d.address), plan.links.map(l => l.slot + l.tile + l.fromLeft), plan.grid.rows]) : "";
   if (sig !== current.sig) current = { plan, sig };
 }
 
@@ -205,7 +205,10 @@ export class EmuMatrix extends View {
           .child(div().flex_1().relative().when(!!l && r > 0, el => el.child(div().absolute().left(-GAP_L).right(0).top(-1).h(mid + 2)
             .border_l(T).border_b(T).rounded_bl(R).border_color(col))))
           .child(div().w(MID).flex_none().h_full().relative()
-            .when(!!l && !r, el => el.child(div().absolute().left((MID - T) / 2).top(-1).w(T).h(9).bg(col)))
+            // The end of the line: an edge of a box, as the turn above it is, or the two are a pixel apart where the centre
+            // falls on half a pixel.
+            .when(!!l && !r, el => { const end = div().absolute().top(-1).h(9).border_color(col), far = (MID - T) / 2;
+              return el.child(l.fromLeft ? end.left(0).right(far).border_r(T) : end.left(far).right(0).border_l(T)); })
             .when(!!l, el => el.child(div().absolute().left(0).top(mid - 8).size(16).rounded(8).border(T).border_color(col).bg(C.glass))))
           .child(div().flex_1());
       })))
@@ -237,8 +240,8 @@ export class EmuMatrix extends View {
     const meta = !d ? "starting" : live ? `API ${d.sdk ?? "?"} · ${Math.round(d.ticks.filter(t => Date.now() - t <= 2000).length / 2)} fps`
       : d.state === "booting" ? `API ${d.sdk ?? "?"} · booting` : "starting";
     return div().id(`tn-emu-${w.slot}`).flex_1().min_w(0).flex().flex_col().items_center().gap(8)
-      .tooltip(`Open the agent using ${name}`).cursor_pointer()
-      .on_click(() => { call("run", "agent.focus", { terminal: w.address }); showTerminals(); })
+      .tooltip(`Show the agent using ${name}`).cursor_pointer()
+      .on_click(() => showInBoard(w.address))
       .child(div().w_full().h(LABEL_H).line_height(`${LABEL_H}px`).flex_none().flex().flex_row().items_center().justify_center().gap(5).text_size(11.5)
         .child(div().size(7).flex_none().rounded(4).bg(live ? C.green : C.amber))
         .child(div().flex_none().font_weight(500).text_color(C.fg).child(name))
@@ -263,50 +266,29 @@ export class EmuMatrix extends View {
   }
 }
 
-// ---- the line pieces, in cells laid out like the columns: [col, gutter] x 4, then the panel (30%) ----
-// A horizontal run at `lane` across a whole cell.
-const run = (lane, col) => div().absolute().left(0).right(0).top(lane - T / 2).h(T).bg(col);
-
-// The band above the columns: for each link, its climb's top corner in its gutter, runs across what follows, and the
-// corner down at its phone's centre column, or for the lower row in the gap before it (gridOf's keys, left to right).
-export function bandRow(plan) {
-  const links = plan.links, { cols } = plan.grid;
-  const cell = (el, pieces) => el.relative().h_full().children(pieces.filter(Boolean));
-  const kids = [];
-  for (let c = 0; c < COLS.length; c++) {
-    kids.push(cell(div().flex_1().min_w(0), links.filter(l => l.col < c).map(l => run(l.lane, slotColor(l.slot)))));
-    kids.push(cell(div().w(GUT).flex_none(), links.filter(l => l.col <= c).map(l => l.col < c ? run(l.lane, slotColor(l.slot))
-      : div().absolute().left(l.gx - T / 2).top(l.lane - T / 2).right(0).bottom(0)
-        .border_l(T).border_t(T).rounded_tl(R).border_color(slotColor(l.slot)))));
-  }
-  // The panel's cells: its padding, then each column of phones (half, centre column, half) with the gaps between.
-  const pcells = [];
-  const past = (key) => links.filter(l => l.key > key).map(l => run(l.lane, slotColor(l.slot)));
-  const corner = (key, right) => links.filter(l => l.key === key).map(l => div().absolute().left(-R).right(right).top(l.lane - T / 2).bottom(0)
-    .border_t(T).border_r(T).rounded_tr(R).border_color(slotColor(l.slot)));
-  for (let c = 0; c < cols; c++) {
-    pcells.push(cell(div().w(c ? TILE_GAP : PANEL_PAD).flex_none(), [...past(2 * c), ...corner(2 * c, GAP_L - T)]));
-    pcells.push(div().flex_1().min_w(0).h_full().flex().flex_row()
-      .child(cell(div().flex_1(), past(2 * c)))
-      .child(cell(div().w(MID).flex_none(), [...past(2 * c + 1), ...corner(2 * c + 1, (MID - T) / 2)]))
-      .child(cell(div().flex_1(), past(2 * c + 1))));
-  }
-  pcells.push(cell(div().w(PANEL_PAD).flex_none(), []));
-  kids.push(div().w("30%").flex_none().h_full().flex().flex_row().children(pcells));
-  return div().w_full().h(plan.band).flex_none().flex().flex_row().children(kids);
-}
-
-// The gutter right of column `c`: each of its links leaves its card's right edge (a station there), turns up at
-// its own x and climbs to the band.
-export function gutter(plan, c) {
-  const mine = plan.links.filter(l => l.col === c);
-  return div().w(GUT).flex_none().h_full().relative().children(mine.flatMap(l => {
-    const col = slotColor(l.slot);
-    return [
-      div().absolute().left(-PAD_IN).top(0).w(PAD_IN + l.gx + T / 2).h(l.y + T / 2).border_r(T).border_b(T).rounded_br(R).border_color(col),
-      div().absolute().left(-PAD_IN - 8).top(l.y - 8).size(16).rounded(8).border(T).border_color(col).bg(C.glass),
-    ];
-  }));
+// ---- the wide board's lines (emuroute.js rowPlan), laid over the gutters and the band ----
+// Down to the lane and along it in px from the columns' top left, whole ones, as the pieces are drawn apart and must meet;
+// the turn down to the phone in the panel's own cells, so that it rounds as the panel does. Pieces overlap by 1 px.
+export function rowLines(plan) {
+  const at = (v) => Math.round(v - T / 2), lane = (l) => l.lane - Math.ceil(T / 2);
+  const side = (l) => l.fromLeft ? 1 : -1;
+  const meet = (l) => l.tx - side(l) * Math.min(2 * R, Math.abs(l.tx - l.sx) / 2); // where the run along the lane ends and the turn starts
+  const line = (l) => {
+    const x = at(l.sx), y = at(l.y), end = plan.top + lane(l) + T, turn = end - 2 * R, m = Math.round(meet(l)), right = side(l) > 0;
+    const piece = (left, top, to, bottom) => div().absolute().left(left).top(top).w(to - left).h(bottom - top).border_color(slotColor(l.slot));
+    const r = Math.min(R, Math.abs(m - l.sx));
+    return [piece(l.x0, y, x + T, turn + 1).border_t(T).border_r(T).rounded_tr(R),
+      right ? piece(x, turn, Math.max(m + 1, x + T), end).border_l(T).border_b(T).rounded_bl(r) : piece(Math.min(m - 1, x), turn, x + T, end).border_r(T).border_b(T).rounded_br(r),
+      div().absolute().left(l.x0 - 8).top(Math.round(l.y) - 8).size(16).rounded(8).border(T).border_color(slotColor(l.slot)).bg(C.glass)];
+  };
+  const down = (l) => {
+    const near = MID / 2 - Math.abs(l.tx - meet(l)), far = (MID - T) / 2, r = Math.min(R, Math.abs(l.tx - meet(l)));
+    const el = div().absolute().top(lane(l)).bottom(0).border_t(T).border_color(slotColor(l.slot));
+    return side(l) > 0 ? el.left(near).right(far).border_r(T).rounded_tr(r) : el.right(near).left(far).border_l(T).rounded_tl(r);
+  };
+  const cells = plan.tiles.flatMap((_d, t) => [div().w(t ? TILE_GAP : PANEL_PAD).flex_none(), div().flex_1().min_w(0).h_full().flex().flex_row()
+    .child(div().flex_1()).child(div().w(MID).flex_none().relative().h_full().children(plan.links.filter(l => l.tile === t).map(down))).child(div().flex_1())]);
+  return [...plan.links.flatMap(line), div().absolute().left(0).right(0).top(plan.top).h(plan.band).flex().flex_row().children([...cells, div().w(PANEL_PAD).flex_none()])];
 }
 
 // ---- the narrow board's pieces (emuroute.js matrixPlan) ----
@@ -330,7 +312,7 @@ export function sideLines(plan, side, row) {
 // its phone's centre column, or for the lower row in the gap before it. The phones' cells are the panel's own.
 export function bandUnder(plan) {
   const { links, gut, grid: { cols } } = plan;
-  const reach = gut + 8; // where the turn at the side ends and the run over the phones' cells starts
+  const reach = gut + 8; // where the turn at the side ends and the run over the phones' cells starts (a line to the outer phone: its own)
   const col = (l) => slotColor(l.slot);
   const at = (l) => l.lane - Math.ceil(T / 2); // whole px: the turns and the runs are drawn apart and must meet
   const across = (l) => div().absolute().left(0).right(0).top(at(l)).h(T).bg(col(l));
@@ -368,7 +350,7 @@ export function bandUnder(plan) {
       const bend = near(div().absolute().top(0).h(at(l) + T).w(3 * R), 0).border_b(T).border_color(col(l)); // cut to R: a narrower one would lose its radius
       return [near(div().absolute().top(0).h(at(l) + T).w(R).overflow_hidden(), x)
         .child(l.side ? bend.border_r(T).rounded_br(R) : bend.border_l(T).rounded_bl(R)),
-        near(div().absolute().top(at(l)).h(T).w(reach - x - R + 2), x + R - 1).bg(col(l))];
+        near(div().absolute().top(at(l)).h(T).w(l.reach - x - R + 2), x + R - 1).bg(col(l))];
     }));
 }
 

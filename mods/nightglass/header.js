@@ -119,7 +119,8 @@ export function syncPaneTint(view) {
   const tree = layout();
   const pane = findNode(tree, "main")?.content?.pane, body = findNode(tree, "panel-body");
   const joined = findNode(tree, "joined"); // its card is the block itself (seam.js)
-  if (!pane || (pane.background === want && (!joined || joined.background === want) && (!body || body.background === want))) return;
+  const side = findNode(tree, "board-side"); // the agent's terminal in the Board (boardterm.js)
+  if (!pane || (pane.background === want && (!joined || joined.background === want) && (!side || side.background === want) && (!body || body.background === want))) return;
   // A panel change syncPanels just queued isn't in layout() yet: sending this tree now would undo it. Wait it out.
   if (view.panelPending || seamDue()) return; // the same for the terminals block (seam.js)
   // Compared with the live tree each render (the file can change under it); one write per colour every 2 s at most.
@@ -129,6 +130,7 @@ export function syncPaneTint(view) {
   const next = JSON.parse(JSON.stringify(tree));
   findNode(next, "main").content.pane.background = want;
   if (joined) findNode(next, "joined").background = want;
+  if (side) findNode(next, "board-side").background = want;
   const nb = findNode(next, "panel-body");
   if (nb) nb.background = want;
   // Through the app's own CLI: run() refuses an argument nested more than 16 levels, and a layout tree is deeper.
