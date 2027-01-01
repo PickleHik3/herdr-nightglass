@@ -3,17 +3,19 @@
 // agent's terminal beside the columns (boardterm.js); its "Open tab" leaves the board for the agent's tab. The agents'
 // emulators stand in a row of their own under the columns. A waiting card quotes what the agent asks (data.js
 // pollQuestions); a finished one can be dismissed into Idle.
+// A column without cards shrinks to a capsule, and so does the emulators' row without emulators.
 // On a narrow board (emuroute.js NARROW) the columns stand two by two. Cards are shorter there, and beside the emulators.
 // Idea from jkuepker/herdr-layouts "board" (MIT), rebuilt on Herdr's own agent states instead of xo tasks.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { run, shared, setShared } from "herdr";
 import { layout } from "./live.js";
 import { C, MONO, CLEAR, alpha, mix, dur, ico, prog, mark, findNode, machineColor, machineGlyph, layoutOption } from "./lib.js";
 import { snapshot, ALL, boardColumns, questionOf } from "./data.js";
 import { EMU_DEVS_KEY } from "./emu.js";
+import { DEVICES_KEY } from "./leases.js";
 import { showTerminals } from "./seam.js";
-import { rowPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP } from "./emuroute.js";
+import { rowPlan, matrixPlan, isNarrow, pinFirst, pinHeight, laneRows, nextCard, ROW, COLS, CELL_GAP, CAP_W, CAP_H } from "./emuroute.js";
 import { setPlan, rowLines, sideLines, bandUnder, pinColor, zoom } from "./emuboard.js";
 import { showInBoard, openTab, closeSide, sideAgent } from "./boardterm.js";
 
@@ -121,11 +123,28 @@ function wheelList(s, rows, k, compact, e) {
   if (i >= 0) h.scroll_to_item(i);
 }
 
-// `plan`: the emulator lines' plan (emuroute.js), or null; its pinned cards for this column come first, outside the
-// scrolling list, so they never move.
-function column(view, k, all, plan = null) {
+const glyph = (k) => k === "emulators" ? ico("phone", 12, C.muted) : k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(COL.idle.color())
+  : k === "done" ? ico("check", 11, COL.done.color()) : mark(k);
+const label = (text, color) => div().font_family(MONO).text_size(11).font_semibold().text_color(color).child(text.toUpperCase());
+const count = (n, tint = null) => div().px(5).flex_none().rounded(5).bg(tint ?? C.raised).font_family(MONO).text_size(10.5).text_color(tint ? C.ink : C.muted).child(String(n));
+const capsule = (el, id, tip) => el.id(id).flex_none().rounded(CAP_W / 2).bg(C.glass).border(1).border_color(C.rim).shadow_sm().tooltip(tip);
+const flat = (id, k, text, n, tip) => capsule(h_flex(), id, tip).h(CAP_H).px(13).gap(8).items_center().child(glyph(k)).child(label(text, C.muted)).child(count(n));
+// The names turned to read downwards, as files: a view can't turn text. Their sizes: 11 px letters.
+const NAME_H = { waiting: 59.4, working: 46.2, done: 26.4, idle: 26.4 };
+// A column without cards: upright beside one with cards, else flat.
+function emptyColumn(k, upright) {
+  const id = `tn-bcol-${k}`, tip = k === "waiting" ? "Nothing needs you" : `No agent is ${COL[k].label.toLowerCase()}`;
+  if (!upright) return flat(id, k, COL[k].label, 0, tip).flex_1().min_w(0);
+  return capsule(v_flex(), id, tip).w(CAP_W).h_full().overflow_hidden().items_center().pt(15).gap(8)
+    .child(h_flex().h(10).flex_none().items_center().child(glyph(k))).child(count(0)).child(svg(`mods/nightglass/cap-${k}.svg`).w(8).h(NAME_H[k]).flex_none().text_color(C.muted));
+}
+
+// `plan`: the board's plan (emuroute.js), or null; its pinned cards for this column come first, outside the scrolling
+// list, so they never move. `upright`: what the column is without cards (emptyColumn).
+function column(view, k, all, plan, upright) {
+  if (!all.length) return emptyColumn(k, upright);
   const tint = COL[k].color();
-  const c = COLS.indexOf(k), cell = plan?.cells?.[c], compact = !!cell, tight = !!cell?.tight;
+  const c = COLS.indexOf(k), cell = plan?.cells?.[c], compact = !!cell?.compact, tight = !!cell?.tight;
   const scroll = view.boardScrolls?.[k];
   const { pins, rest: rows } = pinFirst(all, plan?.pinned[c]);
   const pinOf = (r) => ({ h: pinHeight(r, k, compact), color: pinColor(plan, r.address) ?? C.rim });
@@ -136,27 +155,22 @@ function column(view, k, all, plan = null) {
   // Beside pinned cards the others have their known heights too: the plan counts on them, and so does the wheel (nextCard).
   const plain = (r) => card(r, k, pins.length ? { h: pinHeight(r, k, compact) - 2 } : null, compact, tight), pinned = pins.map(r => card(r, k, pinOf(r), compact, tight));
   const lane = () => v_flex().flex_1().min_w(0).gap(8);
-  // Two cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
-  // leave, and the others scroll beside them.
-  const twoLanes = () => {
-    const [inner, outer] = laneRows(all, pins, cell.under);
+  // Cards side by side (emuroute.js laneRows): with pinned ones, they stand still on the outer side, where their lines
+  // leave (the wide board's all leave at the right), and the others scroll beside them.
+  const inLanes = () => {
+    const lanes = laneRows(all, pins, cell.under, cell.lanes), [inner, outer] = lanes;
     const row = div().flex().flex_row().w_full().gap(8);
-    if (!pins.length) return [list([row.children([inner, outer].map(rows => lane().children(rows.map(plain))))])];
+    if (!pins.length) return [list([row.children(lanes.map(rows => lane().children(rows.map(plain))))])];
     const sides = [lane().h_full().child(list(inner.map(plain))), still(lane().h_full(), inner).children([...pinned, ...outer.slice(pins.length).map(plain)])];
-    return [row.flex_1().min_h(0).children(c % 2 ? sides : sides.reverse())];
+    return [row.flex_1().min_h(0).children(c % 2 || !plan.matrix ? sides : sides.reverse())];
   };
   const col = v_flex().id(`tn-bcol-${k}`).min_w(0).h_full();
   return (cell?.w ? col.w(cell.w).flex_none() : col.flex_1()).gap(8).p(8).rounded(16).bg(C.glass).border(1).border_color(C.rim).shadow_sm()
     .child(h_flex().w_full().h(26).flex_none().px(4).gap(8).items_center()
-      .child(k === "idle" ? div().size(8).flex_none().rounded(4).border(1.5).border_color(tint) : k === "done" ? ico("check", 11, tint) : mark(k))
-      .child(div().font_family(MONO).text_size(11).font_semibold().text_color(C.fg).child(COL[k].label.toUpperCase()))
-      .child(div().px(5).rounded(5).bg(all.length && k === "waiting" ? tint : C.raised).font_family(MONO).text_size(10.5)
-        .text_color(all.length && k === "waiting" ? C.ink : C.muted).child(String(all.length)))
+      .child(glyph(k)).child(label(COL[k].label, C.fg)).child(count(all.length, k === "waiting" ? tint : null))
       .child(div().flex_1())
       .when(k === "done" && all.length > 1, el => el.child(button("tn-bd-all", "Dismiss all", false, tint, () => dismiss(all)))))
-    .children(cell?.lanes === 2 ? twoLanes() : [...(pins.length ? [still(v_flex().w_full().flex_none().gap(8), rows).children(pinned)] : []), list(rows.map(plain))
-      .when(!all.length, el => el.child(div().w_full().py(18).text_center().text_size(12).text_color(C.dim)
-        .child(k === "waiting" ? "Nothing needs you" : "None")))]);
+    .children(cell?.lanes > 1 ? inLanes() : [...(pins.length ? [still(v_flex().w_full().flex_none().gap(8), rows).children(pinned)] : []), list(rows.map(plain))]);
 }
 
 // Machine chips: All, then each machine with its agent count and a red dot while one there waits. A click filters.
@@ -179,26 +193,32 @@ function chips(view, snap) {
     .children(snap.machines.filter(m => agents(m.key).length).map(m => chip(m.key, m.name, machineColor(m.key))));
 }
 
+const noAgents = () => div().w_full().flex_1().min_h(0).flex().justify_center().items_center().text_size(12).text_color(C.dim).child("No agents");
+
 // The narrow board: the columns two by two; with emulators, the lines down both sides and the panel underneath.
 function matrix(view, cols, plan) {
   const lined = plan.tiles.length > 0;
   const over = (el, row) => lined ? el.child(sideLines(plan, 0, row)).child(sideLines(plan, 1, row)) : el;
-  const pair = (el, row) => over(el.w_full().relative().flex().flex_row().gap(CELL_GAP).px(plan.gut)
-    .children(COLS.slice(2 * row, 2 * row + 2).map(k => column(view, k, cols[k], plan))), row);
+  const pair = (el, row) => {
+    const ks = COLS.slice(2 * row, 2 * row + 2), some = ks.some(k => cols[k].length);
+    return over(el.w_full().relative().flex().flex_row().gap(CELL_GAP).px(plan.gut).children(ks.map(k => column(view, k, cols[k], plan, some))), row);
+  };
+  const empty = COLS.every(k => !cols[k].length);
   return div().flex().flex_col().w_full().flex_1().min_h(0)
     .child(pair(div().h(plan.top).flex_none(), 0))
     .child(over(div().w_full().h(CELL_GAP).flex_none().relative(), null))
-    .child(pair(div().flex_1().min_h(0), 1))
+    .child(pair(empty ? div().h(CAP_H).flex_none() : div().flex_1().min_h(0), 1))
+    .when(empty, el => el.child(noAgents()))
     .when(lined, el => el.child(bandUnder(plan)).child(div().w_full().h(plan.panelH).flex_none().child(view.emuMatrix)));
 }
 
 // The wide board: the columns side by side; with emulators, the lines down the gutters and the panel underneath.
 // Plain flex rows: h_flex centres its children, which would shrink each column to its header.
 function across(view, cols, plan) {
-  const row = (plan) => div().flex().flex_row().w_full().children(COLS.map(k => column(view, k, cols[k], plan)));
-  if (!plan?.tiles.length) return row(null).flex_1().min_h(0).gap(8);
+  const some = COLS.some(k => cols[k].length), row = () => div().flex().flex_row().w_full().children(COLS.map(k => column(view, k, cols[k], plan, some)));
+  if (!plan?.tiles.length) return some ? row().flex_1().min_h(0).gap(CELL_GAP) : v_flex().w_full().flex_1().min_h(0).child(row().gap(CELL_GAP)).child(noAgents());
   return div().flex().flex_col().w_full().flex_1().min_h(0)
-    .child(div().relative().w_full().h(plan.top + plan.band).flex_none().child(row(plan).h(plan.top).gap(plan.gut)).children(rowLines(plan)))
+    .child(div().relative().w_full().h(plan.top + plan.band).flex_none().child(row().h(plan.top).gap(plan.gut)).children(rowLines(plan)))
     .child(div().w_full().h(plan.panelH).flex_none().child(view.emuMatrix));
 }
 
@@ -221,7 +241,12 @@ export function renderBoard(view) {
       cx.notify();
     });
   const h = size ? size.h - CHIPS_H - GAP : 0;
-  const plan = !size ? null : isNarrow(size.w) ? matrixPlan(shownDevs, cols, size.w, h) : rowPlan(shownDevs, cols, size.w, h);
+  const planFor = (devs, h) => !size ? null : isNarrow(size.w) ? matrixPlan(devs, cols, size.w, h) : rowPlan(devs, cols, size.w, h);
+  let plan = planFor(shownDevs, h);
+  // No emulator in use, or no room for the panel: a flat capsule with their number, where this app knows of any devices.
+  const bar = !plan?.tiles.length && Array.isArray(shared(DEVICES_KEY));
+  if (bar) plan = planFor([], h - CAP_H - GAP);
   setPlan(plan?.tiles.length ? plan : null);
-  return root().child(chips(view, snap)).child(plan?.matrix ? matrix(view, cols, plan) : across(view, cols, plan));
+  return root().child(chips(view, snap)).child(plan?.matrix ? matrix(view, cols, plan) : across(view, cols, plan))
+    .when(bar, el => el.child(flat("tn-bemus", "emulators", "Emulators", shownDevs.length, shownDevs.length ? "No room for the emulators in this window" : "No agent uses an emulator").w_full()));
 }
